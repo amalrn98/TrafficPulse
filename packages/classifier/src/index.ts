@@ -3,3 +3,7 @@ export * from './signatures';
 export * from './ip-ranges';
 export * from './classifier';
 export * from './headers';
+export * from './facts/types';
+export * from './facts/defaults';
+export * from './facts/known-facts';
+export * from './referral';

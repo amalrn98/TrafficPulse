@@ -46,6 +46,13 @@ model Event {
   intent             String?
   verifiedOrigin     Boolean  @default(false)
 
+  // Phase 1 evidence fields
+  referralType       String?  // 'ai_answer' | 'search' | 'social' | 'other' | 'direct'
+  referralSource     String?  // e.g. 'chatgpt', 'perplexity', 'google'
+  asn                Int?     // Autonomous system number of the visitor IP
+  networkType        String?  // 'datacenter' | 'residential_or_mobile' | 'unknown'
+  scores             String?  // JSON per-class evidence scores
+
   // Request details
   userAgent          String
   ip                 String?
@@ -63,4 +70,23 @@ model Event {
   @@index([trafficCategory])
   @@index([actorType])
   @@index([botIdentifier])
+  @@index([siteId, referralType])
+}
+
+/// Known facts the classifier checks first (Layer 1). Stored here so they can be added
+/// or disabled at runtime, without a code release. The review queue writes here too.
+model KnownFact {
+  id          String   @id @default(cuid())
+  /// 'referrer' | 'utm_source' | 'hosting_asn' | 'rdns' | 'vendor_cidr' | 'user_agent_token' | 'ip_cidr' | 'asn'
+  kind        String
+  value       String
+  /// JSON with the label and other attributes for this kind of fact
+  data        String
+  source      String   @default("admin_api")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([kind, value])
+  @@index([enabled, updatedAt])
 }

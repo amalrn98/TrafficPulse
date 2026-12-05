@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TrafficClassifier } from '@trafficpulse/classifier';
+import { TrafficClassifier, detectReferral } from '@trafficpulse/classifier';
 import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
@@ -225,6 +225,9 @@ export async function POST(req: NextRequest) {
     });
     metricsRegistry.recordClassificationLatencyMs(performance.now() - classStart);
 
+    // 7b. Where the visit came from (AI answer, search, social, other site or direct)
+    const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource, siteHost: site.domain });
+
     // 8. Privacy-preserving IP masking before persistence
     const maskedIp = maskIpAddress(clientIp);
 
@@ -258,6 +261,8 @@ export async function POST(req: NextRequest) {
       durationMs: payload.durationMs,
       clientHints: payload.clientSignals,
       isDemo: site.isDemo,
+      referralType: referral.type,
+      referralSource: referral.source,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);

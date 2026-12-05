@@ -129,6 +129,16 @@ async function main() {
     '/about',
   ];
 
+  // Demo referral mix for human visits (the rest are direct)
+  const demoReferrals = [
+    { type: 'ai_answer', source: 'chatgpt', referer: 'https://chatgpt.com/' },
+    { type: 'ai_answer', source: 'perplexity', referer: 'https://www.perplexity.ai/' },
+    { type: 'ai_answer', source: 'gemini', referer: 'https://gemini.google.com/' },
+    { type: 'search', source: 'google', referer: 'https://www.google.com/' },
+    { type: 'direct' },
+    { type: 'direct' },
+  ];
+
   const now = Date.now();
   const demoEvents = [];
 
@@ -136,6 +146,9 @@ async function main() {
     const bot = sampleBots[Math.floor(Math.random() * sampleBots.length)];
     const path = samplePaths[Math.floor(Math.random() * samplePaths.length)];
     const timeOffset = Math.floor(Math.random() * 12 * 3600 * 1000);
+    const referral = bot.actorType === 'human_browser'
+      ? demoReferrals[Math.floor(Math.random() * demoReferrals.length)]
+      : { type: 'direct' };
 
     demoEvents.push({
       siteId: demoSite.id,
@@ -155,6 +168,9 @@ async function main() {
       verifiedOrigin: bot.verified,
       userAgent: bot.ua,
       ip: bot.ip,
+      referer: referral.referer || null,
+      referralType: referral.type,
+      referralSource: referral.source || null,
       statusCode: 200,
       durationMs: Math.floor(Math.random() * 80) + 15,
       isDemo: true,

@@ -87,3 +87,13 @@ test('validation keeps only allowlisted visitor headers and a clean utm_source',
   const bad = validateIngestPayload({ siteId: 's1', utmSource: '<script>' });
   assert.strictEqual(bad.data.utmSource, undefined);
 });
+
+test('traffic mix buckets split humans by AI referral and keep unknown separate', () => {
+  const { trafficMixBucket } = jiti(resolve(root, 'src/lib/db.ts'));
+  assert.strictEqual(trafficMixBucket('human_browser', 'ai_answer'), 'human_from_ai');
+  assert.strictEqual(trafficMixBucket('human_browser', 'search'), 'human_other');
+  assert.strictEqual(trafficMixBucket('human_browser', null), 'human_other');
+  assert.strictEqual(trafficMixBucket('ai_agent', 'ai_answer'), 'ai_agent');
+  assert.strictEqual(trafficMixBucket('unknown', null), 'unknown');
+  assert.strictEqual(trafficMixBucket('something_new', null), 'unknown');
+});

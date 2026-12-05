@@ -18,7 +18,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --test dist/tests/classifier.test.js dist/tests/evaluation.test.js"
+    "test": "node --test dist/tests/*.test.js"
   },
   "keywords": [
     "bot-detection",
