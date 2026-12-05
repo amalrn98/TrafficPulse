@@ -196,6 +196,12 @@ Requires Node.js 20 or later.
 npm install
 ```
 
+Create the dashboard's environment file. The defaults use a local SQLite database. Replace the placeholder keys before any real deployment.
+
+```bash
+cp apps/dashboard/.env.example apps/dashboard/.env
+```
+
 ```bash
 npm run db:generate --workspace=@trafficpulse/dashboard
 ```
