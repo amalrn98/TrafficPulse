@@ -137,6 +137,19 @@ Label sources for training and testing:
 - A test harness that runs known agents (browser-use, Playwright, agent-mode browsers) against test sites.
 - Cases a person has labeled in the review queue.
 
+### Model choice and distribution (decided)
+
+1. **Baseline: gradient-boosted trees.** Trained on our labeled traffic and exported to ONNX. The model file is small (KB to a few MB), so it is stored in this repo.
+2. **Main candidate: a small open decision model.** Roughly 0.4B to 4B parameters, under a permissive license (Apache 2.0 or MIT preferred), shortlisted from the [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) and fine-tuned on our labeled traffic. It is free to run, self-hosted, and specialized for this one task.
+3. **Optional hosted add-ons.** Hosted Jev and the Google and OpenAI Decisions APIs, for customers who opt in. They charge per use and send data to a third party.
+4. **Final pick by measurement.** Whichever performs best on our labeled traffic becomes the default.
+
+How the weights are shipped:
+- GitHub rejects files over 100 MB, so only the gradient-boosted model is stored in this repo.
+- Decision-model weights (including our fine-tuned versions) are published in a TrafficPulse model repo on Hugging Face. This repo pins the exact version by commit hash in its config.
+- `docker compose up` downloads the pinned weights on first start. A Docker image with the weights already included is also offered.
+- Before a model is adopted, its license, size and latency are checked and recorded.
+
 ### Review queue and learning loop
 
 The review queue replaces the need for a separate language model. It collects:
@@ -239,6 +252,7 @@ This table describes the code in this repository today.
 - [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
 - [ ] Agent test harness: run known agents against test sites to produce labeled traffic.
+- [ ] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency.
 - [ ] Early decision-model pilot: run Jev and Laya on test-harness and verified-bot traffic to check its accuracy and calibration before Phase 4.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
