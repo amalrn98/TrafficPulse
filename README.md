@@ -24,7 +24,7 @@ A growing share of web traffic is not a person in a browser. It is a mix of:
 - **Scripts and scrapers** (Python clients, headless browsers, CLI tools).
 - **Humans**, some of whom now arrive by clicking a link in an AI answer instead of a search result.
 
-Standard analytics tools count most of this as "visitors". Bot-management products (Cloudflare, Akamai, DataDome, HUMAN) detect much of it, but they are built for security teams who want to block traffic.
+Standard analytics tools count most of this as "visitors". Bot-management products (Cloudflare, Akamai, DataDome, HUMAN) detect much of it, but they are mostly built for security teams who want to block traffic.
 
 TrafficPulse is built for **marketing, content and data teams** who want to *measure* it. The questions it answers:
 
