@@ -1,5 +1,5 @@
 import { TrafficClassifier, ClassificationResult } from '@trafficpulse/classifier';
-import { dispatchEventWithRetry, pickVisitorHeaders } from './dispatch';
+import { dispatchEventWithRetry, pickVisitorHeaders, pickUtmSource } from './dispatch';
 
 export interface ExpressMiddlewareOptions {
   siteId: string;
@@ -99,7 +99,8 @@ export function createTrafficPulseMiddleware(options: ExpressMiddlewareOptions) 
           userAgent: ua,
           referer: req.headers ? req.headers['referer'] : undefined,
           clientIp: ip || undefined,
-          visitorHeaders: pickVisitorHeaders((n) => (req.headers ? (req.headers[n] as string | undefined) : undefined)),
+          visitorHeaders: pickVisitorHeaders((n) => (req.headers ? req.headers[n] : undefined)),
+          utmSource: pickUtmSource(req.originalUrl || req.url),
           timestamp: new Date().toISOString(),
         };
 

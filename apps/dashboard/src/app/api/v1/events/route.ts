@@ -128,8 +128,9 @@ export async function POST(req: NextRequest) {
   // 3. Schema validation & sanitization (client-supplied classification fields are discarded here)
   const validation = validateIngestPayload(
     rawBody,
-    req.headers.get('user-agent') || undefined,
-    req.headers.get('referer') || undefined
+    req.headers.get('user-agent') || undefined
+    // The transport Referer is the page that sent the beacon (or nothing for server
+    // integrations), never the visitor's referrer, so it is not used as a fallback.
   );
   if (validation.error || !validation.data) {
     logger.warn('Event rejected: schema validation failure', {

@@ -1,3 +1,5 @@
+import { FORWARDED_VISITOR_HEADERS, maxHeaderLength } from '@trafficpulse/classifier';
+
 /**
  * Strict schema validation and sanitization for the event ingestion pipeline.
  */
@@ -14,6 +16,8 @@ export interface ValidatedIngestEvent {
   referer?: string;
   /** Visitor IP reported by a server-side integration. Only honored when a valid API key is presented. */
   clientIp?: string;
+  /** utm_source of the visited URL (the only query parameter TrafficPulse keeps). */
+  utmSource?: string;
   /** Visitor request headers forwarded by a server-side integration. Only honored with a valid API key. */
   visitorHeaders?: Record<string, string>;
   clientSignals?: {
@@ -143,6 +147,13 @@ export function validateIngestPayload(
     cleanReferer = candidateReferer.trim().split(/[?#]/)[0].slice(0, 2048);
   }
 
+  // 7a. utm_source (lowercased, limited to a safe character set)
+  let cleanUtmSource: string | undefined;
+  if (typeof b.utmSource === 'string') {
+    const u = b.utmSource.trim().toLowerCase().slice(0, 128);
+    if (/^[a-z0-9._\-]+$/.test(u)) cleanUtmSource = u;
+  }
+
   // 7b. Server-side integration context (ignored by the route unless the API key is valid)
   let cleanClientIp: string | undefined;
   if (typeof b.clientIp === 'string' && b.clientIp.length <= 64) {
@@ -150,10 +161,11 @@ export function validateIngestPayload(
   }
   let cleanVisitorHeaders: Record<string, string> | undefined;
   if (b.visitorHeaders && typeof b.visitorHeaders === 'object' && !Array.isArray(b.visitorHeaders)) {
+    // Only allowlisted headers are kept; anything else (cookies, auth) is dropped.
     cleanVisitorHeaders = {};
-    for (const name of ['accept', 'accept-language', 'sec-ch-ua']) {
+    for (const name of FORWARDED_VISITOR_HEADERS) {
       const v = (b.visitorHeaders as Record<string, unknown>)[name];
-      if (typeof v === 'string') cleanVisitorHeaders[name] = v.slice(0, 512);
+      if (typeof v === 'string' && v.length > 0) cleanVisitorHeaders[name] = v.slice(0, maxHeaderLength(name));
     }
   }
 
@@ -222,6 +234,7 @@ export function validateIngestPayload(
       durationMs: cleanDurationMs,
       userAgent: cleanUa,
       referer: cleanReferer,
+      utmSource: cleanUtmSource,
       clientIp: cleanClientIp,
       visitorHeaders: cleanVisitorHeaders,
       clientSignals: cleanSignals,

@@ -1,11 +1,25 @@
-/** Visitor headers worth forwarding for server-side header heuristics. */
-export function pickVisitorHeaders(get: (name: string) => string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const name of ['accept', 'accept-language', 'sec-ch-ua']) {
-    const v = get(name);
-    if (v) out[name] = v.slice(0, 512);
+import { pickForwardedHeaders } from '@trafficpulse/classifier';
+
+/**
+ * Visitor headers worth forwarding for server-side evidence scoring.
+ * The allowlist lives in @trafficpulse/classifier (FORWARDED_VISITOR_HEADERS).
+ */
+export function pickVisitorHeaders(get: (name: string) => string | string[] | undefined | null): Record<string, string> {
+  return pickForwardedHeaders(get);
+}
+
+/**
+ * Reads utm_source from a request URL. Only this one query parameter is forwarded;
+ * the rest of the query string may carry tokens or personal data and is never sent.
+ */
+export function pickUtmSource(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const v = new URL(url, 'http://placeholder.invalid').searchParams.get('utm_source');
+    return v ? v.slice(0, 128) : undefined;
+  } catch {
+    return undefined;
   }
-  return out;
 }
 
 export interface DispatchOptions {

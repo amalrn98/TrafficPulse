@@ -140,3 +140,19 @@ test('Tracker teardown does not clobber another tracker\'s pushState wrapper', (
   assert.notStrictEqual((globalThis as any).history.pushState, bWrapper);
   delete (globalThis as any).history;
 });
+
+test('Tracker - Sends the visitor referrer and utm_source, not the beacon page', () => {
+  (global as any).document = { referrer: 'https://chatgpt.com/', addEventListener: () => {}, removeEventListener: () => {} };
+  (global as any).location = { pathname: '/pricing', search: '?utm_source=chatgpt.com&x=1' };
+  try {
+    assert.strictEqual(TrafficPulseTracker.readReferrer(), 'https://chatgpt.com/');
+    assert.strictEqual(TrafficPulseTracker.readUtmSource(), 'chatgpt.com');
+    (global as any).document = { referrer: '' };
+    (global as any).location = { pathname: '/', search: '' };
+    assert.strictEqual(TrafficPulseTracker.readReferrer(), undefined);
+    assert.strictEqual(TrafficPulseTracker.readUtmSource(), undefined);
+  } finally {
+    delete (global as any).document;
+    delete (global as any).location;
+  }
+});
