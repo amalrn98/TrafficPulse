@@ -94,7 +94,7 @@ flowchart TD
     Session --> Model
 
     subgraph L4["Layer 4: Decision model (System One)"]
-        Model["Typed label + calibrated probability<br/>Candidates: Jev, Laya,<br/>other System One models,<br/>gradient-boosted trees<br/>Chosen by measured results"]
+        Model["Typed label + calibrated probability<br/>Candidates: Jev, Laya,<br/>Google / OpenAI Decisions APIs,<br/>gradient-boosted trees<br/>Chosen by measured results"]
     end
 
     Model --> Result
@@ -115,7 +115,9 @@ A "System One" decision model gives a fast, focused judgment instead of free-for
 | :--- | :--- | :--- | :--- |
 | **Jev (TypeSafe AI)** | A decision model that returns typed judgments with calibrated probabilities. Available as a hosted API and as an open-weight model (`JEV-27B-VL`) | Designed for exactly this kind of typed decision. Reported calibration could replace our heuristic confidence values with real probabilities | Published results are vendor-adjacent and need independent checks. About 40 ms per call (reported). The hosted API sends data to a third party. The open 27B model needs a GPU |
 | **Laya** | An open-weight, non-autoregressive System One decision model, released under Apache 2.0. Also available as a hosted API (Runware) | Apache 2.0 fits this repo's license. Can be self-hosted. Intended as a base to fine-tune, which suits training on our own traffic | English-focused (a multilingual variant exists). Its own documentation says it is a base to specialise, not a ready zero-shot classifier. An independent paper reports overconfidence (many wrong answers at 0.9+ confidence) and sensitivity to answer order and wording, so it needs fine-tuning and calibration checks |
-| **Other System One decision models** | Any comparable fast, typed-decision model that becomes available, for example from large providers | Added to the comparison as they appear | Each one is checked for license, self-hosting, latency and calibration before use |
+| **Google Gemini Decisions API** | Google's hosted decision endpoint, built on the Gemini Decision 1 model for closed-set choices | Large provider, multimodal input, reported low input price with no output-token charge | Hosted only, so visitor data leaves the customer's infrastructure (opt-in per customer). Each question is evaluated separately. Benchmark claims need checking on our data |
+| **OpenAI Decisions API** | OpenAI's hosted decision endpoint, released shortly before Google's | Same category, useful as a further comparison point | Hosted only, same privacy and verification concerns as above |
+| **Other System One decision models** | Any comparable model that becomes available | Added to the comparison as they appear | Each one is checked for license, self-hosting, latency and calibration before use |
 | **Gradient-boosted trees** (LightGBM / XGBoost, exported to ONNX) | A small tabular model trained only on our own data | Target under 1 ms, runs anywhere, fully self-hosted, easy to inspect | Needs enough labeled data first. Calibration must be added and measured separately |
 
 How it is used:
@@ -124,7 +126,7 @@ How it is used:
 - **Hard evidence wins.** An IP inside a vendor's published range stays verified whatever the model says. The model decides only what layers 1 to 3 leave open.
 - **Chosen by measurement.** All candidates are tested on the same labeled TrafficPulse traffic. The one with the best accuracy and calibration becomes the default, and the others stay available as options.
 - **Unsure means unknown.** When the model's probability is below a set threshold, the visit is labeled `unknown` and the identifier goes to the review queue.
-- **Swappable.** The decision model sits behind one interface, so a better model can replace it without changing the rest of the system.
+- **Swappable.** The decision model sits behind one interface, so a better model can replace it without changing the rest of the system. Where possible, TrafficPulse uses the shared System One protocol (`POST /v1/systemone`), which several providers support, so switching providers is mostly a configuration change.
 - **Calibrated confidence.** If the chosen model's probabilities prove calibrated on our traffic, they replace the current heuristic confidence values, and the dashboard reports them as measured probabilities.
 - **Privacy.** Self-hosted options are the default. Using a hosted API is an explicit opt-in for each customer.
 
@@ -245,7 +247,7 @@ This table describes the code in this repository today.
 - [ ] Live dashboard updates and integration-tier reporting per site.
 
 ### Phase 4: Learning and enterprise readiness
-- [ ] Decision model (System One): evaluate Jev, Laya, other System One models and a gradient-boosted tree model on the same labeled TrafficPulse traffic, then make the best one the default. Fine-tune where the model supports it.
+- [ ] Decision model (System One): evaluate Jev, Laya, the Google and OpenAI Decisions APIs, other System One models and a gradient-boosted tree model on the same labeled TrafficPulse traffic, then make the best one the default. Fine-tune where the model supports it.
 - [ ] Replace heuristic confidence values with the decision model's probabilities once their calibration is measured.
 - [ ] Publish measured accuracy per integration tier.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
