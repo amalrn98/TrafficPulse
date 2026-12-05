@@ -70,3 +70,40 @@ test('KnownFacts: rDNS rules are found by bot identifier', () => {
   assert.deepStrictEqual(facts.rdnsRuleFor('Googlebot')?.suffixes.includes('.googlebot.com'), true);
   assert.strictEqual(facts.rdnsRuleFor('GPTBot'), undefined);
 });
+
+test('parseKnownFact: accepts valid facts and refuses broad or malformed ones', async () => {
+  const { parseKnownFact, combineFactInputs } = await import('../src/facts/parse');
+  const ok = [
+    parseKnownFact({ kind: 'referrer', value: 'Chat.NewAI.example', data: { source: 'newai', type: 'ai_answer' } }),
+    parseKnownFact({ kind: 'utm_source', value: 'newai', data: '{"source":"newai","type":"ai_answer"}' }),
+    parseKnownFact({ kind: 'hosting_asn', value: 'AS64500', data: { org: 'Example Hosting', kind: 'hosting' } }),
+    parseKnownFact({ kind: 'rdns', value: 'ExampleBot', data: { actorFamily: 'GenericCrawler', suffixes: ['.crawl.example.com'] } }),
+    parseKnownFact({ kind: 'vendor_cidr', value: '203.0.113.0/24', data: { actorFamily: 'Perplexity' } }),
+    parseKnownFact({ kind: 'user_agent_token', value: 'AcmeAgent', data: { actorType: 'ai_agent', actorName: 'AcmeAgent' }, source: 'review_queue' }),
+    parseKnownFact({ kind: 'ip_cidr', value: '2001:db8::/32', data: { actorType: 'ai_crawler', actorName: 'Acme' } }),
+    parseKnownFact({ kind: 'asn', value: '64501', data: { actorType: 'automation_tool', actorName: 'Scraper Net' } }),
+  ];
+  for (const r of ok) assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const first = ok[0];
+  assert.ok(first.ok && first.key === 'chat.newai.example');
+
+  const bad: Array<[string, string, unknown]> = [
+    ['nope', 'x', {}],
+    ['referrer', 'not a host', { source: 'x', type: 'ai_answer' }],
+    ['referrer', 'example.com', { source: 'x', type: 'direct' }],
+    ['ip_cidr', '0.0.0.0/0', { actorType: 'ai_agent', actorName: 'x' }],
+    ['ip_cidr', '10.0.0.0/4', { actorType: 'ai_agent', actorName: 'x' }],
+    ['user_agent_token', 'abc', { actorType: 'ai_agent', actorName: 'x' }],
+    ['user_agent_token', 'AcmeAgent', { actorType: 'robot', actorName: 'x' }],
+    ['rdns', 'Bot', { actorFamily: 'Google', suffixes: ['.com'] }],
+    ['asn', 'ASX', { actorType: 'ai_agent', actorName: 'x' }],
+    ['hosting_asn', '64500', 'not json'],
+  ];
+  for (const [kind, value, data] of bad) {
+    assert.strictEqual(parseKnownFact({ kind, value, data }).ok, false, `${kind} ${value} should be refused`);
+  }
+
+  const merged = combineFactInputs(ok.map((r) => (r.ok ? r.input : {})));
+  assert.strictEqual(merged.identifiers?.length, 3);
+  assert.deepStrictEqual(merged.vendorCidrs, { Perplexity: ['203.0.113.0/24'] });
+});

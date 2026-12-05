@@ -1,9 +1,11 @@
-import { BOT_RULES, BotRule } from './signatures';
-import { inspectIpOrigin, ProviderRangeInfo, VERIFIED_NETWORKS } from './ip-ranges';
+import { BotRule } from './signatures';
+import { KnownFacts, getDefaultKnownFacts } from './facts/known-facts';
+import { ApprovedIdentifierFact } from './facts/types';
+import { collectEvidence, EvidenceItem, hasHumanInteraction } from './scoring/evidence';
+import { combineEvidence, strongestFor } from './scoring/combine';
 import {
   ClassificationResult,
   RequestMetadata,
-  ClientTelemetrySignals,
   ActorType,
   VerificationStatus,
   ActivityType,
@@ -11,392 +13,402 @@ import {
   ActorFamily,
   TrafficIntent,
   REASON_CODES,
+  ScoredClass,
+  DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '2.0.0-epistemic';
+export const CLASSIFIER_VERSION = '3.0.0-evidence';
+
+/** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
+export const CONFIDENCE = {
+  verified: 0.95,
+  approvedIdentifier: 0.9,
+  approvedNetwork: 0.8,
+  claimed: 0.75,
+  unverified: 0.55,
+  scoredInferred: 0.9,
+  scoredClaimed: 0.75,
+  unknownMax: 0.4,
+  empty: 0.3,
+} as const;
+
+interface Identity {
+  actorType: ActorType;
+  actorName: string;
+  category: TrafficCategory;
+  actorFamily: ActorFamily;
+  intent: TrafficIntent;
+  source: 'signature' | 'approved_identifier';
+}
 
 /**
- * Epistemic traffic classification engine.
- * Distinguishes Actor Type, Actor Identity, Activity Type, and Verification Status.
- * Evaluates request metadata systematically with explicit precedence rules.
+ * Layered, evidence-based traffic classifier.
+ *
+ * Layer 1, fast path (hard evidence and declared identities):
+ *   - identifiers a person approved (IP range, network, User-Agent token)
+ *   - known bot signatures, checked against vendor IP ranges and reverse DNS
+ * Layer 2, evidence scoring (everything else):
+ *   - User-Agent shape, header consistency, network type, vendor networks and
+ *     browser-sensor results each add weight to the candidate classes; the result is
+ *     only labeled when one class clearly leads, otherwise it is "unknown".
+ *
+ * classify() is synchronous and does no I/O, so it can run in Edge middleware. Lookups
+ * that need the network (ASN, reverse DNS) run on the server beforehand and are passed
+ * in through meta.enrichment.
  */
 export class TrafficClassifier {
-  /**
-   * Evaluates request metadata and returns a deterministic, evidence-based classification.
-   */
-  public static classify(meta: RequestMetadata): ClassificationResult {
+  public static classify(meta: RequestMetadata, facts: KnownFacts = getDefaultKnownFacts()): ClassificationResult {
     const ua = (meta.userAgent || '').trim();
-    const evidence: string[] = [];
-    const reasonCodes: string[] = [];
     const nowIso = new Date().toISOString();
 
-    // -------------------------------------------------------------
-    // Pre-check: Empty or missing User-Agent
-    // -------------------------------------------------------------
     if (!ua) {
-      evidence.push('empty_or_whitespace_user_agent');
-      reasonCodes.push(REASON_CODES.EMPTY_USER_AGENT);
-      return {
-        actorType: 'unknown',
-        actorName: 'Empty-User-Agent',
+      return build({
+        identity: { actorType: 'unknown', actorName: 'Empty-User-Agent', category: 'generic_bot', actorFamily: 'GenericCrawler', intent: 'unknown', source: 'signature' },
         activityType: 'unknown',
         verificationStatus: 'unknown',
-        confidence: 0.30,
-        confidenceType: 'heuristic',
-        evidence,
-        reasonCodes,
-        classifierVersion: CLASSIFIER_VERSION,
-        classifiedAt: nowIso,
-        category: 'generic_bot',
-        botIdentifier: 'Empty-User-Agent',
-        actorFamily: 'GenericCrawler',
-        intent: 'unknown',
-        verifiedOrigin: false,
-        signals: evidence,
-      };
+        confidence: CONFIDENCE.empty,
+        evidence: ['empty_or_whitespace_user_agent'],
+        reasonCodes: [REASON_CODES.EMPTY_USER_AGENT],
+        decidedBy: 'fast_path',
+        nowIso,
+      });
     }
 
-    // -------------------------------------------------------------
-    // Step 1: Signature Pattern Matching (Authoritative Bot Rules)
-    // -------------------------------------------------------------
-    for (const rule of BOT_RULES) {
-      if (rule.pattern.test(ua)) {
-        evidence.push(`matched_rule:${rule.identifier}`);
-        reasonCodes.push(REASON_CODES.SIGNATURE_MATCHED);
-
-        const actorType = this.mapCategoryToActorType(rule.category);
-        const activityType = this.mapIntentToActivityType(rule.intent);
-
-        // Evaluate network CIDR verification if IP is available
-        const ipCheck = inspectIpOrigin(meta.ip, rule.actorFamily);
-        let verificationStatus: VerificationStatus = 'claimed';
-        let verifiedOrigin = false;
-        let heuristicConfidence = 0.75; // Default for declared signature without IP verification
-
-        if (meta.ip && ipCheck.verified) {
-          verifiedOrigin = true;
-          verificationStatus = 'verified';
-          heuristicConfidence = 0.95;
-          evidence.push(`verified_cidr:${ipCheck.matchedCidr}`);
-          reasonCodes.push(REASON_CODES.CIDR_VERIFIED);
-        } else if (meta.ip && VERIFIED_NETWORKS[rule.actorFamily]) {
-          // Actor family publishes known CIDRs, but this IP does not match
-          verificationStatus = 'unverified';
-          heuristicConfidence = 0.55;
-          evidence.push('ip_not_in_published_actor_ranges');
-          reasonCodes.push(REASON_CODES.CIDR_UNVERIFIED);
-        } else {
-          // No published CIDRs available for this actor (e.g. CLI tools, community scrapers)
-          verificationStatus = 'claimed';
-          heuristicConfidence = 0.75;
-        }
-
-        // Corroborate with client telemetry if available
-        if (meta.clientSignals?.webdriver === true) {
-          evidence.push('client_webdriver_active');
-          reasonCodes.push(REASON_CODES.WEBDRIVER_ACTIVE);
-          if (verificationStatus === 'claimed') {
-            verificationStatus = 'inferred';
-          }
-        }
-
-        // Check for conflicting signals (e.g. human interaction biometrics on a claimed crawler)
-        if (meta.clientSignals && (meta.clientSignals.mouseEntropy || 0) > 1.2) {
-          evidence.push('conflicting_human_biometrics_on_bot_ua');
-          reasonCodes.push(REASON_CODES.CONFLICTING_SIGNALS);
-          return {
-            actorType: 'unknown',
-            actorName: 'Conflicting-Evidence',
-            activityType: 'unknown',
-            verificationStatus: 'unknown',
-            confidence: 0.40,
-            confidenceType: 'heuristic',
-            evidence,
-            reasonCodes,
-            classifierVersion: CLASSIFIER_VERSION,
-            classifiedAt: nowIso,
-            category: 'generic_bot',
-            botIdentifier: 'Conflicting-Evidence',
-            actorFamily: 'Unknown',
-            intent: 'unknown',
-            verifiedOrigin: false,
-            signals: evidence,
-          };
-        }
-
-        return {
-          actorType,
-          actorName: rule.identifier,
-          activityType,
-          verificationStatus,
-          confidence: heuristicConfidence,
-          confidenceType: 'heuristic',
-          evidence,
-          reasonCodes,
-          classifierVersion: CLASSIFIER_VERSION,
-          classifiedAt: nowIso,
-          category: rule.category,
-          botIdentifier: rule.identifier,
-          actorFamily: rule.actorFamily,
-          intent: rule.intent,
-          verifiedOrigin,
-          signals: evidence,
-        };
-      }
+    // ---------------------------------------------------------------
+    // Layer 1a: network identifiers approved by a person (hard evidence)
+    // ---------------------------------------------------------------
+    const approved = facts.matchIdentifiers(ua, meta.ip, meta.enrichment?.network?.asn);
+    const networkFact = approved.find((f) => f.kind === 'ip_cidr') || approved.find((f) => f.kind === 'asn');
+    if (networkFact) {
+      const identity = identityFromFact(networkFact);
+      const isCidr = networkFact.kind === 'ip_cidr';
+      return build({
+        identity,
+        activityType: activityForActor(identity.actorType, identity.intent),
+        verificationStatus: isCidr ? 'verified' : 'inferred',
+        verifiedOrigin: isCidr,
+        confidence: isCidr ? CONFIDENCE.approvedIdentifier : CONFIDENCE.approvedNetwork,
+        evidence: [`approved_identifier:${networkFact.kind}:${networkFact.value}`],
+        reasonCodes: [REASON_CODES.APPROVED_IDENTIFIER],
+        decidedBy: 'fast_path',
+        nowIso,
+      });
     }
 
-    // -------------------------------------------------------------
-    // Step 2: Automation & Telemetry Indicators (Client Sensors)
-    // -------------------------------------------------------------
-    if (meta.clientSignals) {
-      const telemetryRes = this.evaluateTelemetrySignals(meta.clientSignals, ua, evidence, reasonCodes, nowIso);
-      if (telemetryRes) {
-        return telemetryRes;
-      }
+    // ---------------------------------------------------------------
+    // Layer 1b: declared identity (bot signature or approved UA token)
+    // ---------------------------------------------------------------
+    const rule = facts.botRules.find((r) => r.pattern.test(ua));
+    const uaFact = approved.find((f) => f.kind === 'user_agent_token');
+    if (rule || uaFact) {
+      return TrafficClassifier.classifyDeclared(meta, facts, rule ? identityFromRule(rule) : identityFromFact(uaFact!), nowIso);
     }
 
-    // -------------------------------------------------------------
-    // Step 3: Header Anomaly & Automation Detection
-    // -------------------------------------------------------------
-    if (meta.headers) {
-      const headerAnomalyRes = this.evaluateHeaderAnomalies(meta.headers, ua, evidence, reasonCodes, nowIso);
-      if (headerAnomalyRes) {
-        return headerAnomalyRes;
-      }
-    }
-
-    // -------------------------------------------------------------
-    // Step 4: Browser Evaluation (Human / Interactive Session)
-    // -------------------------------------------------------------
-    const isLikelyBrowser =
-      ua.includes('Mozilla/') &&
-      (ua.includes('Chrome/') || ua.includes('Safari/') || ua.includes('Firefox/') || ua.includes('Edg/'));
-
-    if (isLikelyBrowser) {
-      evidence.push('standard_browser_ua_tokens');
-
-      // Check if interactive human biometrics are present
-      const hasEntropy =
-        meta.clientSignals &&
-        (meta.clientSignals.interactionCount || 0) > 2 &&
-        (meta.clientSignals.mouseEntropy || 0) > 1.0;
-
-      if (hasEntropy) {
-        evidence.push('human_interaction_biometrics_detected');
-        reasonCodes.push(REASON_CODES.BIOMETRIC_ENTROPY_OBSERVED);
-        return {
-          actorType: 'human_browser',
-          actorName: 'Interactive Browser Session',
-          activityType: 'page_view',
-          verificationStatus: 'inferred',
-          confidence: 0.85,
-          confidenceType: 'heuristic',
-          evidence,
-          reasonCodes,
-          classifierVersion: CLASSIFIER_VERSION,
-          classifiedAt: nowIso,
-          category: 'human',
-          actorFamily: 'VerifiedHuman',
-          intent: 'user_browse',
-          verifiedOrigin: false,
-          signals: evidence,
-        };
-      }
-
-      // Browser UA without client sensor signals (e.g., initial HTTP GET)
-      reasonCodes.push(REASON_CODES.STANDARD_BROWSER_HEADERS);
-      return {
-        actorType: 'human_browser',
-        actorName: 'Standard Browser Request',
-        activityType: 'page_view',
-        verificationStatus: 'claimed',
-        confidence: 0.65,
-        confidenceType: 'heuristic',
-        evidence,
-        reasonCodes,
-        classifierVersion: CLASSIFIER_VERSION,
-        classifiedAt: nowIso,
-        category: 'human',
-        actorFamily: 'VerifiedHuman',
-        intent: 'user_browse',
-        verifiedOrigin: false,
-        signals: evidence,
-      };
-    }
-
-    // -------------------------------------------------------------
-    // Step 5: Unrecognized / Ambiguous Client
-    // -------------------------------------------------------------
-    evidence.push('non_browser_unrecognized_signature');
-    reasonCodes.push(REASON_CODES.UNKNOWN_CLIENT);
-
-    return {
-      actorType: 'unknown',
-      actorName: 'Unrecognized-Client',
-      activityType: 'unknown',
-      verificationStatus: 'unknown',
-      confidence: 0.40,
-      confidenceType: 'heuristic',
-      evidence,
-      reasonCodes,
-      classifierVersion: CLASSIFIER_VERSION,
-      classifiedAt: nowIso,
-      category: 'generic_bot',
-      botIdentifier: 'Unrecognized-Client',
-      actorFamily: 'GenericCrawler',
-      intent: 'automated_probe',
-      verifiedOrigin: false,
-      signals: evidence,
-    };
+    // ---------------------------------------------------------------
+    // Layer 2: evidence scoring
+    // ---------------------------------------------------------------
+    return TrafficClassifier.classifyByEvidence(meta, ua, facts, nowIso);
   }
 
-  /**
-   * Analyzes client sensor signals (sent by the TrafficPulse tracker SDK).
-   */
-  private static evaluateTelemetrySignals(
-    cs: ClientTelemetrySignals,
-    ua: string,
-    evidence: string[],
-    reasonCodes: string[],
-    nowIso: string
-  ): ClassificationResult | null {
-    // Explicit WebDriver detection (automation tool)
-    if (cs.webdriver === true) {
+  /** A client that says who it is. The claim is checked, never trusted on its own. */
+  private static classifyDeclared(meta: RequestMetadata, facts: KnownFacts, identity: Identity, nowIso: string): ClassificationResult {
+    const evidence: string[] = [];
+    const reasonCodes: string[] = [];
+    if (identity.source === 'signature') {
+      evidence.push(`matched_rule:${identity.actorName}`);
+      reasonCodes.push(REASON_CODES.SIGNATURE_MATCHED);
+    } else {
+      evidence.push(`approved_identifier:user_agent_token:${identity.actorName}`);
+      reasonCodes.push(REASON_CODES.APPROVED_IDENTIFIER);
+    }
+
+    let verificationStatus: VerificationStatus = 'claimed';
+    let confidence: number = CONFIDENCE.claimed;
+    let verifiedOrigin = false;
+
+    const range = facts.matchVendorRange(meta.ip, identity.actorFamily);
+    const rdns = meta.enrichment?.rdns;
+    if (meta.ip && range.matches) {
+      verificationStatus = 'verified';
+      confidence = CONFIDENCE.verified;
+      verifiedOrigin = true;
+      evidence.push(`verified_cidr:${range.matchedCidr}`);
+      reasonCodes.push(REASON_CODES.CIDR_VERIFIED);
+    } else if (rdns?.status === 'verified') {
+      verificationStatus = 'verified';
+      confidence = CONFIDENCE.verified;
+      verifiedOrigin = true;
+      evidence.push(`rdns_forward_confirmed:${rdns.hostname || ''}`);
+      reasonCodes.push(REASON_CODES.RDNS_VERIFIED);
+    } else if (meta.ip && (range.published || rdns?.status === 'failed')) {
+      verificationStatus = 'unverified';
+      confidence = CONFIDENCE.unverified;
+      if (range.published) {
+        evidence.push('ip_not_in_published_actor_ranges');
+        reasonCodes.push(REASON_CODES.CIDR_UNVERIFIED);
+      }
+      if (rdns?.status === 'failed') {
+        evidence.push(`rdns_failed:${rdns.reason || 'unknown'}`);
+        reasonCodes.push(REASON_CODES.RDNS_FAILED);
+      }
+    }
+
+    // Corroborating and conflicting client evidence
+    const cs = meta.clientSignals;
+    if (cs?.webdriver === true) {
       evidence.push('client_webdriver_active');
       reasonCodes.push(REASON_CODES.WEBDRIVER_ACTIVE);
+      if (verificationStatus === 'claimed') verificationStatus = 'inferred';
+    }
 
-      const isAgent = /autogpt|langchain|crewai|browser-use|agent/i.test(ua);
-      const actorType: ActorType = isAgent ? 'ai_agent' : 'automation_tool';
-      const category: TrafficCategory = isAgent ? 'ai_agent' : 'generic_bot';
-      const actorFamily: ActorFamily = isAgent ? 'AutonomousAgent' : 'HeadlessBrowser';
-
-      return {
-        actorType,
-        actorName: isAgent ? 'Autonomous-Agent-Telemetry' : 'Automated-Headless-Browser',
-        activityType: isAgent ? 'api_query' : 'content_fetch',
-        verificationStatus: 'inferred',
-        confidence: 0.90,
-        confidenceType: 'heuristic',
+    const isHumanIdentity = identity.actorType === 'human_browser';
+    if (!isHumanIdentity && !verifiedOrigin && cs && ((cs.mouseEntropy || 0) > 1.2 || hasHumanInteraction(cs))) {
+      // A bot identity with human interaction signals: one of the two is false.
+      evidence.push('conflicting_human_biometrics_on_bot_ua');
+      reasonCodes.push(REASON_CODES.CONFLICTING_SIGNALS);
+      return build({
+        identity: { actorType: 'unknown', actorName: 'Conflicting-Evidence', category: 'generic_bot', actorFamily: 'Unknown', intent: 'unknown', source: identity.source },
+        activityType: 'unknown',
+        verificationStatus: 'unknown',
+        confidence: CONFIDENCE.unknownMax,
         evidence,
         reasonCodes,
-        classifierVersion: CLASSIFIER_VERSION,
-        classifiedAt: nowIso,
-        category,
-        botIdentifier: isAgent ? 'Autonomous-Agent-Telemetry' : 'Automated-Headless-Browser',
-        actorFamily,
-        intent: isAgent ? 'rag_inference' : 'automated_probe',
-        verifiedOrigin: false,
-        signals: evidence,
-      };
+        decidedBy: 'fast_path',
+        nowIso,
+      });
     }
 
-    // Headless graphics / WebGL software rasterizer
-    if (cs.webglRenderer && /swiftshader|llvmpipe/i.test(cs.webglRenderer)) {
-      evidence.push('software_rasterizer_detected');
-      reasonCodes.push(REASON_CODES.SOFTWARE_RASTERIZER);
+    if (meta.enrichment?.network?.networkType === 'datacenter') {
+      evidence.push(`ip_datacenter_network:AS${meta.enrichment.network.asn ?? '?'}`);
+    }
 
-      return {
-        actorType: 'automation_tool',
-        actorName: 'Headless-Emulator',
-        activityType: 'content_fetch',
-        verificationStatus: 'inferred',
-        confidence: 0.85,
-        confidenceType: 'heuristic',
+    return build({
+      identity,
+      activityType: activityForActor(identity.actorType, identity.intent),
+      verificationStatus,
+      verifiedOrigin,
+      confidence,
+      evidence,
+      reasonCodes,
+      decidedBy: 'fast_path',
+      nowIso,
+    });
+  }
+
+  /** No declared identity: weigh all the evidence. */
+  private static classifyByEvidence(meta: RequestMetadata, ua: string, facts: KnownFacts, nowIso: string): ClassificationResult {
+    const items = collectEvidence(meta, ua, facts);
+    const outcome = combineEvidence(items);
+    const evidence = items.map((i) => (i.detail ? `${i.id}:${i.detail}` : i.id));
+    const reasonCodes = dedupe(items.map((i) => i.reasonCode).filter((c): c is NonNullable<typeof c> => !!c));
+
+    if (!outcome.decisive) {
+      evidence.push(`top_score:${outcome.top}=${outcome.topScore}`);
+      reasonCodes.push(REASON_CODES.LOW_EVIDENCE);
+      const nonBrowser = items.some((i) => i.id === 'non_browser_unrecognized_signature');
+      return build({
+        identity: {
+          actorType: 'unknown',
+          actorName: nonBrowser ? 'Unrecognized-Client' : 'Ambiguous-Client',
+          category: 'generic_bot',
+          actorFamily: nonBrowser ? 'GenericCrawler' : 'Unknown',
+          intent: nonBrowser ? 'automated_probe' : 'unknown',
+          source: 'signature',
+        },
+        activityType: 'unknown',
+        verificationStatus: 'unknown',
+        confidence: Math.min(outcome.topScore, CONFIDENCE.unknownMax),
         evidence,
         reasonCodes,
-        classifierVersion: CLASSIFIER_VERSION,
-        classifiedAt: nowIso,
-        category: 'generic_bot',
-        botIdentifier: 'Headless-Emulator',
-        actorFamily: 'HeadlessBrowser',
-        intent: 'data_harvest',
-        verifiedOrigin: false,
-        signals: evidence,
-      };
+        scores: outcome.scores,
+        decidedBy: 'evidence_scoring',
+        nowIso,
+      });
     }
 
-    return null;
+    const actorType = outcome.top;
+    const identity = identityForScored(actorType, items);
+    const interactive = items.some((i) => i.id === 'human_interaction_biometrics_detected');
+    const verificationStatus: VerificationStatus = actorType === 'human_browser' && !interactive ? 'claimed' : 'inferred';
+    const cap = verificationStatus === 'claimed' ? CONFIDENCE.scoredClaimed : CONFIDENCE.scoredInferred;
+    if (actorType === 'human_browser' && !interactive) reasonCodes.push(REASON_CODES.STANDARD_BROWSER_HEADERS);
+
+    return build({
+      identity,
+      activityType: activityForActor(actorType, identity.intent),
+      verificationStatus,
+      confidence: Math.min(outcome.topScore, cap),
+      evidence,
+      reasonCodes,
+      scores: outcome.scores,
+      decidedBy: 'evidence_scoring',
+      nowIso,
+    });
   }
+}
 
-  /**
-   * Header anomaly heuristics for detecting headless or fake requests.
-   */
-  private static evaluateHeaderAnomalies(
-    headers: Record<string, string | string[] | undefined>,
-    ua: string,
-    evidence: string[],
-    reasonCodes: string[],
-    nowIso: string
-  ): ClassificationResult | null {
-    const getHeader = (name: string): string => {
-      const val = headers[name] || headers[name.toLowerCase()];
-      if (Array.isArray(val)) return val[0] || '';
-      return (val as string) || '';
-    };
+// -------------------------------------------------------------------------
+// Helpers
+// -------------------------------------------------------------------------
 
-    const accept = getHeader('accept');
-    const acceptLanguage = getHeader('accept-language');
-    const secChUa = getHeader('sec-ch-ua');
+function dedupe<T>(xs: T[]): T[] {
+  return Array.from(new Set(xs));
+}
 
-    // Browsers declaring Mozilla/5.0 without accept-language or modern sec-ch-ua
-    const isBrowserUa = ua.includes('Mozilla/5.0');
-    if (isBrowserUa && !acceptLanguage && !secChUa) {
-      evidence.push('missing_browser_headers_on_browser_ua');
-      reasonCodes.push(REASON_CODES.HEADER_ANOMALY);
+function identityFromRule(rule: BotRule): Identity {
+  return {
+    actorType: categoryToActorType(rule.category),
+    actorName: rule.identifier,
+    category: rule.category,
+    actorFamily: rule.actorFamily,
+    intent: rule.intent,
+    source: 'signature',
+  };
+}
 
-      return {
-        actorType: 'automation_tool',
-        actorName: 'Spoofed-Browser-Scraper',
-        activityType: 'content_fetch',
-        verificationStatus: 'inferred',
-        confidence: 0.75,
-        confidenceType: 'heuristic',
-        evidence,
-        reasonCodes,
-        classifierVersion: CLASSIFIER_VERSION,
-        classifiedAt: nowIso,
-        category: 'generic_bot',
-        botIdentifier: 'Spoofed-Browser-Scraper',
-        actorFamily: 'GenericCrawler',
-        intent: 'data_harvest',
-        verifiedOrigin: false,
-        signals: evidence,
-      };
-    }
+function identityFromFact(f: ApprovedIdentifierFact): Identity {
+  return {
+    actorType: f.actorType,
+    actorName: f.actorName,
+    category: actorTypeToCategory(f.actorType),
+    actorFamily: f.actorFamily || defaultFamily(f.actorType),
+    intent: f.intent || defaultIntent(f.actorType),
+    source: 'approved_identifier',
+  };
+}
 
-    return null;
+function identityForScored(actorType: ScoredClass, items: EvidenceItem[]): Identity {
+  const lead = strongestFor(items, actorType);
+  const defaults: Record<ScoredClass, { name: string; family: ActorFamily }> = {
+    human_browser: { name: 'Standard Browser Request', family: 'VerifiedHuman' },
+    ai_agent: { name: 'Undeclared-AI-Agent', family: 'AutonomousAgent' },
+    automation_tool: { name: 'Automated-Client', family: 'GenericCrawler' },
+    ai_crawler: { name: 'Undeclared-AI-Crawler', family: 'GenericCrawler' },
+    search_crawler: { name: 'Undeclared-Search-Fetcher', family: 'GenericCrawler' },
+  };
+  return {
+    actorType,
+    actorName: lead?.actorName || defaults[actorType].name,
+    category: actorTypeToCategory(actorType),
+    actorFamily: lead?.actorFamily || defaults[actorType].family,
+    intent: defaultIntent(actorType, lead?.actorFamily),
+    source: 'signature',
+  };
+}
+
+function defaultFamily(actorType: ActorType): ActorFamily {
+  switch (actorType) {
+    case 'human_browser':
+      return 'VerifiedHuman';
+    case 'ai_agent':
+      return 'AutonomousAgent';
+    case 'automation_tool':
+      return 'DeveloperTool';
+    case 'unknown':
+      return 'Unknown';
+    default:
+      return 'GenericCrawler';
   }
+}
 
-  private static mapCategoryToActorType(category: TrafficCategory): ActorType {
-    switch (category) {
-      case 'llm_training':
-        return 'ai_crawler';
-      case 'ai_agent':
-        return 'ai_agent';
-      case 'search_engine':
-        return 'search_crawler';
-      case 'generic_bot':
-        return 'automation_tool';
-      case 'human':
-        return 'human_browser';
-      default:
-        return 'unknown';
-    }
+function defaultIntent(actorType: ActorType, family?: ActorFamily): TrafficIntent {
+  switch (actorType) {
+    case 'human_browser':
+      return 'user_browse';
+    case 'ai_agent':
+      return 'rag_inference';
+    case 'ai_crawler':
+      return 'pre_training';
+    case 'search_crawler':
+      return 'seo_index';
+    case 'automation_tool':
+      return family === 'HeadlessBrowser' || family === 'GenericCrawler' ? 'data_harvest' : 'automated_probe';
+    default:
+      return 'unknown';
   }
+}
 
-  private static mapIntentToActivityType(intent: TrafficIntent): ActivityType {
-    switch (intent) {
-      case 'rag_inference':
-        return 'api_query';
-      case 'pre_training':
-      case 'seo_index':
-      case 'data_harvest':
-      case 'automated_probe':
-        return 'content_fetch';
-      case 'user_browse':
-        return 'page_view';
-      default:
-        return 'unknown';
-    }
+export function categoryToActorType(category: TrafficCategory): ActorType {
+  switch (category) {
+    case 'llm_training':
+      return 'ai_crawler';
+    case 'ai_agent':
+      return 'ai_agent';
+    case 'search_engine':
+      return 'search_crawler';
+    case 'generic_bot':
+      return 'automation_tool';
+    case 'human':
+      return 'human_browser';
+    default:
+      return 'unknown';
   }
+}
+
+export function actorTypeToCategory(actorType: ActorType): TrafficCategory {
+  switch (actorType) {
+    case 'ai_crawler':
+      return 'llm_training';
+    case 'ai_agent':
+      return 'ai_agent';
+    case 'search_crawler':
+      return 'search_engine';
+    case 'human_browser':
+      return 'human';
+    default:
+      return 'generic_bot';
+  }
+}
+
+function activityForActor(actorType: ActorType, intent: TrafficIntent): ActivityType {
+  if (actorType === 'unknown') return 'unknown';
+  switch (intent) {
+    case 'rag_inference':
+      return 'api_query';
+    case 'pre_training':
+    case 'seo_index':
+    case 'data_harvest':
+    case 'automated_probe':
+      return 'content_fetch';
+    case 'user_browse':
+      return 'page_view';
+    default:
+      return 'unknown';
+  }
+}
+
+function build(args: {
+  identity: Identity;
+  activityType: ActivityType;
+  verificationStatus: VerificationStatus;
+  verifiedOrigin?: boolean;
+  confidence: number;
+  evidence: string[];
+  reasonCodes: string[];
+  scores?: Record<ScoredClass, number>;
+  decidedBy: DecisionLayer;
+  nowIso: string;
+}): ClassificationResult {
+  const { identity } = args;
+  const isBotLike = identity.actorType !== 'human_browser';
+  return {
+    actorType: identity.actorType,
+    actorName: identity.actorName,
+    activityType: args.activityType,
+    verificationStatus: args.verificationStatus,
+    confidence: Math.round(args.confidence * 1000) / 1000,
+    confidenceType: 'heuristic',
+    evidence: args.evidence,
+    reasonCodes: dedupe(args.reasonCodes),
+    classifierVersion: CLASSIFIER_VERSION,
+    classifiedAt: args.nowIso,
+    category: identity.category,
+    botIdentifier: isBotLike ? identity.actorName : undefined,
+    actorFamily: identity.actorFamily,
+    intent: identity.intent,
+    verifiedOrigin: args.verifiedOrigin ?? false,
+    signals: args.evidence,
+    decidedBy: args.decidedBy,
+    scores: args.scores,
+  };
 }

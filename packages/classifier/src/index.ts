@@ -7,3 +7,6 @@ export * from './facts/types';
 export * from './facts/defaults';
 export * from './facts/known-facts';
 export * from './referral';
+export * from './scoring/evidence';
+export * from './scoring/combine';
+export * from './facts/parse';

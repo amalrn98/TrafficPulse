@@ -158,6 +158,24 @@ export class KnownFacts {
     return { ...matchIpToCidrs(ip, all), published: true };
   }
 
+  /**
+   * Finds which vendor's published range contains this IP, if any. Used to spot
+   * undeclared traffic from an AI vendor's network (for example a browser-based agent
+   * that sends a normal Chrome User-Agent).
+   */
+  vendorFamilyForIp(ip: string | undefined): { family: ActorFamily; matchedCidr: string } | undefined {
+    if (!ip) return undefined;
+    const families = new Set<ActorFamily>([
+      ...(Object.values(VERIFIED_NETWORKS).map((n) => n.actorFamily) as ActorFamily[]),
+      ...(Object.keys(this.vendorCidrs) as ActorFamily[]),
+    ]);
+    for (const family of families) {
+      const m = this.matchVendorRange(ip, family);
+      if (m.matches && m.matchedCidr) return { family, matchedCidr: m.matchedCidr };
+    }
+    return undefined;
+  }
+
   /** Approved identifiers that match this request, most specific kind first. */
   matchIdentifiers(ua: string, ip: string | undefined, asn: number | undefined): ApprovedIdentifierFact[] {
     const hits: ApprovedIdentifierFact[] = [];
