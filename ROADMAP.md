@@ -16,6 +16,15 @@ These pieces exist today. They are the base the plan builds on. They do not make
 - [x] Hardened Docker image (Node 22 LTS Alpine, non-root user, standalone output).
 - [x] Structured JSON logging and Prometheus metrics endpoint (`/api/metrics`).
 
+## Coverage matrix (vendor x mode x platform)
+
+Getting AI traffic right depends on covering every way each vendor reaches a site. See [How AI traffic reaches a site](README.md#how-ai-traffic-reaches-a-site). The work items are in README Phase 2. In short:
+
+- [ ] For each vendor, list its modes (training crawl, user fetch, browser agent, link click from the app) with User-Agent, IP ranges, reverse DNS, signing and referrer per mode.
+- [ ] For the two modes that run a browser, test each client platform (Android, iOS, Windows, macOS, Linux) and record the headers, in-app browser markers and referrer each one sends.
+- [ ] Record which integration tier sees each cell. Non-JS modes are visible only to middleware and CDN connectors.
+- [ ] Feed every cell into the test harness so the decision model is trained and measured on the whole matrix, not only on declared crawlers.
+
 ## Backlog (not yet assigned to a phase)
 
 - [ ] Threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).

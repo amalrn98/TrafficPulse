@@ -176,6 +176,26 @@ The strongest signals are not visible everywhere. TLS handshakes, for example, e
 
 Tiers can be combined. A site running tiers 1 and 2 gets both server-side and browser-side evidence for the same visit.
 
+### How AI traffic reaches a site
+
+Most AI traffic never runs JavaScript, so the browser sensor alone misses it. Each AI vendor reaches a site in up to four modes, and each mode is visible to different tiers:
+
+| Mode | Examples | Runs JS? | Visible to |
+| :--- | :--- | :--- | :--- |
+| Training crawl | GPTBot, ClaudeBot, Google-Extended, Bytespider, Meta-ExternalAgent | No | Tiers 2 and 3 only |
+| Fetch for a user's question | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User | No | Tiers 2 and 3 only |
+| Agent driving a real browser | ChatGPT agent, Perplexity Comet, browser-use and similar | Yes | All tiers. Often a datacenter IP; some sign requests (Web Bot Auth) |
+| Person clicks a link in the AI app | In-app browser (WebView) or the device's default browser | Yes | All tiers. A human with an AI referral |
+
+The same four modes repeat for every vendor (OpenAI, Anthropic, Google, Meta, Amazon, Microsoft, Perplexity, Mistral, ByteDance, DeepSeek, Alibaba, Moonshot and others) and, for the last two modes, on every client platform (Android, iOS, Windows, macOS, Linux). TrafficPulse does not write a rule for each combination. Each event is described on separate axes:
+
+- **Who:** vendor or family.
+- **What:** actor type and intent (training, answering a user, agent, human).
+- **How sure:** verified by IP range, reverse DNS or signature; claimed; inferred.
+- **Client environment:** OS, browser, and whether it is an in-app browser and which app.
+
+New vendors are added as known facts (User-Agent tokens, IP ranges, reverse-DNS rules, referrer domains), not code. Vendors that publish no IP ranges stay `claimed` and are judged on network evidence. How the signals interact across vendors and platforms is learned by the decision model from labeled traffic, produced by the test-harness matrix (Phase 2).
+
 ### Data pipeline
 
 ```mermaid
@@ -252,7 +272,10 @@ This table describes the code in this repository today.
 - [ ] Session-level classification with label revision over time.
 - [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
-- [ ] Agent test harness: run known agents against test sites to produce labeled traffic.
+- [ ] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees.
+- [ ] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
+- [ ] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
+- [ ] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately.
 - [ ] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency.
 - [ ] Early decision-model pilot: run Jev and Laya on test-harness and verified-bot traffic to check its accuracy and calibration before Phase 4.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
