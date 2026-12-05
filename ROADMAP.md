@@ -1,6 +1,6 @@
 # TrafficPulse Roadmap
 
-The current plan is the four-phase roadmap in the [README](README.md#roadmap). It covers the evidence-scoring classifier, session-level classification, the self-hosted reasoning layer (System Two), CDN connectors, the streaming pipeline and the System One decision model (Jev or gradient-boosted trees, chosen by measured results).
+The current plan is the four-phase roadmap in the [README](README.md#roadmap). It covers the evidence-scoring classifier, session-level classification, the review queue, CDN connectors, the streaming pipeline and the System One decision model (Jev, Laya, other System One models or gradient-boosted trees, chosen by measured results).
 
 This file records the foundation work already done and a backlog of items that are not yet assigned to a phase.
 
