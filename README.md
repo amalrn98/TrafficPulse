@@ -45,7 +45,7 @@ These principles apply to the current code and to every future version.
 - **The server decides.** Classification happens on the server. Any classification a client claims about itself is ignored.
 - **Evidence, not guesses.** Every classification records the signals that produced it, so a person can see *why* a visit was labeled the way it was.
 - **"Unknown" is a valid answer.** Traffic with weak or conflicting evidence is labeled `unknown`, and the dashboard shows that share openly instead of forcing it into a category.
-- **Honest confidence.** Confidence scores are heuristic until they are measured against labeled real-world traffic. They are never presented as calibrated probabilities.
+- **Honest confidence.** Confidence scores are heuristic until they are measured against labeled real-world traffic. They are only presented as calibrated probabilities once calibration has been measured on TrafficPulse traffic.
 - **We can't see what happens after a fetch.** Detecting that an AI company's crawler fetched a page shows retrieval. It does not show whether the content was used for training, stored, or discarded.
 - **Privacy by default.** No keystrokes, form values or raw inputs are ever collected. Behavioral signals are opt-in. Stored IPs are partially masked.
 
@@ -55,8 +55,10 @@ These principles apply to the current code and to every future version.
 
 TrafficPulse has two paths that work together:
 
-- **The real-time path** labels every request within milliseconds, using known facts, combined evidence, session context and a small learned model.
-- **The reasoning layer** runs next to it. A self-hosted open-source language model studies new identifiers and sessions, explains them, and proposes new known facts. Its results are cached, so the real-time path improves the more traffic it sees.
+- **The real-time path** labels traffic as it arrives. It uses known facts, combined evidence and session context, and a fast "System One" decision model makes the final call with a calibrated probability.
+- **The reasoning layer** runs next to it. A self-hosted open-source language model ("System Two") studies new identifiers and sessions, explains them, and proposes new known facts. Its results are cached, so the real-time path improves the more traffic it sees.
+
+In short: System One makes fast, focused judgments. System Two thinks slowly and explains.
 
 ### The real-time classifier
 
@@ -85,8 +87,8 @@ flowchart TD
 
     Session --> Model
 
-    subgraph L4["Layer 4: Learned model"]
-        Model["Gradient-boosted trees (LightGBM / XGBoost)<br/>Target: under 1 ms via ONNX Runtime<br/>Trained on labeled traffic"]
+    subgraph L4["Layer 4: Decision model (System One)"]
+        Model["Typed label + calibrated probability<br/>Candidates: Jev (TypeSafe AI),<br/>gradient-boosted trees (LightGBM / XGBoost)<br/>Chosen by measured results"]
     end
 
     Model --> Result
@@ -97,15 +99,34 @@ flowchart TD
 1. **Fast path.** Known facts that are cheap to check and close to certain: known crawler names, published vendor IP ranges, forward-confirmed reverse DNS (the method Google and Bing recommend), cryptographically signed agent requests, and identifiers the reasoning layer has already resolved and a person has approved. This settles most declared crawler traffic almost instantly.
 2. **Evidence scoring.** Every other signal adds or removes evidence instead of ending the decision early. A Chrome User-Agent with a Python TLS fingerprint and a cloud-provider IP adds up to strong evidence of automation, even though each signal is weak on its own.
 3. **Session judgment.** Some agents look human on the first request and only show their pattern over several. Session-level analysis looks at crawl path, timing, asset loading and interaction, and can revise a label later.
-4. **Learned model.** Signal weights start hand-set. Once enough labeled data exists, a small gradient-boosted tree model takes over the scoring. It is fast enough for every request and its accuracy can be measured. Label sources:
-   - Verified bots (certain bot examples).
-   - Logged-in users who complete purchases (near-certain humans).
-   - A test harness that runs known agents (browser-use, Playwright, agent-mode browsers) against test sites.
-   - Reasoning-layer suggestions that a person has approved.
+4. **Decision model (System One).** The evidence from layers 1 to 3 goes to a fast decision model with a fixed question: human, AI agent, AI crawler, search crawler, automation, or unknown? It returns one typed label and a probability. See [The decision model](#the-decision-model-system-one) below.
 
-### The reasoning layer
+### The decision model (System One)
 
-A self-hosted, open-weight language model (a small instruction-tuned model, roughly 7B to 14B parameters, served with vLLM or Ollama) works on **identifiers and sessions**, not individual requests. An identifier is anything that recurs across requests:
+A "System One" decision model gives a fast, focused judgment instead of free-form text. It receives a structured summary of the evidence and returns a typed label with a probability. Two candidates will be compared:
+
+| Candidate | What it is | Strengths | Concerns |
+| :--- | :--- | :--- | :--- |
+| **Jev (TypeSafe AI)** | A decision model that returns typed judgments with calibrated probabilities. Available as a hosted API and as an open-weight model (`JEV-27B-VL`) | Designed for exactly this kind of typed decision. Reported calibration could replace our heuristic confidence values with real probabilities | Published results are vendor-adjacent and need independent checks. About 40 ms per call (reported). The hosted API sends data to a third party. The open 27B model needs a GPU |
+| **Gradient-boosted trees** (LightGBM / XGBoost, exported to ONNX) | A small tabular model trained only on our own data | Target under 1 ms, runs anywhere, fully self-hosted, easy to inspect | Needs enough labeled data first. Calibration must be added and measured separately |
+
+How it is used:
+
+- **Where it runs.** On the server after ingestion, once per session or new identifier, with the result cached. It is never added to the request path inside a customer's middleware.
+- **Hard evidence wins.** An IP inside a vendor's published range stays verified whatever the model says. The model decides only what layers 1 to 3 leave open.
+- **Chosen by measurement.** Both candidates are tested on the same labeled TrafficPulse traffic. The one with better accuracy and calibration becomes the default, and the other stays available.
+- **Calibrated confidence.** If the chosen model's probabilities prove calibrated on our traffic, they replace the current heuristic confidence values, and the dashboard reports them as measured probabilities.
+- **Privacy.** Self-hosted options are the default. Using a hosted API is an explicit opt-in for each customer.
+
+Label sources for training and testing:
+- Verified bots (certain bot examples).
+- Logged-in users who complete purchases (near-certain humans).
+- A test harness that runs known agents (browser-use, Playwright, agent-mode browsers) against test sites.
+- Reasoning-layer suggestions that a person has approved.
+
+### The reasoning layer (System Two)
+
+The reasoning layer is optional. The decision model does not explain its answers, so this layer provides the written explanations and the triage of new identifiers. A self-hosted, open-weight language model (a small instruction-tuned model, roughly 7B to 14B parameters, served with vLLM or Ollama) works on **identifiers and sessions**, not individual requests. An identifier is anything that recurs across requests:
 - A new User-Agent.
 - A new IP network (ASN).
 - A new TLS fingerprint.
@@ -123,7 +144,7 @@ flowchart LR
     Review -->|Approved| Labels[("Training labels")]
     Out --> Dash["Dashboard explanations"]
     Known --> RT
-    Labels --> Train["Learned model training"]
+    Labels --> Train["Decision model training<br/>and evaluation"]
 ```
 
 What it does:
@@ -215,7 +236,7 @@ This table describes the code in this repository today.
 | Reasoning layer (self-hosted model) | Not started | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
-| Learned real-time model | Not started | Phase 4 |
+| Decision model (Jev or gradient-boosted trees) | Not started | Phase 4 |
 
 **Known limitation of the current classifier:** browser-based AI agents that run a real browser and hide automation flags are usually labeled `human_browser`. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are handled well. Closing the gap for undeclared agents is the main goal of the roadmap.
 
@@ -237,6 +258,7 @@ This table describes the code in this repository today.
 - [ ] Reasoning layer: self-hosted open-weight model for new identifier triage, session explanations and unknown-traffic grouping, with structured, evidence-citing output.
 - [ ] Review queue in the dashboard to approve or reject model suggestions.
 - [ ] Agent test harness: run known agents against test sites to produce labeled traffic.
+- [ ] Early decision-model pilot: run Jev on test-harness and verified-bot traffic to check its accuracy and calibration before Phase 4.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
 ### Phase 3: Edge signals and scale
@@ -246,7 +268,8 @@ This table describes the code in this repository today.
 - [ ] Live dashboard updates and integration-tier reporting per site.
 
 ### Phase 4: Learning and enterprise readiness
-- [ ] Train the real-time gradient-boosted model on labeled traffic (verified bots, known humans, test-harness agents, approved model suggestions).
+- [ ] Decision model (System One): evaluate Jev (hosted and open-weight) and a gradient-boosted tree model on the same labeled TrafficPulse traffic, then make the better one the default.
+- [ ] Replace heuristic confidence values with the decision model's probabilities once their calibration is measured.
 - [ ] Publish measured accuracy per integration tier.
 - [ ] Plain-language questions over traffic data in the dashboard.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
