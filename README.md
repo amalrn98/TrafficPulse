@@ -219,13 +219,14 @@ This table describes the code in this repository today.
 | Dashboard | Working | Timeseries, top actors, robots.txt preset generator |
 | Storage | Working | SQLite or PostgreSQL via Prisma, retention pruning, tenant isolation by `siteId` |
 | Operations | Working | Health and liveness probes, Prometheus metrics, Docker image |
-| Known bot signatures | Working | 38 hand-maintained User-Agent patterns in `packages/classifier/src/signatures.ts` |
-| Vendor IP range verification | Working | Static list in `packages/classifier/data/ip-ranges.json`, refreshed by a scheduled script |
-| Classifier logic | **First version** | A fixed chain of rules with constant confidence values. Browser-like traffic that passes those rules is labeled human |
-| Reverse-DNS verification | Not started | Phase 1 |
-| ASN / datacenter IP detection | Not started | Phase 1 |
-| AI referrer tracking | Not started | Phase 1 |
-| Evidence scoring | Not started | Phase 1 |
+| Known bot signatures | Working | 48 User-Agent patterns in `packages/classifier/src/signatures.ts`, plus tokens added at runtime through the known-facts API |
+| Vendor IP range verification | Working | Bundled list in `packages/classifier/data/ip-ranges.json`, refreshed by a scheduled script. Extra ranges can be added at runtime |
+| Classifier logic | Working | Layered: known facts and verified identities first (fast path), then weighted evidence scoring. Labels only when the top class is clear; otherwise `unknown` |
+| Reverse-DNS verification | Working | Forward-confirmed, with timeout and cache. Runs for declared crawlers that publish it (Googlebot, Bingbot, Applebot, Amazonbot, DuckDuckBot, YandexBot, Baiduspider) when the IP is not already in a published range |
+| ASN / datacenter IP detection | Working | Offline iptoasn.com table loaded in memory, plus a list of hosting and VPN networks. Needs the table file; see [Configuration](docs/CONFIGURATION.md) |
+| AI referrer tracking | Working | Referrer host and `utm_source`, with "Humans from AI answers" and a traffic-mix panel on the dashboard |
+| Evidence scoring | Working | Hand-set weights (`packages/classifier/src/scoring/evidence.ts`). Scores are heuristic, not calibrated probabilities |
+| Known-facts cache | Working | Database table merged over bundled defaults, refreshed every 60 s, edited through `/api/v1/admin/known-facts` |
 | Session-level classification | Not started | Phase 2 |
 | Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
 | Review queue and learning loop | Not started | Phase 2 |
@@ -233,19 +234,19 @@ This table describes the code in this repository today.
 | Streaming pipeline and analytics database | Not started | Phase 3 |
 | Decision model (System One) | Not started | Phase 4 |
 
-**Known limitation of the current classifier:** browser-based AI agents that run a real browser and hide automation flags are usually labeled `human_browser`. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are handled well. Closing the gap for undeclared agents is the main goal of the roadmap.
+**Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Sessions, signed agent requests and edge fingerprints (Phases 2 and 3) target the remaining gap.
 
 ---
 
 ## Roadmap
 
 ### Phase 1: Evidence foundation (works with existing middleware)
-- [ ] Replace the fixed rule chain with an evidence-scoring classifier that combines signals instead of stopping at the first match.
-- [ ] ASN lookup and datacenter versus residential IP detection.
-- [ ] Forward-confirmed reverse-DNS verification for crawlers that support it (Googlebot, Bingbot, Applebot, and others).
-- [ ] AI referrer and UTM tracking, with "humans from AI answers" as its own dashboard metric.
-- [ ] Forward more request headers from middleware for consistency checks.
-- [ ] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
+- [x] Replace the fixed rule chain with an evidence-scoring classifier that combines signals instead of stopping at the first match.
+- [x] ASN lookup and datacenter versus residential IP detection.
+- [x] Forward-confirmed reverse-DNS verification for crawlers that support it (Googlebot, Bingbot, Applebot, and others).
+- [x] AI referrer and UTM tracking, with "humans from AI answers" as its own dashboard metric.
+- [x] Forward more request headers from middleware for consistency checks.
+- [x] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
 
 ### Phase 2: Sessions and ground truth
 - [ ] Session-level classification with label revision over time.
@@ -392,7 +393,15 @@ Each classified event carries these fields.
 | `confidence` | `0.00` to `1.00` | Heuristic strength of the evidence |
 | `evidence` | list of strings | The signals that produced the label |
 
-Planned additions: a `referralSource` field for AI-referred humans and a session-level label that can be revised over time.
+| `decidedBy` | `fast_path`, `evidence_scoring` | Which layer made the decision: a known fact or verified identity, or the weighted evidence |
+| `scores` | object of class to `0.00`-`1.00` | Evidence-scoring output per class, stored with the event. Only set when evidence scoring ran |
+| `referralType` | `ai_answer`, `search`, `social`, `other`, `direct` | Where the visit came from, based on the referrer host and `utm_source` |
+| `referralSource` | string, for example `chatgpt` or `perplexity` | The named source when it is known |
+| `asn`, `networkType` | number; `datacenter`, `vpn_proxy`, `residential_or_mobile`, `unknown` | The visitor IP's network, from the ASN table |
+
+A visitor is counted as a human from an AI answer when `actorType` is `human_browser` and `referralType` is `ai_answer`.
+
+Planned addition: a session-level label that can be revised over time (Phase 2).
 
 ---
 
@@ -419,7 +428,7 @@ npm test
 
 Each package also has its own suite, for example `npm run test --workspace=@trafficpulse/classifier`.
 
-The classifier includes a regression suite of 19 labeled fixtures in `packages/classifier/tests/evaluation.test.ts`. These fixtures were written alongside the classifier to lock in intended behavior. **They are not an accuracy benchmark.** No accuracy figures will be published until the classifier is measured against labeled real-world traffic (Phase 4). See [docs/EVALUATION.md](docs/EVALUATION.md).
+The classifier includes unit tests for scoring, referral detection, reverse DNS and the ASN table, and a regression suite of 19 labeled fixtures in `packages/classifier/tests/evaluation.test.ts`. These fixtures were written alongside the classifier to lock in intended behavior. **They are not an accuracy benchmark.** No accuracy figures will be published until the classifier is measured against labeled real-world traffic (Phase 4). See [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ---
 

@@ -25,7 +25,7 @@ TrafficPulse is designed as an evidence-based, privacy-first web traffic intelli
 |            |                                           |
 |            v                                           |
 |  +--------------------+      +----------------------+  |
-|  | Epistemic          |      | Privacy Layer        |  |
+|  | Enrichment +       |      | Privacy Layer        |  |
 |  | Classifier         | ---> | IP Masking (/24, /64)|  |
 |  +--------------------+      +----------------------+  |
 |            |                                           |
@@ -41,12 +41,19 @@ TrafficPulse is designed as an evidence-based, privacy-first web traffic intelli
 
 ## Core Subsystems
 
-### 1. Epistemic Traffic Classifier (`@trafficpulse/classifier`)
-Evaluates traffic evidence hierarchically:
-- **Verified Networks**: Matches IP against official vendor CIDR blocks (OpenAI, Anthropic, Google, Microsoft, Perplexity).
-- **Declared Signatures**: Inspects User-Agent tokens against known AI crawler patterns.
-- **Client Entropy Signals**: Evaluates interaction entropy and WebGL device hints.
-- **Precedence & Heuristics**: Enforces strict confidence ceilings. If client biometrics conflict with declared bot signatures, falls back to `unknown`.
+### 1. Traffic Classifier (`@trafficpulse/classifier`)
+`classify()` is synchronous and has no I/O, so it runs in Edge runtimes. It decides in two layers:
+- **Fast path (known facts):** approved IP ranges and AS numbers, then declared identities (signatures, signed-agent headers, approved User-Agent tokens) checked against the vendor's published IP ranges or forward-confirmed reverse DNS.
+- **Evidence scoring:** every other signal adds weight to one or more classes (human, AI agent, automation, AI crawler, search crawler): User-Agent shape, header consistency, AI or search vendor IP, network type, and browser-sensor signals. A softmax turns the totals into scores. The top class is used only when it is at least 0.60 and leads by at least 0.15; otherwise the label is `unknown`.
+- **Confidence caps:** confidence never exceeds what the evidence tier allows (see [EVALUATION.md](EVALUATION.md)).
+
+The `@trafficpulse/classifier/server` entry holds Node-only lookups that the ingestion API runs before `classify()` and passes in as `meta.enrichment`:
+- `AsnDatabase` and `describeNetwork`: IP to AS number and network type from the iptoasn.com table.
+- `RdnsVerifier`: forward-confirmed reverse DNS with timeouts, a cache and a concurrency limit.
+
+`KnownFacts` is an immutable snapshot of the bundled defaults merged with facts from the database. The dashboard's `KnownFactsStore` rebuilds it every `KNOWN_FACTS_REFRESH_SEC`.
+
+Middleware runs the same `classify()` locally without enrichment. The ingestion API re-classifies every event with enrichment, and that result is the one stored.
 
 ### 2. Edge Middleware (`@trafficpulse/middleware`)
 Provides drop-in integration for Next.js, Express, and Cloudflare Workers:
@@ -65,6 +72,7 @@ Zero-dependency (<3KB) telemetry collector:
 Production ingestion API (`POST /api/v1/events`):
 - Enforces 64KB maximum payload bounds and strict schema validation.
 - Sanitizes and strips untrusted client-supplied classification claims.
+- Looks up network type, reverse DNS and referral source, then classifies with the current known facts.
 - Hashed API key authentication with SHA-256.
 - Idempotency deduplication preventing replayed telemetry from inflating statistics.
 - Automated data retention pruning (default 90 days).
