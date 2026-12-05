@@ -10,7 +10,7 @@
   <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
 </p>
 
-> **Project status: early stage.** This README describes where TrafficPulse is going and states plainly what works today. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is currently a rule-based first version. The dynamic, evidence-scoring classifier described below is the next body of work. See [Current State](#current-state) and [Roadmap](#roadmap).
+> **Project status: early stage.** This README describes where TrafficPulse is going and states plainly what works today. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is currently a rule-based first version. The dynamic classifier and the model-based reasoning layer described below are the next body of work. See [Current State](#current-state) and [Roadmap](#roadmap).
 
 ---
 
@@ -53,16 +53,21 @@ These principles apply to the current code and to every future version.
 
 ## Target Architecture
 
-### The classifier: known facts plus combined evidence
+TrafficPulse has two paths that work together:
 
-Detection should not rely on one signal. A single header is easy to fake, but a combination of signals is much harder to fake. The target classifier has four layers.
+- **The real-time path** labels every request within milliseconds, using known facts, combined evidence, session context and a small learned model.
+- **The reasoning layer** runs next to it. A self-hosted open-source language model studies new identifiers and sessions, explains them, and proposes new known facts. Its results are cached, so the real-time path improves the more traffic it sees.
+
+### The real-time classifier
+
+Detection should not rely on one signal. A single header is easy to fake, but a combination of signals is much harder to fake. The real-time classifier has four layers.
 
 ```mermaid
 flowchart TD
-    Req[Incoming request or session] --> Fast
+    Req[Incoming request] --> Fast
 
     subgraph L1["Layer 1: Fast path (known facts)"]
-        Fast["Known bot signatures<br/>Vendor-published IP ranges<br/>Reverse-DNS verification<br/>Signed agent requests (Web Bot Auth)"]
+        Fast["Known bot signatures<br/>Vendor-published IP ranges<br/>Reverse-DNS verification<br/>Signed agent requests (Web Bot Auth)<br/>Cached reasoning-layer results"]
     end
 
     Fast -->|Confident match| Result
@@ -78,22 +83,66 @@ flowchart TD
         Session["Crawl path and request timing<br/>Asset loading, robots.txt access<br/>Interaction across page views<br/>Label revised as evidence grows"]
     end
 
-    Session --> Result
+    Session --> Model
 
-    subgraph L4["Layer 4: Learned weights"]
-        Learn["Signal weights tuned on labeled traffic<br/>(verified bots, known humans, test-harness agents)"]
+    subgraph L4["Layer 4: Learned model"]
+        Model["Gradient-boosted trees (LightGBM / XGBoost)<br/>Runs in under 1 ms via ONNX Runtime<br/>Trained on labeled traffic"]
     end
 
-    Learn -.->|Updates weights| Score
-    Learn -.->|Updates weights| Session
+    Model --> Result
 
     Result["Classification<br/>actor type, verification status, confidence, evidence list"]
 ```
 
-1. **Fast path.** Known facts that are cheap to check and close to certain: known crawler names, published vendor IP ranges, forward-confirmed reverse DNS (the method Google and Bing recommend), and cryptographically signed agent requests. This settles most declared crawler traffic almost instantly.
+1. **Fast path.** Known facts that are cheap to check and close to certain: known crawler names, published vendor IP ranges, forward-confirmed reverse DNS (the method Google and Bing recommend), cryptographically signed agent requests, and identifiers the reasoning layer has already resolved and a person has approved. This settles most declared crawler traffic almost instantly.
 2. **Evidence scoring.** Every other signal adds or removes evidence instead of ending the decision early. A Chrome User-Agent with a Python TLS fingerprint and a cloud-provider IP adds up to strong evidence of automation, even though each signal is weak on its own.
 3. **Session judgment.** Some agents look human on the first request and only show their pattern over several. Session-level analysis looks at crawl path, timing, asset loading and interaction, and can revise a label later.
-4. **Learned weights.** Weights start hand-set and are later tuned against labeled data. Label sources include verified bots (certain bot examples), logged-in users who complete purchases (near-certain humans), and a test harness that runs known agents (browser-use, Playwright, agent-mode browsers) against test sites.
+4. **Learned model.** Signal weights start hand-set. Once enough labeled data exists, a small gradient-boosted tree model takes over the scoring. It is fast enough for every request and its accuracy can be measured. Label sources:
+   - Verified bots (certain bot examples).
+   - Logged-in users who complete purchases (near-certain humans).
+   - A test harness that runs known agents (browser-use, Playwright, agent-mode browsers) against test sites.
+   - Reasoning-layer suggestions that a person has approved.
+
+### The reasoning layer
+
+A self-hosted, open-weight language model (a small instruction-tuned model, roughly 7B to 14B parameters, served with vLLM or Ollama) works on **identifiers and sessions**, not individual requests. An identifier is anything that recurs across requests:
+- A new User-Agent.
+- A new IP network (ASN).
+- A new TLS fingerprint.
+- A cluster of similar sessions.
+
+Each identifier is reasoned about once and the result is cached.
+
+```mermaid
+flowchart LR
+    RT["Real-time classifier"] -->|New identifier,<br/>ambiguous session,<br/>unknown cluster| Queue["Reasoning queue"]
+    Queue --> LLM["Open-source model<br/>(self-hosted)"]
+    LLM --> Out["Structured JSON:<br/>proposed label, explanation,<br/>cited evidence"]
+    Out --> Review{"Human review"}
+    Review -->|Approved| Known[("Known facts cache")]
+    Review -->|Approved| Labels[("Training labels")]
+    Out --> Dash["Dashboard explanations"]
+    Known --> RT
+    Labels --> Train["Learned model training"]
+```
+
+What it does:
+
+- **New identifier triage.** When an unfamiliar User-Agent appears, such as `AcmeResearchBot/2.1 (+https://acme.ai/bot)`, it reads the bot's info page and documentation and drafts an entry for the known-bot list.
+- **Explanations per identifier and session.** For example: "This visitor ran Chrome from an AWS IP, fetched 40 product pages in 90 seconds, loaded no images, and never scrolled. Likely an AI agent doing price comparison."
+- **Unknown traffic triage.** It groups unclassified traffic into patterns and proposes labels for a person to approve.
+- **Questions in the dashboard.** Plain-language queries such as "Which AI systems read our pricing pages this week?"
+
+How it stays real time: the first time an identifier appears, the real-time path labels it immediately. Seconds later the reasoning result is attached to that identifier in the dashboard. After approval, every later request with that identifier is matched in the fast path.
+
+Rules for the reasoning layer:
+
+- **It never overrides hard evidence.** An IP inside OpenAI's published range stays verified whatever the model says. The model adds context and proposes changes. It does not make final decisions.
+- **Every claim cites evidence.** Output is structured JSON that points to specific signals. A claim without supporting evidence becomes `unknown`.
+- **A person approves new rules.** Model suggestions become known facts or training labels only after review, at least until their accuracy has been measured.
+- **Minimal data.** The model receives masked IPs, ASN, User-Agent and aggregated session features. It never receives raw personal data.
+- **Self-hosted by default.** Visitor data is never sent to a third-party AI provider. The specific model is chosen at build time, because good open-weight options change quickly.
+- **Bounded cost.** It runs once per new identifier or session cluster, not once per request.
 
 ### Integration tiers
 
@@ -112,13 +161,18 @@ Tiers can be combined. A site running tiers 1 and 2 gets both server-side and br
 ```mermaid
 flowchart LR
     Sources["Browser sensor<br/>Middleware<br/>CDN connectors"] --> Ingest["Ingestion API<br/>auth, validation, rate limits"]
-    Ingest --> Classify["Classifier<br/>layers 1-3"]
-    Classify --> Store[(Event store)]
+    Ingest --> Stream["Event stream<br/>(queue)"]
+    Stream --> Classify["Real-time classifier<br/>layers 1-4"]
+    Classify --> Store[("Analytics store<br/>(ClickHouse or similar)")]
+    Classify -->|New or ambiguous| Reason["Reasoning layer<br/>(self-hosted model)"]
+    Reason --> Known[("Known facts cache")]
+    Known --> Classify
+    Reason --> Store
     Store --> Dash["Live dashboard"]
     Store --> Export["Exports<br/>warehouse, API"]
 ```
 
-Today the event store is SQLite or PostgreSQL through Prisma. Enterprise volumes (millions of events per day) and live session reclassification will need a message queue and an analytics database such as ClickHouse. That change is planned for Phase 3.
+Today the event store is SQLite or PostgreSQL through Prisma, and events are classified directly in the ingestion request. Enterprise volumes (millions of events per day), live session reclassification and the reasoning layer need a message queue and an analytics database. That change is planned for Phase 3.
 
 ### Dashboard: what customers see
 
@@ -127,6 +181,9 @@ Today the event store is SQLite or PostgreSQL through Prisma. Enterprise volumes
 - **AI referral traffic:** humans arriving from ChatGPT, Perplexity, Gemini, Copilot and similar sources.
 - **Content exposure:** which pages AI systems fetch most.
 - **Evidence view:** for any classified visit, the signals that produced the label.
+- **Explanations:** a plain-language summary for each identifier and notable session, written by the reasoning layer and linked to its evidence.
+- **Ask a question:** plain-language queries over the site's traffic data.
+- **Review queue:** new identifiers and proposed labels waiting for approval.
 - **Confidence and coverage:** the share of traffic labeled `unknown`, and which integration tiers are active.
 
 ---
@@ -152,9 +209,10 @@ This table describes the code in this repository today.
 | Evidence scoring | Not started | Phase 1 |
 | Session-level classification | Not started | Phase 2 |
 | Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
+| Reasoning layer (self-hosted model) | Not started | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
-| Learned weights | Not started | Phase 4 |
+| Learned real-time model | Not started | Phase 4 |
 
 **Known limitation of the current classifier:** browser-based AI agents that run a real browser and hide automation flags are usually labeled `human_browser`. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are handled well. Closing the gap for undeclared agents is the main goal of the roadmap.
 
@@ -168,20 +226,26 @@ This table describes the code in this repository today.
 - [ ] Forward-confirmed reverse-DNS verification for crawlers that support it (Googlebot, Bingbot, Applebot, and others).
 - [ ] AI referrer and UTM tracking, with "humans from AI answers" as its own dashboard metric.
 - [ ] Forward more request headers from middleware for consistency checks.
+- [ ] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
 
-### Phase 2: Sessions and ground truth
+### Phase 2: Sessions, reasoning and ground truth
 - [ ] Session-level classification with label revision over time.
 - [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
+- [ ] Reasoning layer: self-hosted open-weight model for new identifier triage, session explanations and unknown-traffic grouping, with structured, evidence-citing output.
+- [ ] Review queue in the dashboard to approve or reject model suggestions.
 - [ ] Agent test harness: run known agents against test sites to produce labeled traffic.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
 ### Phase 3: Edge signals and scale
 - [ ] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints.
 - [ ] Streaming ingestion (queue) and an analytics database (ClickHouse or similar).
+- [ ] Run the reasoning layer as a separate worker fed by the event stream.
 - [ ] Live dashboard updates and integration-tier reporting per site.
 
 ### Phase 4: Learning and enterprise readiness
-- [ ] Learn signal weights from labeled traffic and publish measured accuracy per integration tier.
+- [ ] Train the real-time gradient-boosted model on labeled traffic (verified bots, known humans, test-harness agents, approved model suggestions).
+- [ ] Publish measured accuracy per integration tier.
+- [ ] Plain-language questions over traffic data in the dashboard.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
 
 The older milestone list in [ROADMAP.md](ROADMAP.md) predates this plan and will be merged into it.
