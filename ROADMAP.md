@@ -1,29 +1,30 @@
-# TrafficPulse Project Roadmap
+# TrafficPulse Roadmap
 
-This document outlines planned improvements, milestones, and strategic directions for TrafficPulse.
+The current plan is the four-phase roadmap in the [README](README.md#roadmap). It covers the evidence-scoring classifier, session-level classification, the self-hosted reasoning layer, CDN connectors, the streaming pipeline and the learned real-time model.
 
-## Current Milestone: v0.1.0 Production Readiness (Completed)
+This file records the foundation work already done and a backlog of items that are not yet assigned to a phase.
 
-- [x] Epistemic traffic classifier with deterministic taxonomy and confidence caps.
-- [x] Multi-runtime edge and server middleware (Next.js, Express, Cloudflare Workers).
-- [x] Fail-open middleware resilience with timeouts and bounded retries.
-- [x] Privacy compliance: opt-in behavioral signals, GPC enforcement, and IP masking.
-- [x] Database lifecycle management: compound indexes, retention pruning, and PostgreSQL support.
-- [x] Hardened Docker container (Node 22 LTS Alpine, non-root user, standalone output).
+## Foundation work (completed)
+
+These pieces exist today. They are the base the plan builds on. They do not make the project production ready for enterprise use, because the classifier is still a rule-based first version.
+
+- [x] First-version classifier with a fixed taxonomy and heuristic confidence values.
+- [x] Middleware for Next.js, Express and Cloudflare Workers.
+- [x] Fail-open middleware with timeouts and bounded retries.
+- [x] Privacy controls: opt-in behavioral signals, GPC and DNT support, IP masking.
+- [x] Database lifecycle: compound indexes, retention pruning, PostgreSQL support.
+- [x] Hardened Docker image (Node 22 LTS Alpine, non-root user, standalone output).
 - [x] Structured JSON logging and Prometheus metrics endpoint (`/api/metrics`).
 
-## Milestone: v0.2.0 Advanced Analytics & Threat Feeds
+## Backlog (not yet assigned to a phase)
 
-- [ ] Reverse-DNS verification integration for automated Googlebot and Bingbot PTR checks.
-- [ ] Automated threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).
-- [ ] Pluggable Redis cache for distributed rate limiting and deduplication at high scale.
-- [ ] Configurable webhook alerts on detected scraper spikes or anomalous crawl velocity.
-- [ ] SDK wrappers for Python (FastAPI/Django) and Go (chi/gin).
+- [ ] Threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).
+- [ ] Redis-backed rate limiting and deduplication for multi-instance deployments.
+- [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
+- [ ] Multi-region deployment guide with read replicas.
 
-## Milestone: v0.3.0 Enterprise Fleet & Governance
+Items from the earlier milestone list that are now part of the README phases: reverse-DNS verification (Phase 1), live dashboard updates (Phase 3), alerting, SSO / RBAC and warehouse exports (Phase 4).
 
-- [ ] Role-Based Access Control (RBAC) with SSO / OIDC (Okta, GitHub, Google).
-- [ ] Multi-region active-active deployment guide with read replicas.
-- [ ] Export pipelines to ClickHouse, Snowflake, and BigQuery for long-term historical analytics.
-- [ ] Real-time WebSocket streaming dashboard for live traffic inspection.
+## Open items
 
+- [ ] The `package.json` version (1.0.0) does not match the project's early-stage status. Decide on a version before the next release, since `.github/workflows/release.yml` may depend on it.

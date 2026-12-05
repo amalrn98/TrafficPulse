@@ -86,7 +86,7 @@ flowchart TD
     Session --> Model
 
     subgraph L4["Layer 4: Learned model"]
-        Model["Gradient-boosted trees (LightGBM / XGBoost)<br/>Runs in under 1 ms via ONNX Runtime<br/>Trained on labeled traffic"]
+        Model["Gradient-boosted trees (LightGBM / XGBoost)<br/>Target: under 1 ms via ONNX Runtime<br/>Trained on labeled traffic"]
     end
 
     Model --> Result
@@ -142,7 +142,10 @@ Rules for the reasoning layer:
 - **A person approves new rules.** Model suggestions become known facts or training labels only after review, at least until their accuracy has been measured.
 - **Minimal data.** The model receives masked IPs, ASN, User-Agent and aggregated session features. It never receives raw personal data.
 - **Self-hosted by default.** Visitor data is never sent to a third-party AI provider. The specific model is chosen at build time, because good open-weight options change quickly.
-- **Bounded cost.** It runs once per new identifier or session cluster, not once per request.
+- **Visitor-supplied text is untrusted.** User-Agent strings, URLs and fetched pages are written by whoever sent the request, and may contain text aimed at the model. Pages are fetched only through a sandboxed fetcher with no access to internal networks and with size and time limits. Page content alone can never change a label.
+- **Citations are checked by code.** Output that cites a signal not present in the stored evidence is rejected.
+- **Explanations are marked as model-generated** in the dashboard until a person has reviewed them.
+- **Bounded cost, even under attack.** It runs once per identifier or session cluster, not once per request. An identifier is only sent to the model after it crosses a volume threshold (for example, seen across several sessions), and the queue has a size cap per site. Random or rotating User-Agents therefore cannot flood the model or the review queue.
 
 ### Integration tiers
 
@@ -248,7 +251,7 @@ This table describes the code in this repository today.
 - [ ] Plain-language questions over traffic data in the dashboard.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
 
-The older milestone list in [ROADMAP.md](ROADMAP.md) predates this plan and will be merged into it.
+[ROADMAP.md](ROADMAP.md) lists the foundation work already completed and a backlog of items outside these phases.
 
 ---
 
