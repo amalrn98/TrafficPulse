@@ -1,11 +1,18 @@
-import { pickForwardedHeaders } from '@trafficpulse/classifier';
+import { pickForwardedHeaders, EDGE_HEADER_NAMES } from '@trafficpulse/classifier';
 
 /**
  * Visitor headers worth forwarding for server-side evidence scoring.
  * The allowlist lives in @trafficpulse/classifier (FORWARDED_VISITOR_HEADERS).
  */
-export function pickVisitorHeaders(get: (name: string) => string | string[] | undefined | null): Record<string, string> {
-  return pickForwardedHeaders(get);
+export function pickVisitorHeaders(
+  get: (name: string) => string | string[] | undefined | null,
+  options: { trustEdgeHeaders?: boolean } = {}
+): Record<string, string> {
+  const picked = pickForwardedHeaders(get);
+  if (!options.trustEdgeHeaders) {
+    for (const name of EDGE_HEADER_NAMES) delete picked[name];
+  }
+  return picked;
 }
 
 /**

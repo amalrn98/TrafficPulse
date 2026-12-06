@@ -33,6 +33,14 @@ export const FORWARDED_VISITOR_HEADERS = [
   'signature',
   'signature-input',
   'signature-agent',
+  // Edge fingerprints set by a CDN connector (see edge.ts). A CDN rule must overwrite
+  // any copy the visitor sent; the ingestion API honors them only with an API key.
+  'tp-edge',
+  'tp-ja4',
+  'tp-ja3',
+  'tp-h2',
+  'tp-tls-version',
+  'tp-alpn',
 ] as const;
 
 export type ForwardedVisitorHeader = (typeof FORWARDED_VISITOR_HEADERS)[number];

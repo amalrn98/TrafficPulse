@@ -62,6 +62,8 @@ export interface ReviewSample {
   referralType: string | null;
   clientOs: string | null;
   clientBrowser: string | null;
+  ja4: string | null;
+  tlsVersion: string | null;
 }
 
 function parseEvidence(raw: string | null | undefined): string[] {
@@ -83,7 +85,7 @@ export function suggestUaToken(ua: string): string | undefined {
 }
 
 /** Which review items an event (and its session) should count toward. Pure. */
-export function reviewCandidates(event: Pick<StoredEvent, 'actorType' | 'confidence' | 'evidence' | 'userAgent' | 'asn' | 'networkType' | 'verifiedOrigin'>, session?: Pick<SessionAttachResult, 'sessionId' | 'actorType' | 'confidence'> & { eventCount?: number }): ReviewCandidate[] {
+export function reviewCandidates(event: Pick<StoredEvent, 'actorType' | 'confidence' | 'evidence' | 'userAgent' | 'asn' | 'networkType' | 'verifiedOrigin'> & { ja4?: string | null; ja3?: string | null }, session?: Pick<SessionAttachResult, 'sessionId' | 'actorType' | 'confidence'> & { eventCount?: number }): ReviewCandidate[] {
   const out: ReviewCandidate[] = [];
   const evidence = parseEvidence(event.evidence);
   const unsure = event.actorType === 'unknown' || event.confidence <= REVIEW_EVENT_MAX_CONFIDENCE;
@@ -94,6 +96,19 @@ export function reviewCandidates(event: Pick<StoredEvent, 'actorType' | 'confide
   }
   if (!event.verifiedOrigin && event.actorType === 'unknown' && event.networkType === 'datacenter' && typeof event.asn === 'number' && event.asn > 0) {
     out.push({ kind: 'asn', key: String(event.asn), suggestedValue: String(event.asn) });
+  }
+  // A fingerprint is queued under the same rule as a User-Agent (DEC-016): the request is
+  // unsure and either has a non-browser User-Agent or comes from a datacenter network.
+  // A fingerprint shared by a whole browser family is never queued, so it cannot flood
+  // the queue. JA4 is the key; a JA3 hash is used only when no JA4 was sent.
+  const fingerprint = event.ja4 || event.ja3;
+  if (
+    fingerprint &&
+    !event.verifiedOrigin &&
+    unsure &&
+    (evidence.includes('non_browser_unrecognized_signature') || event.networkType === 'datacenter')
+  ) {
+    out.push({ kind: 'tls_fingerprint', key: fingerprint, suggestedValue: fingerprint });
   }
   if (session && (session.eventCount ?? 0) >= REVIEW_SESSION_MIN_EVENTS && (session.actorType === 'unknown' || session.confidence <= REVIEW_SESSION_MAX_CONFIDENCE)) {
     out.push({ kind: 'session', key: session.sessionId });
@@ -118,6 +133,8 @@ export function sampleFromEvent(e: StoredEvent): ReviewSample {
     referralType: e.referralType ?? null,
     clientOs: e.clientOs ?? null,
     clientBrowser: e.clientBrowser ?? null,
+    ja4: e.ja4 ?? null,
+    tlsVersion: e.tlsVersion ?? null,
   };
 }
 
@@ -329,9 +346,9 @@ export async function decideReviewItem(id: string, d: ReviewDecision, deps: { re
   if (d.intent) data.intent = d.intent;
 
   let knownFact: { id: string; kind: string; value: string } | undefined;
-  if (item.kind === 'user_agent' || item.kind === 'asn') {
-    const kind = item.kind === 'asn' ? 'asn' : 'user_agent_token';
-    const value = item.kind === 'asn' ? item.key : String(d.factValue || item.suggestedValue || '').trim();
+  if (item.kind === 'user_agent' || item.kind === 'asn' || item.kind === 'tls_fingerprint') {
+    const kind = item.kind === 'asn' ? 'asn' : item.kind === 'tls_fingerprint' ? 'tls_fingerprint' : 'user_agent_token';
+    const value = item.kind === 'asn' || item.kind === 'tls_fingerprint' ? item.key : String(d.factValue || item.suggestedValue || '').trim();
     if (item.kind === 'user_agent' && (!value || !item.key.toLowerCase().includes(value.toLowerCase()))) {
       return { ok: false, status: 400, error: 'factValue must be a token that appears in the User-Agent' };
     }

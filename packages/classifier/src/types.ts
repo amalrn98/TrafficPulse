@@ -1,6 +1,7 @@
 import type { SignatureEvidence } from './web-bot-auth';
 import type { ClientEnvironment } from './client-environment';
 import type { VendorMode } from './facts/vendors';
+import type { EdgeEvidence } from './edge';
 
 /**
  * Epistemic Traffic Classifier Taxonomy
@@ -198,6 +199,8 @@ export interface RequestEnrichment {
   referral?: ReferralEvidence;
   /** Web Bot Auth result (see @trafficpulse/classifier/server WebBotAuthVerifier). */
   signature?: SignatureEvidence;
+  /** TLS and HTTP/2 fingerprints from a CDN connector (Tier 3). Stored and matched, not scored. */
+  edge?: EdgeEvidence;
 }
 
 /** Classes the evidence scorer assigns scores to. */

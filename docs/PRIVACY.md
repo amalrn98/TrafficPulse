@@ -25,6 +25,7 @@ These signals are necessary for the core classification function:
 | windowConsistency | Boolean: outer window width and height are above 0 | Stored in clientHints |
 | jsTimingMs | Milliseconds a fixed 20,000-step loop took. Recorded only, not used in classification | Stored in clientHints |
 | Viewport dimensions | window.innerWidth / innerHeight | Stored in clientHints |
+| Edge fingerprints (server-side integrations with a CDN connector only) | JA4 and JA3 TLS fingerprints, HTTP/2 fingerprint, TLS version, ALPN and the CDN name. They describe the visitor's TLS client software, not the person, but a rare fingerprint can single out a device, so treat them as a client fingerprint. Not sent by the browser sensor. Pruned with the event | Stored per event (six columns) |
 | Interaction count | Count of keydown, mousemove, scroll events (not content) | Stored in clientHints |
 | Dwell time | Time from page load to event dispatch (ms) | Stored in clientHints |
 

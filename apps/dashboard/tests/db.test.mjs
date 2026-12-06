@@ -393,3 +393,48 @@ test('Review queue - unsure identifiers enter after the volume threshold, and ap
   await prisma.knownFact.deleteMany({ where: { kind: 'user_agent_token', value: 'reviewtestbot' } });
   await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
 });
+
+test('Edge fingerprints - stored on the event, queued only for unsure non-browser or datacenter requests, approval adds a known fact', async () => {
+  const { recordForReview, decideReviewItem, reviewCandidates, REVIEW_MIN_COUNT } = jiti(resolve(__dirname, '../src/lib/review.ts'));
+  await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
+  const ja4 = 't13d1516h2_8daaf6152771_b0da82dd1658';
+  const base = { actorType: 'unknown', confidence: 0.4, verifiedOrigin: false, asn: null, networkType: 'residential_or_mobile', userAgent: 'Mozilla/5.0 Chrome/128', ja4, ja3: null };
+
+  // A fingerprint on an ordinary browser request is never queued (it would flood the queue).
+  assert.strictEqual(reviewCandidates({ ...base, evidence: JSON.stringify(['browser_like_headers']) }).filter((c) => c.kind === 'tls_fingerprint').length, 0);
+  // Verified origins and confident labels are not queued either.
+  assert.strictEqual(reviewCandidates({ ...base, verifiedOrigin: true, networkType: 'datacenter', evidence: '[]' }).filter((c) => c.kind === 'tls_fingerprint').length, 0);
+  assert.strictEqual(reviewCandidates({ ...base, actorType: 'human_browser', confidence: 0.9, networkType: 'datacenter', evidence: '[]' }).filter((c) => c.kind === 'tls_fingerprint').length, 0);
+  // Datacenter or non-browser: queued, keyed on JA4.
+  const dc = reviewCandidates({ ...base, networkType: 'datacenter', evidence: '[]' }).find((c) => c.kind === 'tls_fingerprint');
+  assert.strictEqual(dc.key, ja4);
+  assert.strictEqual(reviewCandidates({ ...base, ja4: null, ja3: 'a'.repeat(32), evidence: JSON.stringify(['non_browser_unrecognized_signature']) }).find((c) => c.kind === 'tls_fingerprint').key, 'a'.repeat(32));
+
+  let last;
+  for (let i = 0; i < REVIEW_MIN_COUNT; i++) {
+    const { event } = await dbStore.recordEvent({
+      siteId: siteA.id, idempotencyKey: `idem_fp_${i}`, timestamp: new Date(Date.now() - 60000 + i * 1000).toISOString(), path: `/fp/${i}`, method: 'GET',
+      actorType: 'unknown', activityType: 'unknown', verificationStatus: 'unknown', confidence: 0.4,
+      evidence: JSON.stringify(['non_browser_unrecognized_signature']), trafficCategory: 'generic_bot',
+      userAgent: 'FpTestClient/1.0', ip: '203.0.113.0', statusCode: 200, isDemo: false,
+      edgeSource: 'fastly', ja4, ja3: 'b'.repeat(32), h2Fingerprint: '1:65536|15663105|0|m,a,s,p', tlsVersion: '1.3', alpn: 'h2',
+    });
+    last = event;
+    await recordForReview(event);
+  }
+  assert.strictEqual(last.ja4, ja4);
+  assert.strictEqual(last.edgeSource, 'fastly');
+  assert.strictEqual(last.tlsVersion, '1.3');
+  const item = await prisma.reviewItem.findUnique({ where: { siteId_kind_key: { siteId: siteA.id, kind: 'tls_fingerprint', key: ja4 } } });
+  assert.strictEqual(item.status, 'pending');
+  assert.strictEqual(JSON.parse(item.samples)[0].ja4, ja4);
+
+  const ok = await decideReviewItem(item.id, { action: 'approve', actorType: 'automation_tool', actorName: 'Fp test client' }, { reloadFacts: async () => {} });
+  assert.strictEqual(ok.ok, true);
+  assert.deepStrictEqual(ok.knownFact, { id: ok.knownFact.id, kind: 'tls_fingerprint', value: ja4 });
+  const fact = await prisma.knownFact.findUnique({ where: { kind_value: { kind: 'tls_fingerprint', value: ja4 } } });
+  assert.strictEqual(fact.source, 'review_queue');
+
+  await prisma.knownFact.deleteMany({ where: { kind: 'tls_fingerprint', value: ja4 } });
+  await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
+});

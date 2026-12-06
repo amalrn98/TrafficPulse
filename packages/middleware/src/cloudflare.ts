@@ -1,4 +1,11 @@
-import { TrafficClassifier, ClassificationResult, CLASSIFIER_VERSION } from '@trafficpulse/classifier';
+import {
+  TrafficClassifier,
+  ClassificationResult,
+  CLASSIFIER_VERSION,
+  EDGE_HEADER_NAMES,
+  edgeFromCloudflareCf,
+  edgeToHeaders,
+} from '@trafficpulse/classifier';
 import { dispatchEventWithRetry, pickVisitorHeaders, pickUtmSource } from './dispatch';
 
 export interface CloudflareWorkerOptions {
@@ -62,6 +69,16 @@ export function trafficPulseWorker(
 
     // Use ctx.waitUntil to dispatch analytics without adding latency to the response
     if (options.siteId && options.apiHost && ctx && typeof ctx.waitUntil === 'function') {
+      // Edge fingerprints: a visitor can send tp-* headers too, so drop every incoming
+      // copy and set them only from what Cloudflare reports in request.cf.
+      const visitorHeaders = pickVisitorHeaders((n) => request.headers.get(n) || undefined);
+      for (const name of EDGE_HEADER_NAMES) delete visitorHeaders[name];
+      try {
+        const edge = edgeFromCloudflareCf((request as { cf?: unknown }).cf as Parameters<typeof edgeFromCloudflareCf>[0]);
+        if (edge) Object.assign(visitorHeaders, edgeToHeaders(edge));
+      } catch {
+        // Fail-open: no edge evidence is sent
+      }
       const idempotencyKey = `mw_cf_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
       const payload = {
         siteId: options.siteId,
@@ -71,7 +88,7 @@ export function trafficPulseWorker(
         userAgent: ua,
         referer: request.headers.get('referer') || undefined,
         clientIp: ip || undefined,
-        visitorHeaders: pickVisitorHeaders((n) => request.headers.get(n) || undefined),
+        visitorHeaders,
         utmSource: pickUtmSource(request.url),
         timestamp: new Date().toISOString(),
       };

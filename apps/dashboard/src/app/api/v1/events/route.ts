@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TrafficClassifier, readHeader } from '@trafficpulse/classifier';
+import { TrafficClassifier, readHeader, parseEdgeFromRecord } from '@trafficpulse/classifier';
 import { knownFactsStore } from '@/lib/known-facts-store';
 import { enrichRequest } from '@/lib/enrichment';
 import { dbStore } from '@/lib/db';
@@ -243,6 +243,9 @@ export async function POST(req: NextRequest) {
           }
         : undefined,
       facts,
+      // Edge fingerprints are trusted only from an authenticated integration (a CDN rule
+      // or the Cloudflare Worker sets them; the visitor cannot send an API key).
+      edge: keyed ? parseEdgeFromRecord(headerRecord) : undefined,
     });
     const classification = TrafficClassifier.classify(
       {
@@ -303,6 +306,12 @@ export async function POST(req: NextRequest) {
       agentMode: classification.agentMode,
       signatureAgent: enrichment.signature?.agent,
       signatureStatus: enrichment.signature?.status,
+      edgeSource: enrichment.edge?.source,
+      ja4: enrichment.edge?.ja4,
+      ja3: enrichment.edge?.ja3,
+      h2Fingerprint: enrichment.edge?.h2,
+      tlsVersion: enrichment.edge?.tlsVersion,
+      alpn: enrichment.edge?.alpn,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 
@@ -350,6 +359,7 @@ export async function POST(req: NextRequest) {
         agentMode: classification.agentMode,
         signatureStatus: enrichment.signature?.status,
         signatureAgent: enrichment.signature?.agent,
+        edgeSource: enrichment.edge?.source,
         sessionId: session?.sessionId,
         sessionActorType: session?.actorType,
         sessionRevised: session?.revised,

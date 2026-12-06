@@ -426,7 +426,7 @@ components:
             Visitor request headers forwarded by a server-side integration. Used only with a valid API key. Accepted
             names: accept, accept-language, accept-encoding, sec-ch-ua, sec-ch-ua-mobile, sec-ch-ua-platform,
             sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-user, upgrade-insecure-requests, from, via,
-            signature, signature-input, signature-agent. Values are cut to 512 characters (2048 for signature headers).
+            signature, signature-input, signature-agent, tp-edge, tp-ja4, tp-ja3, tp-h2, tp-tls-version, tp-alpn (edge fingerprints from a CDN connector, see docs/EDGE.md). Values are cut to 512 characters (2048 for signature headers).
           additionalProperties:
             type: string
         clientSignals:
@@ -526,6 +526,12 @@ components:
           nullable: true
           description: Signature-Agent origin of a signed request.
           example: https://chatgpt.com
+        edgeSource:
+          type: string
+          nullable: true
+          enum: [cloudflare, fastly, akamai, other]
+          description: CDN that supplied TLS and HTTP/2 fingerprints for this event, when a connector forwarded them.
+          example: fastly
         isDuplicate:
           type: boolean
           example: false

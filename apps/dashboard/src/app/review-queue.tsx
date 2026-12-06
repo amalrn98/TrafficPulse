@@ -17,7 +17,7 @@ interface ReviewSample {
 
 interface ReviewItem {
   id: string;
-  kind: 'user_agent' | 'asn' | 'session';
+  kind: 'user_agent' | 'asn' | 'session' | 'tls_fingerprint';
   key: string;
   count: number;
   lastSeen: string;
@@ -37,6 +37,7 @@ interface Summary {
 const KIND_LABELS: Record<ReviewItem['kind'], string> = {
   user_agent: 'User-Agent',
   asn: 'Network (ASN)',
+  tls_fingerprint: 'TLS fingerprint',
   session: 'Session',
 };
 

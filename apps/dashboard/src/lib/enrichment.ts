@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { gunzipSync } from 'zlib';
-import { KnownFacts, RequestEnrichment, detectReferral, ReferralInfo } from '@trafficpulse/classifier';
+import { KnownFacts, RequestEnrichment, detectReferral, ReferralInfo, EdgeEvidence } from '@trafficpulse/classifier';
 import { AsnDatabase, describeNetwork, NetworkInfo, RdnsVerifier, WebBotAuthVerifier } from '@trafficpulse/classifier/server';
 import { logger } from './logger';
 
@@ -118,6 +118,8 @@ export async function enrichRequest(args: {
    */
   signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number; eventId?: string };
   facts: KnownFacts;
+  /** Edge fingerprints from a CDN connector, already parsed (only for authenticated callers). */
+  edge?: EdgeEvidence;
 }): Promise<EnrichmentResult> {
   const { facts } = args;
   const network = describeNetwork(args.ip, asnHolder.get(), facts);
@@ -149,6 +151,7 @@ export async function enrichRequest(args: {
       rdns,
       referral: { type: referral.type, source: referral.source },
       signature,
+      edge: args.edge,
     },
     network,
     referral,

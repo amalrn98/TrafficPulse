@@ -2,6 +2,7 @@ import { ActorFamily, ActorType, TrafficIntent } from '../types';
 import { parseIpv4, parseIpv6 } from '../ip-ranges';
 import { parseAsn } from './known-facts';
 import { httpsOrigin } from '../web-bot-auth';
+import { normalizeFingerprint } from '../edge';
 import { KnownFactsInput, NetworkKind, ReferralType } from './types';
 
 /**
@@ -19,6 +20,7 @@ export const KNOWN_FACT_KINDS = [
   'user_agent_token',
   'ip_cidr',
   'asn',
+  'tls_fingerprint',
   'in_app',
   'signature_agent',
 ] as const;
@@ -181,6 +183,7 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
     }
     case 'user_agent_token':
     case 'ip_cidr':
+    case 'tls_fingerprint':
     case 'asn': {
       const a = actorFields(d);
       if (a.error) return fail(a.error);
@@ -190,6 +193,10 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
         key = value.toLowerCase();
       } else if (kind === 'ip_cidr') {
         if (!isValidCidr(value)) return fail('value must be a CIDR range (IPv4 /8 to /32, IPv6 /16 to /128)');
+      } else if (kind === 'tls_fingerprint') {
+        const fp = normalizeFingerprint(value);
+        if (fp === null) return fail('value must be a JA4 fingerprint or a JA3 MD5 hash');
+        key = fp;
       } else {
         const asn = parseAsn(value);
         if (asn === null) return fail('value must be an AS number');
