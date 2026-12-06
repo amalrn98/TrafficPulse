@@ -5,8 +5,8 @@ evidence-scoring classifier, with whole groups (vendors, control groups) held ou
 Input:  data/pilot/rows.jsonl, written by `npm run harness -- pilot-export <datasets...>`
 Output: a Markdown report and a JSON file with every number in it.
 
-What is scored: the rows the classifier's hard evidence did not settle (a verified identity
-or a vendor-range IP closes those, README "How it is used"). The model never sees them,
+What is scored: the rows the classifier's fast path did not settle (a declared identity, a
+verified identity or a vendor-range IP closes those, README "How it is used"). The model never sees them,
 neither for training nor for scoring. A hybrid line shows the whole-dataset result when the
 model answers the open rows and the classifier's hard answers stay.
 
@@ -28,10 +28,14 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 
 VIEWS = ["combined", "middleware", "sensor"]
-# base: no network lookup, no opt-in behavior signals (what a default install sends).
-# network: base plus the network type. behavior: network plus the opt-in behavior signals,
-# which the harness builds from the profile, so expect this set to be inflated.
-FEATURE_SETS = ["base", "network", "behavior"]
+# Each set adds one group to the one before it.
+# base: no referral, no network lookup, no opt-in behavior signals.
+# referral: base plus referral type. The harness has no agent cell with a referrer, so any
+#   referral means a person by construction.
+# network: referral plus the network type (synthetic, assigned per profile).
+# behavior: network plus the opt-in behavior signals, which the harness builds from the
+#   profile, so expect this set to be inflated.
+FEATURE_SETS = ["base", "referral", "network", "behavior"]
 SEED = 7
 
 
@@ -48,11 +52,14 @@ def feature_names(rows, feature_set):
     names = sorted({k for r in rows for k in r["features"]})
     net = {k for r in rows for k in r["networkFeatures"]}
     beh = {k for r in rows for k in r["behaviorFeatures"]}
-    if feature_set == "base":
-        return [n for n in names if n not in net and n not in beh]
-    if feature_set == "network":
-        return [n for n in names if n not in beh]
-    return names
+    ref = {k for r in rows for k in r["referralFeatures"]}
+    drop = {
+        "base": net | beh | ref,
+        "referral": net | beh,
+        "network": beh,
+        "behavior": set(),
+    }[feature_set]
+    return [n for n in names if n not in drop]
 
 
 def make_gbt():
@@ -293,7 +300,7 @@ def run(rows_all):
         result["views"][view] = v
     comb = [r for r in rows_all if r["view"] == "combined" and not r["baseline"]["hard"]]
     if comb:
-        names = feature_names(comb, "network")
+        names = feature_names(comb, "base")
         result["latency"] = latency(comb, names, sorted({r["label"]["actorType"] for r in comb}))
     return result
 
@@ -343,7 +350,7 @@ def render(res, src):
             w("")
     lat = res.get("latency")
     if lat:
-        w("## Latency (single row, gbt, combined view, network features)\n")
+        w("## Latency (single row, gbt, combined view, base features)\n")
         w(f"Hardware: {lat['hardware']}. {lat['features']} features. ONNX file {lat['onnx_bytes'] / 1024:.0f} KB. Largest probability difference between the two runtimes: {lat['onnx_max_abs_diff']:.2e}.\n")
         w("| Runtime | p50 | p95 |")
         w("| :--- | ---: | ---: |")

@@ -24,8 +24,9 @@ import type { HarnessRecord, Prediction } from './dataset';
  * the hand-set weights read the same inputs. Nothing that identifies a cell is a feature: not
  * the IP, the AS number, the reverse DNS name, the path, run, cell or visit ids, the Host
  * header, the profile basis or the provenance, and not the User-Agent length, header count or
- * viewport size, which only mirror how the harness builds each profile. Network type and
- * behavior signals are features, but they are tagged so results can be reported without them.
+ * viewport size, which only mirror how the harness builds each profile. Network type,
+ * referral and behavior signals are features, but they are tagged so results can be reported
+ * without them.
  */
 
 export const PILOT_SCHEMA = 'trafficpulse.pilot.row/1';
@@ -46,6 +47,13 @@ const NETWORK_EVIDENCE_PREFIXES = ['ip_datacenter_network', 'ip_vpn_or_proxy_net
  * gets none. A model that reads them learns the harness, so they form their own feature group.
  */
 const BEHAVIOR_EVIDENCE_PREFIXES = ['human_interaction_biometrics_detected', 'software_rasterizer_detected', 'keyboard_or_touch_interaction'];
+
+/**
+ * Referral features. The classifier records a referral without weighting it, because an AI
+ * agent can arrive from an AI answer too. The harness has no agent cell with an AI, search or
+ * social referrer, so in this data any referral means a person by construction.
+ */
+const REFERRAL_EVIDENCE_PREFIXES = ['referred_by_ai_answer'];
 
 const OS_VALUES = ['windows', 'macos', 'linux', 'android', 'ios', 'other'];
 const BROWSER_VALUES = ['chrome', 'edge', 'safari', 'firefox', 'other'];
@@ -76,6 +84,8 @@ export interface PilotRow {
   networkFeatures: string[];
   /** Names of the features that need opt-in behavior signals. */
   behaviorFeatures: string[];
+  /** Names of the referral features (see REFERRAL_EVIDENCE_PREFIXES). */
+  referralFeatures: string[];
 }
 
 /** Group name for hold-out splits: a vendor, or a control group that cannot leak into a sibling cell. */
@@ -142,6 +152,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     const features: Record<string, number> = {};
     const networkFeatures: string[] = [];
     const behaviorFeatures: string[] = [];
+    const referralFeatures: string[] = [];
 
     for (const item of evidence) {
       if (HARD_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) continue;
@@ -149,6 +160,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
       features[name] = 1;
       if (NETWORK_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) networkFeatures.push(name);
       if (BEHAVIOR_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) behaviorFeatures.push(name);
+      if (REFERRAL_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) referralFeatures.push(name);
     }
 
     const h = (n: string) => readHeader(meta.headers, n);
@@ -168,7 +180,10 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     for (const b of BROWSER_VALUES) features[`env_browser_${b}`] = flag((BROWSER_VALUES.includes(env.browser) ? env.browser : 'other') === b);
 
     const refType = meta.enrichment?.referral?.type || 'direct';
-    for (const t of REFERRAL_VALUES) features[`referral_${t}`] = flag(refType === t);
+    for (const t of REFERRAL_VALUES) {
+      features[`referral_${t}`] = flag(refType === t);
+      referralFeatures.push(`referral_${t}`);
+    }
 
     const cs = meta.clientSignals;
     features.runs_js = flag(!!cs);
@@ -214,6 +229,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
       features,
       networkFeatures,
       behaviorFeatures,
+      referralFeatures,
     });
   }
   return rows;

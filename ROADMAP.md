@@ -38,7 +38,8 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline.
 - [ ] Measure model latency inside the dashboard server (ONNX Runtime for Node), not in Python.
 - [ ] Calibrate on held-out data (nested folds or a separate calibration split) before any model probability replaces a confidence value.
-- [ ] Make the harness behavior signals less tied to the label (a human cell without behavior, an agent cell with scripted pointer movement), so the `behavior` feature set stops separating the classes by construction.
+- [ ] Remove the harness shortcuts the pilot found: give some agent cells an AI, search or social referrer, add human cells on Linux, add human cells without behavior signals and agent cells with scripted pointer movement. Until then `referral`, `network` and `behavior` results say more about the harness than about the models.
+- [ ] Use the review queue export (`trafficpulse.review.label/1`) as pilot input once approved items exist. Its labels are for identifiers and sessions, so they need a rule that maps them to events (for example the events of the approved session).
 
 ## Backlog (not yet assigned to a phase)
 

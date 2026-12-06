@@ -258,13 +258,15 @@ test('pilot: rows hold hard answers apart and carry no label proxies', async () 
   const banned = /^(ip_|asn|rdns|path|run_|runid|cell|visit|host|basis|provenance|source)|ua_length|hdr_count|viewport/i;
   for (const r of rows) {
     for (const name of Object.keys(r.features)) assert.ok(!banned.test(name), `feature ${name} is a label proxy`);
-    assert.ok(!('ip' in r) && !JSON.stringify(r.features).includes('203.0.113'), 'no address in a row');
+    assert.ok(!('ip' in r), 'no address in a row');
+    assert.ok(Object.values(r.features).every((v) => typeof v === 'number'), 'features are numbers only');
   }
 
   // Behavior and network features are tagged so results can be reported without them
   const withBehavior = rows.find((r) => r.view === 'combined' && 'cs_interaction_count' in r.features)!;
   assert.ok(withBehavior.behaviorFeatures.includes('cs_interaction_count'));
   assert.ok(withBehavior.networkFeatures.includes('net_residential_or_mobile'));
+  assert.ok(withBehavior.referralFeatures.includes('referral_direct'));
 });
 
 test('pilot: groups hold out whole vendors and whole control groups', async () => {
