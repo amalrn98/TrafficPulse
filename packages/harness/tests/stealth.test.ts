@@ -122,3 +122,18 @@ test('report: patched-browser rows are counted apart from plain driven-browser r
   const s = summarize([rec('plain'), rec('stealth'), rec('stealth')]);
   assert.deepStrictEqual(s.byProvenance, { driven_browser: 1, 'driven_browser+stealth': 2 });
 });
+
+import { buildRecord } from '../src/dataset';
+
+test('record: carries the network basis and the forwarding counts, never an address', () => {
+  const visit: any = {
+    runId: 'r', cellId: 'c', visitId: 'v', firstSeen: 0,
+    forwarding: { forwardedForEntries: 2, signatureHeaders: false },
+    middleware: { tier: 'middleware', runId: 'r', cellId: 'c', visitId: 'v', receivedAt: 'x', payload: { userAgent: 'x', path: '/', clientIp: '203.0.113.9', visitorHeaders: {} } },
+  };
+  const label: any = { vendor: 'v', family: 'f', mode: 'script', platform: 'server', actorType: 'automation_tool', runsJs: false, basis: 'assumed' };
+  const rec = buildRecord({ visit, label, provenance: 'real_agent', net: { ipSynthetic: false, network: { networkType: 'unknown', basis: 'invalid_ip' } } });
+  assert.strictEqual(rec.network.basis, 'invalid_ip');
+  assert.deepStrictEqual(rec.network.forwarding, { forwardedForEntries: 2, signatureHeaders: false });
+  assert.ok(!JSON.stringify(rec).includes('203.0.113.9'));
+});

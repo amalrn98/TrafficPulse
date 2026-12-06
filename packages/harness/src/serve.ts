@@ -47,6 +47,7 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
   const byId = new Map(cells.map((c) => [c.id, c]));
   const asnDb = opts.asnDbPath ? AsnDatabase.loadFile(opts.asnDbPath) : null;
   if (opts.asnDbPath && !asnDb) log(`Could not read the ASN table at ${opts.asnDbPath}; network type will be unknown.`);
+  if (asnDb) log(`ASN table loaded: ${asnDb.size} ranges.${asnDb.size === 0 ? ' It is empty; network type will be unknown.' : ''}`);
   const verifier = opts.rdns === false ? null : new RdnsVerifier();
   const wba = opts.webBotAuth === false ? null : new WebBotAuthVerifier();
   const settleMs = opts.settleMs ?? 10_000;

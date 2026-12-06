@@ -31,13 +31,14 @@ Steps (the build and start commands were run from a fresh clone with the table s
    ```
 2. Create a web service from this repository. Set the environment variables `NODE_VERSION` to `22` and `HARNESS_RECORDS_TOKEN` to the token (as a secret, never in the repository). Build command, which builds only what `serve` needs and downloads the ASN table:
    ```bash
-   npm ci && npm run build -w packages/classifier -w packages/middleware -w packages/harness && mkdir -p packages/harness/data/asn && curl -sSL https://iptoasn.com/data/ip2asn-combined.tsv.gz -o packages/harness/data/asn/ip2asn-combined.tsv.gz
+   npm ci && npm run build -w packages/classifier -w packages/middleware -w packages/harness && mkdir -p packages/harness/data/asn && curl -fsSL --compressed https://iptoasn.com/data/ip2asn-combined.tsv.gz -o packages/harness/data/asn/ip2asn-combined.tsv.gz && gunzip -t packages/harness/data/asn/ip2asn-combined.tsv.gz
    ```
+   (`-f` and `gunzip -t` make the build fail on a bad table, which would otherwise leave every network type `unknown` without a warning.)
    Start command (replace the name and the run id):
    ```bash
-   node packages/harness/dist/harness/src/cli.js serve --host 0.0.0.0 --port $PORT --public-url https://<name>.onrender.com --trust-forwarded-for --forwarded-hops 1 --records-endpoint --run-id <run id> --asn-db packages/harness/data/asn/ip2asn-combined.tsv.gz --out /tmp/real.jsonl
+   node packages/harness/dist/harness/src/cli.js serve --host 0.0.0.0 --port $PORT --public-url https://<name>.onrender.com --trust-forwarded-for --forwarded-hops ${HARNESS_FORWARDED_HOPS:-1} --records-endpoint --run-id <run id> --asn-db packages/harness/data/asn/ip2asn-combined.tsv.gz --out /tmp/real.jsonl
    ```
-3. Check the client address first. Open one cell URL from your own phone or laptop, wait about 15 seconds (a visit is written 10 seconds after the last tier arrives), pull the records (step 6) and run `inspect` on them. The network type and AS number must be those of your own connection. If they are Render's or Cloudflare's, raise `--forwarded-hops` by one in the start command and try again. Do not start an agent run until this matches. Remove these test visits by visit id (see "Read the results").
+3. Check the client address first. Open one cell URL from your own phone or laptop, wait about 15 seconds (a visit is written 10 seconds after the last tier arrives), pull the records (step 6) and run `inspect` on them. The network type and AS number must be those of your own connection. If they are Render's or Cloudflare's, set the environment variable `HARNESS_FORWARDED_HOPS` one higher (saving it redeploys, and a free service loses its records, so pull them first) and try again. `inspect` shows `xff_entries`, the number of `X-Forwarded-For` entries the site saw, and `basis`, why a network type is unknown. Do not start an agent run until this matches. Remove these test visits by visit id (see "Read the results").
 4. Make the links file on your machine. Run `serve` locally with the same `--run-id` and the same `--public-url`, then stop it. It writes `data/harness/<run id>-links.html`. Open that file and give each agent its URL.
 5. Before each run, open the site yourself. A free service that has spun down answers with a loading page for about a minute, and answers `/robots.txt` with "Disallow: /" itself, so an agent that arrives then sees Render's page and not the harness. Wait until a cell URL loads.
 6. Pull the records after each run, from your machine:

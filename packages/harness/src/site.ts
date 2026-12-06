@@ -25,11 +25,20 @@ export interface TierObservation {
   receivedAt: string;
 }
 
+/** What the site saw on the request, as counts and flags only. Never an address or a header value. */
+export interface ForwardingFacts {
+  /** Number of entries in X-Forwarded-For before the site picked one (0 when the header was absent). */
+  forwardedForEntries: number;
+  /** The request carried Signature, Signature-Input and Signature-Agent headers (all three). */
+  signatureHeaders: boolean;
+}
+
 export interface VisitObservations {
   runId: string;
   cellId: string;
   visitId: string;
   firstSeen: number;
+  forwarding?: ForwardingFacts;
   middleware?: TierObservation;
   browser_sensor?: TierObservation;
 }
@@ -94,6 +103,7 @@ export function newVisitId(): string {
  */
 export class TestSite {
   readonly visits = new Map<string, VisitObservations>();
+  private readonly forwarding = new Map<string, ForwardingFacts>();
   private server?: http.Server;
   private middleware?: (req: any, res: any, next: () => void) => void;
   private waiters: Array<{ key: string; tiers: Tier[]; resolve: () => void }> = [];
@@ -184,6 +194,14 @@ export class TestSite {
       return void res.end();
     }
 
+    {
+      const raw = req.headers['x-forwarded-for'];
+      const h = req.headers;
+      this.forwarding.set(`${parsed.cellId}/${parsed.visitId}`, {
+        forwardedForEntries: typeof raw === 'string' ? raw.split(',').map((p) => p.trim()).filter(Boolean).length : 0,
+        signatureHeaders: !!(h['signature'] && h['signature-input'] && h['signature-agent']),
+      });
+    }
     this.pinForwardedFor(req);
     await new Promise<void>((resolve) => this.middleware!(req, res, resolve));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -234,6 +252,7 @@ export class TestSite {
     const tier: Tier = payload.clientSignals ? 'browser_sensor' : 'middleware';
     const key = `${parsed.cellId}/${parsed.visitId}`;
     const visit = this.visits.get(key) || { runId: parsed.runId, cellId: parsed.cellId, visitId: parsed.visitId, firstSeen: Date.now() };
+    if (!visit.forwarding && this.forwarding.has(key)) visit.forwarding = this.forwarding.get(key);
     // Keep the first payload per tier; a reload of the same visit URL adds nothing new.
     if (!visit[tier]) {
       visit[tier] = { tier, runId: parsed.runId, cellId: parsed.cellId, visitId: parsed.visitId, payload, transportHeaders, receivedAt: new Date().toISOString() };
