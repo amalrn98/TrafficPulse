@@ -36,4 +36,4 @@ Items from the earlier milestone list that are now part of the README phases: re
 
 ## Open items
 
-- [ ] The `package.json` version (1.0.0) does not match the project's early-stage status. Decide on a version before the next release, since `.github/workflows/release.yml` may depend on it.
+- [x] Version set to 0.1.0 in every package (nothing had been published or tagged). The release workflow publishes on a `v*.*.*` tag, so the first release is tag `v0.1.0`. The two pending changesets were folded into CHANGELOG.md; new changes add changesets as before.

@@ -1,6 +1,6 @@
 {
   "name": "@trafficpulse/classifier",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Evidence-based, epistemic traffic classifier for the agentic web",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",

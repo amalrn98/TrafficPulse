@@ -1,6 +1,6 @@
 {
   "name": "@trafficpulse/middleware",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Zero-latency Edge and Server middleware for Next.js, Express, and Cloudflare Workers",
   "main": "./dist/middleware/src/index.js",
   "types": "./dist/middleware/src/index.d.ts",

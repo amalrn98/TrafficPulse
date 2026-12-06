@@ -3,7 +3,26 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://www.conventionalcommits.org/) for commit guidelines.
 
-## Unreleased
+## 0.1.0 (not yet released)
+
+First public version. Versions start at 0.1.0 rather than 1.0.0 because the classifier has not been measured on real labeled traffic yet. Until 1.0.0, a minor version can contain breaking changes.
+
+### Classifier (Phase 1)
+
+- **evidence scoring**: The fixed rule chain is replaced by two layers. Known facts and verified identities decide first (`decidedBy: fast_path`). Everything else is weighted evidence over five classes with a softmax; a label is given only when the top class is at least 0.60 and leads by 0.15, otherwise `unknown` (`decidedBy: evidence_scoring`). `CLASSIFIER_VERSION` is now `3.0.0-evidence`.
+- **network type**: New `@trafficpulse/classifier/server` entry with an offline IP-to-ASN table (iptoasn.com) and datacenter, VPN and residential detection.
+- **reverse DNS**: Forward-confirmed reverse DNS for Googlebot, Bingbot, Applebot, Amazonbot, DuckDuckBot, YandexBot and Baiduspider, with timeouts and caching.
+- **referrals**: `referralType` and `referralSource` from `utm_source` and the visitor's referrer, with a "Humans from AI answers" dashboard panel and a traffic-mix panel.
+- **known facts**: Referrers, `utm_source` values, hosting networks, reverse-DNS rules, vendor ranges and approved identifiers can be added through `/api/v1/admin/known-facts` and apply within 60 seconds, without a release.
+- **signatures**: Added Claude-User, Claude-SearchBot, Perplexity-User, MistralAI-User, Meta-ExternalFetcher, Google-CloudVertexBot, AI2Bot, GoogleOther and PetalBot.
+- **middleware**: Forwards more visitor headers (fetch metadata, client hints, `Signature*`, `From`, `Via`) and `utmSource`. Reports the real classifier version instead of a fixed `1.0.0`.
+
+### Fixes (Phase 1)
+
+- Vendor IP ranges were not found inside bundled servers (Next.js), so IP verification was silently off and crawlers from published ranges were only `claimed`. The ranges are now imported directly.
+- The ingestion request's own `Referer` header is no longer stored as the visitor's referrer.
+
+### Earlier hardening
 
 ### Security
 
