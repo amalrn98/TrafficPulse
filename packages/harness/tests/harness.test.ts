@@ -432,3 +432,20 @@ test('sessions: one visitor identity per session, and the report reads the recor
   assert.ok(md.includes('Site with middleware only') && md.includes('Site with middleware and browser sensor'));
   assert.ok(!md.includes('—'));
 });
+
+test('matrix: claim and undeclared-crawler cells use the pattern they imitate (DEC-027)', () => {
+  const { cells } = buildMatrix({ vendors: ['none'], modes: ['script', 'browser_agent'] });
+  const claim = cells.find((c) => c.id === 'claim.script.server.claims_chatgpt_user')!;
+  assert.strictEqual(claim.label.actorType, 'automation_tool');
+  assert.ok(/ChatGPT-User/.test(claim.userAgent));
+  assert.strictEqual(claim.ipSource, 'datacenter');
+  assert.strictEqual(patternFor(claim.label.mode, false, claim.sessionPattern).id, 'single_fetch');
+  const indexer = cells.find((c) => c.id === 'claim.script.server.claims_search_indexer')!;
+  assert.strictEqual(patternFor(indexer.label.mode, false, indexer.sessionPattern).robots, true);
+  // The control still gives every cell one shared pattern
+  assert.strictEqual(patternFor(indexer.label.mode, true, indexer.sessionPattern).id, 'control_same_for_all');
+  assert.ok(cells.some((c) => c.id === 'crawler.script.server.undeclared_residential' && c.ipSource === 'residential'));
+  assert.ok(cells.some((c) => c.id === 'agent.browser_agent.linux.cloud' && c.label.actorType === 'ai_agent' && c.ipSource === 'datacenter'));
+  assert.throws(() => patternFor('script', false, 'no_such_pattern'));
+  assert.strictEqual(buildMatrix().cells.length, 148);
+});
