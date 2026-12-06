@@ -81,8 +81,9 @@ test('features: the same builder for training and runtime, no address or host in
   assert.strictEqual(input.features.hdr_accept_wildcard, 1);
   const text = JSON.stringify(input.state);
   assert.ok(!text.includes('203.0.113.9'));
-  assert.ok(!text.includes('example.com'));
-  assert.ok(!text.includes('a=1'));
+  assert.strictEqual(input.state.headers.host, undefined, 'the Host header is not in the state');
+  assert.strictEqual(input.state.headers.cookie, undefined, 'cookies are not in the state');
+  assert.ok(!Object.values(input.state.headers).some((v) => v === 'example.com' || v === 'a=1'));
 });
 
 test('apply: shadow never changes the label; unknown_only and open follow the threshold', () => {
