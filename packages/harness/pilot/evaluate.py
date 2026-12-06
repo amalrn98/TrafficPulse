@@ -393,7 +393,7 @@ def render(res, src):
         om = v.get("open_models")
         if not om:
             continue
-        w(f"## Open models, zero-shot ({view} view)\n")
+        w(f"## Decision models, zero-shot ({view} view)\n")
         w("Each model answers one `choice` question per request with the options in a fixed order. No fine-tuning. Latency is client side, one request at a time after warm-up. For a local model it is on the GPU shown and includes the local HTTP hop. For a hosted API it includes the internet round trip from the machine that ran it. Compared with evidence scoring on the same rows.\n")
         w("| Model | Run on | Events | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |")
         w("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
