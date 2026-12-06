@@ -1,5 +1,6 @@
 import { TrafficClassifier } from '@trafficpulse/classifier';
-import { AsnDatabase, RdnsVerifier, describeNetwork } from '@trafficpulse/classifier/server';
+import { AsnDatabase, RdnsVerifier, WebBotAuthVerifier, describeNetwork } from '@trafficpulse/classifier/server';
+import { getDefaultKnownFacts, readHeader } from '@trafficpulse/classifier';
 import { buildMatrix, MatrixFilter } from './matrix';
 import { TestSite, VisitObservations, harnessPath } from './site';
 import { HarnessRecord, appendRecords, buildRecord } from './dataset';
@@ -19,6 +20,8 @@ export interface ServeOptions {
   asnDbPath?: string;
   /** Check reverse DNS for declared crawlers. Default true. */
   rdns?: boolean;
+  /** Check Web Bot Auth signatures on the visitor's request. Default true. */
+  webBotAuth?: boolean;
   /** How long to wait for the sensor after the page request. Default 10 s. */
   settleMs?: number;
   filter?: MatrixFilter;
@@ -41,6 +44,7 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
   const asnDb = opts.asnDbPath ? AsnDatabase.loadFile(opts.asnDbPath) : null;
   if (opts.asnDbPath && !asnDb) log(`Could not read the ASN table at ${opts.asnDbPath}; network type will be unknown.`);
   const verifier = opts.rdns === false ? null : new RdnsVerifier();
+  const wba = opts.webBotAuth === false ? null : new WebBotAuthVerifier();
   const settleMs = opts.settleMs ?? 10_000;
   const timers = new Map<string, NodeJS.Timeout>();
   const done = new Set<string>();
@@ -64,11 +68,17 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
         rdns = { status: r.status, hostname: r.hostname, reason: r.reason };
       }
     }
+    // Signed requests: same check as the ingestion route, on the visitor's headers only.
+    let signature;
+    const vh = visit.middleware?.payload.visitorHeaders as Record<string, string> | undefined;
+    if (wba && vh && (readHeader(vh, 'signature') || readHeader(vh, 'signature-input'))) {
+      signature = await wba.verify({ headers: vh, authority: readHeader(vh, 'host') || undefined, method: visit.middleware!.payload.method, path: visit.middleware!.payload.path, atMs: Date.now() }, getDefaultKnownFacts());
+    }
     const record = buildRecord({
       visit,
       label: cell.label,
       provenance: 'real_agent',
-      net: { ip, ipSynthetic: false, network: { networkType: network.networkType, asn: network.asn, org: network.org, basis: network.basis }, rdns },
+      net: { ip, ipSynthetic: false, network: { networkType: network.networkType, asn: network.asn, org: network.org, basis: network.basis }, rdns, signature },
     });
     appendRecords(opts.outPath, [record]);
     opts.onRecord?.(record);

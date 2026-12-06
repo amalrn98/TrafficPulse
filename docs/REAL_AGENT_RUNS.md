@@ -1,0 +1,73 @@
+# Real-agent runs
+
+The harness matrix is mostly assumed profiles and simulated sensor values. These runs record real traffic with `harness serve`, so the profiles can be confirmed or corrected and the pilot can be read per provenance (`real_agent`). They serve README question 2 (agents versus people), question 3 for the in-app links, and question 4 (the share that stays `unknown`).
+
+Expect a few dozen events per run. That is enough to read what each agent sends. It is not enough for an accuracy figure.
+
+## What you need
+
+- A machine you control with Node 20 or later and this repository built (`npm ci`, `npm run build`). The cloud session that builds the tooling cannot take inbound connections, so `serve` does not run there.
+- A public HTTPS URL that forwards to the machine, such as a tunnel or a small server. Two requirements:
+  - It must pass the original `Host` header through to the server, and `--public-url` must be that same URL. Run 3 checks signatures against the `Host` the server receives; if the tunnel rewrites it, every signature comes back `invalid`.
+  - Add `--trust-forwarded-for` so each visit gets the visitor's address and not the tunnel's. Only do this behind a proxy you control.
+- The IP-to-ASN table, for network type: download `https://iptoasn.com/data/ip2asn-combined.tsv.gz` to `packages/harness/data/asn/ip2asn-combined.tsv.gz`. Without it every network type is `unknown`.
+
+## Start the server
+
+```bash
+cd packages/harness
+npm run harness -- serve --port 8787 --public-url https://<your-public-host> --trust-forwarded-for --asn-db data/asn/ip2asn-combined.tsv.gz --out data/harness/real-1.jsonl
+```
+
+It prints where it wrote the links file (`data/harness/<runId>-links.html`). Open that file on your machine. It groups the URLs by run and gives the instruction for each. The file is never served: the public site has no page that lists the cell URLs, because a crawler that followed them would add visits with the wrong label.
+
+`/robots.txt` on the test site allows everything, so agents that honor robots.txt will not refuse the pages.
+
+## The runs
+
+Each URL redirects to a fresh visit, so every page view is recorded on its own. Use one URL per visit and write down which device, browser and agent you used.
+
+| Run | Who | What to do | What to look at |
+| :--- | :--- | :--- | :--- |
+| 1 | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behavior signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. | Whether the pointer, environment and timing fields differ from a person's. The label the classifier gives. |
+| 2 | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. | The first real values for people: speed variation, click check, window and navigator checks. Any false positive. |
+| 2b | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behavior. |
+| 3 | You, with ChatGPT agent | Ask it to open the `openai.browser_agent.linux` URL. | The signature status (`verified`, `invalid`, `unknown_key` and so on) and what else the agent sends. Keep one signed request as a test vector. |
+| 4 | You, with a hosted browser agent in the cloud | Ask it to open a `.cloud` URL for Windows or macOS. | Whether any environment check fires on a real cloud agent. |
+
+The cells in each group were chosen so that the label is true for a real visit. Cells whose label claims a search, social or AI-answer referrer, and cells for people on a default install with behavior off, are left out. An agent opened on a bare URL sends no referrer, and the test site always turns behavior on.
+
+A stealth-patched Playwright run is not part of these runs. Records from `serve` are marked `real_agent`, and a driven browser is not a real agent. It is a follow-up for the browser driver (ROADMAP.md).
+
+## Read the results
+
+```bash
+npm run harness -- inspect data/harness/real-1.jsonl
+```
+
+For each record this prints the cell, visit id, provenance, classifier version and label, the network facts (network type, AS number, reverse DNS and signature status), the stored prediction for each tier, the evidence ids, the sensor fields and whether the behavior fields were present. A `CHECK:` line marks a record to look at before trusting it:
+
+- `no_sensor_beacon`: a browser or human cell with no beacon. The agent may have fetched the page with a separate fetcher that runs no JavaScript.
+- `middleware_ua_looks_like_a_fetcher`: the server-side request does not look like a browser. The visit may not be the agent's browser.
+- `sensor_and_middleware_ua_differ`: the page and the beacon came from different clients.
+
+Real agents often prefetch with a fetcher before the browser visit. Keep those records, because they show what a site really sees, and note them. To drop a visit that was a mistake (the wrong URL, a test click), remove its line by visit id:
+
+```bash
+grep -v '"visitId":"<visit id>"' data/harness/real-1.jsonl > data/harness/real-1.clean.jsonl
+```
+
+Then change a profile's `basis` from `assumed` to `observed` in `packages/harness/src/vendors.ts` only when a run matches it, and correct it when a run does not.
+
+## Run the pilot on the results
+
+```bash
+npm run harness -- pilot-export data/harness/simulated.jsonl data/harness/driven.jsonl data/harness/real-1.clean.jsonl
+.venv/bin/python pilot/evaluate.py
+```
+
+Read the report per provenance. Run `evaluate.py` locally only. Do not send `real_agent` rows to the Gemini runner: DEC-019 covers synthetic harness rows, and real rows hold your own User-Agent and headers. Whether they may go to a hosted model is a decision for the project owner and is not written down yet.
+
+## Privacy
+
+Records keep the network facts, never the address. They do hold the User-Agent and the allowlisted headers of your devices. They stay in the ignored `data/` folder. Do not commit or share them. Keep the links file private too.

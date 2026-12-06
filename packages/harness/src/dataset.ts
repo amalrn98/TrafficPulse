@@ -8,6 +8,7 @@ import {
   NetworkEvidence,
   RdnsEvidence,
   RequestMetadata,
+  SignatureEvidence,
   TrafficClassifier,
   detectReferral,
   getDefaultKnownFacts,
@@ -69,6 +70,8 @@ export interface HarnessRecord {
     networkType: string;
     asn?: number;
     rdns?: RdnsEvidence;
+    /** Web Bot Auth result (real-agent runs only). */
+    signature?: { status: string; agent?: string };
   };
   /** What each tier saw. null means the tier saw nothing (for example, no JS ran). */
   tiers: Record<Tier, TierView | null>;
@@ -82,6 +85,8 @@ export interface NetworkFacts {
   ipSynthetic: boolean;
   network: NetworkEvidence;
   rdns?: RdnsEvidence;
+  /** Web Bot Auth result for the visitor's request, checked by `serve` (real agents only). */
+  signature?: SignatureEvidence;
 }
 
 /**
@@ -112,7 +117,8 @@ export function buildRecord(args: {
       { userAgent: mw.payload.userAgent || '', path: mw.payload.path, headers: mw.payload.visitorHeaders },
       mw.payload,
       net,
-      facts
+      facts,
+      true
     );
   }
   if (sensor) {
@@ -128,7 +134,8 @@ export function buildRecord(args: {
       { userAgent: mw.payload.userAgent || '', path: mw.payload.path, headers: mw.payload.visitorHeaders, clientSignals: sensor.payload.clientSignals },
       mw.payload,
       net,
-      facts
+      facts,
+      true
     );
   }
 
@@ -146,6 +153,7 @@ export function buildRecord(args: {
       networkType: net.network.networkType,
       asn: net.network.asn,
       rdns: net.rdns,
+      signature: net.signature ? { status: net.signature.status, agent: net.signature.agent } : undefined,
     },
     tiers,
     predictions,
@@ -157,7 +165,8 @@ function predict(
   base: Omit<RequestMetadata, 'ip' | 'enrichment'>,
   payload: Record<string, any>,
   net: NetworkFacts,
-  facts: KnownFacts
+  facts: KnownFacts,
+  withSignature = false
 ): Prediction {
   const appPackage = readHeader(base.headers, 'x-requested-with') || undefined;
   const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource, appPackage }, facts);
@@ -169,6 +178,8 @@ function predict(
       network: net.network,
       rdns: net.rdns,
       referral: { type: referral.type, source: referral.source },
+      // Only the visitor's own request can carry a signature, not the sensor's beacon.
+      signature: withSignature ? net.signature : undefined,
     },
   };
   return summarize(TrafficClassifier.classify(meta, facts), referral.type, referral.source);
