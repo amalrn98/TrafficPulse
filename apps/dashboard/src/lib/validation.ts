@@ -25,9 +25,16 @@ export interface ValidatedIngestEvent {
     hasChromeObject?: boolean;
     hasPlugins?: boolean;
     screenConsistency?: boolean;
+    navigatorConsistency?: boolean;
+    languagesPresent?: boolean;
+    windowConsistency?: boolean;
+    jsTimingMs?: number;
     webglRenderer?: string;
     mouseEntropy?: number;
     scrollEntropy?: number;
+    pointerStraightness?: number;
+    pointerSpeedCv?: number;
+    clickWithoutPointer?: boolean;
     dwellTimeMs?: number;
     interactionCount?: number;
     viewportWidth?: number;
@@ -213,9 +220,16 @@ export function validateIngestPayload(
       hasChromeObject: typeof cs.hasChromeObject === 'boolean' ? cs.hasChromeObject : undefined,
       hasPlugins: typeof cs.hasPlugins === 'boolean' ? cs.hasPlugins : undefined,
       screenConsistency: typeof cs.screenConsistency === 'boolean' ? cs.screenConsistency : undefined,
+      navigatorConsistency: typeof cs.navigatorConsistency === 'boolean' ? cs.navigatorConsistency : undefined,
+      languagesPresent: typeof cs.languagesPresent === 'boolean' ? cs.languagesPresent : undefined,
+      windowConsistency: typeof cs.windowConsistency === 'boolean' ? cs.windowConsistency : undefined,
+      jsTimingMs: typeof cs.jsTimingMs === 'number' && cs.jsTimingMs >= 0 && cs.jsTimingMs <= 10000 ? Math.round(cs.jsTimingMs * 10) / 10 : undefined,
       webglRenderer: typeof cs.webglRenderer === 'string' ? cs.webglRenderer.slice(0, 128) : undefined,
       mouseEntropy: typeof cs.mouseEntropy === 'number' && cs.mouseEntropy >= 0 && cs.mouseEntropy <= 10 ? Math.round(cs.mouseEntropy * 100) / 100 : undefined,
       scrollEntropy: typeof cs.scrollEntropy === 'number' && cs.scrollEntropy >= 0 && cs.scrollEntropy <= 10 ? Math.round(cs.scrollEntropy * 100) / 100 : undefined,
+      pointerStraightness: typeof cs.pointerStraightness === 'number' && cs.pointerStraightness >= 0 && cs.pointerStraightness <= 1 ? Math.round(cs.pointerStraightness * 1000) / 1000 : undefined,
+      pointerSpeedCv: typeof cs.pointerSpeedCv === 'number' && cs.pointerSpeedCv >= 0 && cs.pointerSpeedCv <= 20 ? Math.round(cs.pointerSpeedCv * 1000) / 1000 : undefined,
+      clickWithoutPointer: typeof cs.clickWithoutPointer === 'boolean' ? cs.clickWithoutPointer : undefined,
       dwellTimeMs: typeof cs.dwellTimeMs === 'number' && cs.dwellTimeMs >= 0 && cs.dwellTimeMs <= 86400000 ? Math.floor(cs.dwellTimeMs) : undefined,
       interactionCount: typeof cs.interactionCount === 'number' && cs.interactionCount >= 0 && cs.interactionCount <= 100000 ? Math.floor(cs.interactionCount) : undefined,
       viewportWidth: typeof cs.viewportWidth === 'number' && cs.viewportWidth >= 0 && cs.viewportWidth <= 10000 ? Math.floor(cs.viewportWidth) : undefined,

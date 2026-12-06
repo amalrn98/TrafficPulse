@@ -67,6 +67,15 @@ export const WEIGHTS = {
   inconsistentScreen: { automation_tool: 0.8, ai_agent: 0.4, human_browser: -0.5 },
   humanInteraction: { human_browser: 3.0, ai_agent: -0.5, automation_tool: -1.0 },
 
+  // Phase 2 item 8. Environment checks (booleans, on by default).
+  navigatorTampered: { automation_tool: 2.0, ai_agent: 1.5, human_browser: -2.0 },
+  noBrowserLanguages: { automation_tool: 1.5, ai_agent: 0.8, human_browser: -1.5 },
+  inconsistentWindow: { automation_tool: 0.8, ai_agent: 0.5, human_browser: -0.6 },
+  desktopChromeNoPlugins: { automation_tool: 0.8, ai_agent: 0.4, human_browser: -0.5 },
+  // Phase 2 item 8. Behavior checks (only present when behavior is enabled, DEC-005).
+  scriptedPointerPath: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.0 },
+  clickWithoutPointerPath: { ai_agent: 0.8, automation_tool: 0.8, human_browser: -1.0 },
+
   // Web Bot Auth. A verified signature is decided by the fast path; these cover the rest.
   signedAgentFailed: { automation_tool: 2.0, ai_agent: 1.0, human_browser: -2.5 },
   signedAgentUnlisted: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.5 },
@@ -91,9 +100,20 @@ function isChromiumUa(ua: string): boolean {
   return /(Chrome\/|Chromium\/|Edg\/|OPR\/)/.test(ua);
 }
 
-/** True when the client signals show real interaction (pointer movement with variety). */
+/**
+ * True when the pointer path looks scripted: nearly straight, or moving at an almost constant
+ * speed. People rarely do either over five or more samples. Needs the behavior fields.
+ */
+export function hasScriptedPointer(cs: ClientTelemetrySignals | undefined): boolean {
+  if (!cs) return false;
+  const straight = cs.pointerStraightness !== undefined && cs.pointerStraightness >= 0.97;
+  const even = cs.pointerSpeedCv !== undefined && cs.pointerSpeedCv <= 0.15;
+  return straight || even;
+}
+
+/** True when the client signals show real interaction (pointer movement with variety, and not a scripted path). */
 export function hasHumanInteraction(cs: ClientTelemetrySignals | undefined): boolean {
-  return !!cs && (cs.interactionCount || 0) > 2 && (cs.mouseEntropy || 0) > 1.0;
+  return !!cs && (cs.interactionCount || 0) > 2 && (cs.mouseEntropy || 0) > 1.0 && !hasScriptedPointer(cs);
 }
 
 /**
@@ -208,6 +228,24 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
     }
     if (cs.screenConsistency === false) {
       items.push({ id: 'inconsistent_screen_metrics', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.inconsistentScreen });
+    }
+    if (cs.navigatorConsistency === false) {
+      items.push({ id: 'navigator_object_modified', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.navigatorTampered, actorName: 'Automated-Headless-Browser', actorFamily: 'HeadlessBrowser' });
+    }
+    if (cs.languagesPresent === false) {
+      items.push({ id: 'navigator_languages_empty', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.noBrowserLanguages, actorFamily: 'HeadlessBrowser' });
+    }
+    if (cs.windowConsistency === false) {
+      items.push({ id: 'inconsistent_window_metrics', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.inconsistentWindow });
+    }
+    if (cs.hasPlugins === false && /Chrome\//.test(ua) && !/Edg\/|OPR\/|Mobile|Android/.test(ua)) {
+      items.push({ id: 'desktop_chrome_without_plugins', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.desktopChromeNoPlugins, actorFamily: 'HeadlessBrowser' });
+    }
+    if (hasScriptedPointer(cs)) {
+      items.push({ id: 'pointer_path_scripted', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.scriptedPointerPath, detail: `straightness=${cs.pointerStraightness},speed_cv=${cs.pointerSpeedCv}` });
+    }
+    if (cs.clickWithoutPointer === true) {
+      items.push({ id: 'click_without_pointer_path', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.clickWithoutPointerPath });
     }
     if (hasHumanInteraction(cs)) {
       items.push({ id: 'human_interaction_biometrics_detected', reasonCode: REASON_CODES.BIOMETRIC_ENTROPY_OBSERVED, weights: WEIGHTS.humanInteraction, actorName: 'Interactive Browser Session' });
