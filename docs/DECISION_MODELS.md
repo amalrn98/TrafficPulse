@@ -36,7 +36,7 @@ The pilot is a report. It chooses no default model, changes no classification an
 | Logistic regression | Yes | A check on whether trees add anything over a linear model on the same features. |
 | Google Gemini Decisions API | Yes, zero-shot | Free tier, harness rows only (see below). |
 
-Each "No" is a follow-up in [ROADMAP.md](../ROADMAP.md). The framework takes any model that maps a feature row to class probabilities.
+Any other model can be added with the runner (see [Using your own model](#using-your-own-model)). The framework takes any model that maps a feature row to class probabilities.
 
 ### Method
 
