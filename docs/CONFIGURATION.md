@@ -60,7 +60,7 @@ Attributes accepted by the `<script>` tag or constructor options for `TrafficPul
 | `data-api-host` | String | Host origin | Ingestion API base URL. The tracker appends `?siteId=` to the events URL so the server can answer the CORS preflight for the right domain. |
 | `data-auto-track` | Boolean | `true` | Automatically track page views on load. |
 | `data-respect-dnt` | Boolean | `true` | Honor Do Not Track (DNT) and Global Privacy Control (GPC). |
-| `data-enable-behavior` | Boolean | `false` | Opt-in to mouse/scroll entropy and WebGL telemetry (GDPR/ePrivacy compliant). |
+| `data-enable-behavior` | Boolean | `false` | Opt-in to mouse/scroll entropy, pointer path shape, click check and WebGL telemetry (GDPR/ePrivacy compliant). The environment checks (booleans) do not need it. |
 | `data-disable-biometrics` | Boolean | `true` | *Deprecated alias* for backward compatibility. |
 
 

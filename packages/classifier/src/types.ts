@@ -136,9 +136,19 @@ export interface ClientTelemetrySignals {
   hasChromeObject?: boolean;
   hasPlugins?: boolean;
   screenConsistency?: boolean;
+  /** Environment checks, sent as booleans (Phase 2 item 8). True means consistent with an ordinary browser. */
+  navigatorConsistency?: boolean;
+  languagesPresent?: boolean;
+  windowConsistency?: boolean;
+  /** Milliseconds a short fixed loop took to run. Recorded only, carries no weight. */
+  jsTimingMs?: number;
   webglRenderer?: string;
   mouseEntropy?: number;
   scrollEntropy?: number;
+  /** Behavior checks, sent only when behavior is enabled (DEC-005). */
+  pointerStraightness?: number;
+  pointerSpeedCv?: number;
+  clickWithoutPointer?: boolean;
   dwellTimeMs?: number;
   interactionCount?: number;
   viewportWidth?: number;

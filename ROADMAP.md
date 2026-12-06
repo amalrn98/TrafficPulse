@@ -34,12 +34,18 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
 - [ ] Add undeclared crawler cells (unknown crawler User-Agents, residential and datacenter) to the harness. The pilot's open subset has no crawler examples, so crawler accuracy is untested.
-- [ ] Close the human-interaction gap the scripted-agent control found: the classifier treats pointer entropy above 1.0 with more than 2 interactions as human, and a script can produce that.
+- [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
 - [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline.
 - [ ] Measure model latency inside the dashboard server (ONNX Runtime for Node), not in Python.
 - [ ] Calibrate on held-out data (nested folds or a separate calibration split) before any model probability replaces a confidence value.
 - [x] Remove the harness shortcuts the pilot found: agent cells with AI, search and social referrers, scripted pointer movement, cloud agents off Linux and people without behavior signals (DEC-018). Confirm these assumed profiles with real agents.
 - [ ] Use the review queue export (`trafficpulse.review.label/1`) as pilot input once approved items exist. Its labels are for identifiers and sessions, so they need a rule that maps them to events (for example the events of the approved session).
+- [ ] Measure the environment checks on stealth-patched and older headless browsers with `harness serve`. Plain headless Chromium passes all three, so the checks are tested only by unit tests so far (DEC-021).
+- [ ] Replace the assumed pointer-shape values for simulated people and scripted agents with measurements from real traffic. Add a real recorded or hand-driven human session to the harness.
+- [ ] Decide whether `jsTimingMs` carries weight once real-agent data exists. It is recorded only and sent by default (DEC-021). Path straightness is also recorded only.
+- [ ] Driven browser agents are called `automation_tool` rather than `ai_agent` (0% on the driven set). Decide how the two non-human classes differ before changing weights.
+- [ ] Measure false positives of the sensor checks: privacy and User-Agent switcher extensions that patch `navigator`, desktop Chrome with the PDF viewer off (empty plugins?), Android WebView and iOS WKWebView (outer window size 0?), Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, and assistive tools.
+- [ ] Add a `data-enable-environment="false"` switch if a site wants no environment checks at all (not requested; DEC-021 sets them on by default).
 
 ## Backlog (not yet assigned to a phase)
 

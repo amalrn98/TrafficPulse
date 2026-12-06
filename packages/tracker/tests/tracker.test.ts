@@ -75,6 +75,19 @@ test('Tracker - Behavioral signals are NOT collected by default (opt-in required
   tracker.teardown();
 });
 
+test('Tracker - Environment checks are booleans and sent by default; pointer checks need behavior', () => {
+  const tracker = new TrafficPulseTracker({ siteId: 'test-site', autoTrack: false });
+  const cs = tracker.collectSignals().clientSignals;
+  assert.strictEqual(typeof cs.navigatorConsistency, 'boolean');
+  assert.strictEqual(typeof cs.languagesPresent, 'boolean');
+  assert.strictEqual(typeof cs.windowConsistency, 'boolean');
+  assert.ok(cs.jsTimingMs === undefined || cs.jsTimingMs >= 0);
+  assert.strictEqual(cs.pointerStraightness, undefined, 'pointer shape needs behavior');
+  assert.strictEqual(cs.pointerSpeedCv, undefined, 'pointer shape needs behavior');
+  assert.strictEqual(cs.clickWithoutPointer, undefined, 'click check needs behavior');
+  tracker.teardown();
+});
+
 test('Tracker - Behavioral signals are collected when enableBehavior=true', () => {
   const tracker = new TrafficPulseTracker({ siteId: 'test-site', enableBehavior: true, autoTrack: false });
   const signals = tracker.collectSignals();

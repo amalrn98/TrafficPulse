@@ -36,9 +36,19 @@ export interface CollectedTelemetry {
     hasChromeObject: boolean;
     hasPlugins: boolean;
     screenConsistency: boolean;
+    /** Environment checks: booleans only, no raw navigator values leave the page. */
+    navigatorConsistency: boolean;
+    languagesPresent: boolean;
+    windowConsistency: boolean;
+    /** Milliseconds a short fixed loop took. Recorded only, carries no weight. */
+    jsTimingMs?: number;
     webglRenderer?: string;
     mouseEntropy?: number;
     scrollEntropy?: number;
+    /** Behavior checks, collected only when behavior is enabled (DEC-005). */
+    pointerStraightness?: number;
+    pointerSpeedCv?: number;
+    clickWithoutPointer?: boolean;
     interactionCount: number;
     dwellTimeMs: number;
     viewportWidth: number;
@@ -52,6 +62,8 @@ export class TrafficPulseTracker {
   private mouseCoords: Array<{ x: number; y: number; t: number }> = [];
   private scrollDeltas: number[] = [];
   private interactionCount: number = 0;
+  private clickWithoutPointer: boolean = false;
+  private lastPointerType: string | undefined;
   private hasDispatched: boolean = false;
   private currentIdempotencyKey: string = '';
   private isDestroyed: boolean = false;
@@ -182,14 +194,28 @@ export class TrafficPulseTracker {
     // Interaction listeners (only if behavior is enabled)
     if (this.isBehaviorEnabled()) {
       // Mouse movement (throttled to 20 samples maximum)
+      // Touch and pen taps send compatibility mouse events: they are not a pointer path, so they
+      // are not sampled and do not count as a click without a path.
+      const pointerHandler = (e: Event) => {
+        this.lastPointerType = (e as PointerEvent).pointerType;
+      };
+      this.addTrackedListener(window, 'pointermove', pointerHandler, { passive: true, capture: true });
+      this.addTrackedListener(window, 'pointerdown', pointerHandler, { passive: true, capture: true });
+
       const mouseHandler = (e: Event) => {
         const me = e as MouseEvent;
         this.interactionCount++;
-        if (this.mouseCoords.length < 20) {
+        if (this.mouseCoords.length < 20 && this.isMousePointer()) {
           this.mouseCoords.push({ x: me.clientX, y: me.clientY, t: Date.now() });
         }
       };
       this.addTrackedListener(window, 'mousemove', mouseHandler, { passive: true });
+
+      // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it.
+      const clickHandler = (e: Event) => {
+        if ((e as MouseEvent).detail > 0 && this.isMousePointer() && this.mouseCoords.length < 2) this.clickWithoutPointer = true;
+      };
+      this.addTrackedListener(window, 'click', clickHandler, { passive: true });
 
       // Scroll interaction
       const scrollHandler = () => {
@@ -246,6 +272,8 @@ export class TrafficPulseTracker {
     this.mouseCoords = [];
     this.scrollDeltas = [];
     this.interactionCount = 0;
+    this.clickWithoutPointer = false;
+    this.lastPointerType = undefined;
     this.currentIdempotencyKey = this.generateIdempotencyKey();
 
     setTimeout(() => {
@@ -286,6 +314,62 @@ export class TrafficPulseTracker {
     });
 
     return Math.round(entropy * 100) / 100;
+  }
+
+  /**
+   * Straightness (net distance over path length, 0 to 1) and the coefficient of variation of
+   * the speed between samples. Scripted pointer moves tend to be straight and evenly timed.
+   * Needs at least 5 samples; otherwise both are undefined.
+   */
+  private calculatePointerShape(): { straightness?: number; speedCv?: number } {
+    const c = this.mouseCoords;
+    if (c.length < 5) return {};
+    let path = 0;
+    const speeds: number[] = [];
+    for (let i = 1; i < c.length; i++) {
+      const d = Math.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y);
+      path += d;
+      speeds.push(d / Math.max(1, c[i].t - c[i - 1].t));
+    }
+    if (path === 0) return {};
+    const net = Math.hypot(c[c.length - 1].x - c[0].x, c[c.length - 1].y - c[0].y);
+    const mean = speeds.reduce((a, b) => a + b, 0) / speeds.length;
+    const variance = speeds.reduce((a, b) => a + (b - mean) * (b - mean), 0) / speeds.length;
+    return { straightness: Math.min(1, net / path), speedCv: mean > 0 ? Math.sqrt(variance) / mean : undefined };
+  }
+
+  /** False after a touch or pen event; true for a mouse, or when the browser sent no pointer event. */
+  private isMousePointer(): boolean {
+    return this.lastPointerType !== 'touch' && this.lastPointerType !== 'pen';
+  }
+
+  /** True when the navigator object looks unmodified: no own properties, native getters. */
+  private static navigatorLooksNative(nav: any): boolean {
+    try {
+      if (Object.getOwnPropertyNames(nav).length > 0) return false;
+      const proto = Object.getPrototypeOf(nav);
+      for (const name of ['webdriver', 'languages', 'plugins']) {
+        const getter = Object.getOwnPropertyDescriptor(proto, name)?.get;
+        if (getter && !/\[native code\]/.test(Function.prototype.toString.call(getter))) return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  /** Time of a short fixed loop, in milliseconds. Not scored. */
+  private static measureJsTiming(): number | undefined {
+    try {
+      if (typeof performance === 'undefined' || typeof performance.now !== 'function') return undefined;
+      const start = performance.now();
+      let x = 0;
+      for (let i = 0; i < 20000; i++) x += Math.sqrt(i);
+      const elapsed = performance.now() - start;
+      return x < 0 ? undefined : Math.round(elapsed * 10) / 10;
+    } catch {
+      return undefined;
+    }
   }
 
   private getWebGLRenderer(): string | undefined {
@@ -337,6 +421,11 @@ export class TrafficPulseTracker {
     const hasPlugins = !!(nav.plugins && nav.plugins.length > 0);
     const screenConsistency = scr.width > 0 && scr.height > 0 && scr.colorDepth > 0;
     const behaviorEnabled = this.isBehaviorEnabled();
+    const shape = behaviorEnabled ? this.calculatePointerShape() : {};
+    const navigatorConsistency = TrafficPulseTracker.navigatorLooksNative(nav);
+    const languagesPresent = !!((nav as any).languages && (nav as any).languages.length > 0);
+    // Headless builds can report an outer window of 0. Outer versus inner size is not compared: page zoom changes it.
+    const windowConsistency = (win.outerWidth ?? 0) > 0 && (win.outerHeight ?? 0) > 0;
 
     return {
       siteId: this.config.siteId,
@@ -352,9 +441,16 @@ export class TrafficPulseTracker {
         hasChromeObject,
         hasPlugins,
         screenConsistency,
+        navigatorConsistency,
+        languagesPresent,
+        windowConsistency,
+        jsTimingMs: TrafficPulseTracker.measureJsTiming(),
         webglRenderer: behaviorEnabled ? this.getWebGLRenderer() : undefined,
         mouseEntropy: behaviorEnabled ? this.calculateMouseEntropy() : undefined,
         scrollEntropy: behaviorEnabled ? (this.scrollDeltas.length > 0 ? 1 : 0) : undefined,
+        pointerStraightness: shape.straightness !== undefined ? Math.round(shape.straightness * 1000) / 1000 : undefined,
+        pointerSpeedCv: shape.speedCv !== undefined ? Math.round(shape.speedCv * 1000) / 1000 : undefined,
+        clickWithoutPointer: behaviorEnabled ? this.clickWithoutPointer : undefined,
         interactionCount: this.interactionCount,
         dwellTimeMs: Date.now() - this.startTime,
         viewportWidth: win.innerWidth || 0,

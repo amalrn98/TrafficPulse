@@ -1,4 +1,5 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { applyAblation } from './ablation';
 import { dirname } from 'node:path';
 import {
   KnownFacts,
@@ -46,7 +47,7 @@ const NETWORK_EVIDENCE_PREFIXES = ['ip_datacenter_network', 'ip_vpn_or_proxy_net
  * them from the profile: a human cell gets pointer movement and a long dwell, an agent cell
  * gets none. A model that reads them learns the harness, so they form their own feature group.
  */
-const BEHAVIOR_EVIDENCE_PREFIXES = ['human_interaction_biometrics_detected', 'software_rasterizer_detected', 'keyboard_or_touch_interaction'];
+const BEHAVIOR_EVIDENCE_PREFIXES = ['human_interaction_biometrics_detected', 'software_rasterizer_detected', 'keyboard_or_touch_interaction', 'pointer_path_scripted', 'click_without_pointer_path'];
 
 /**
  * Referral features. The classifier records a referral without weighting it, because an AI
@@ -138,6 +139,7 @@ function viewMetadata(r: HarnessRecord, view: PilotView, includeNet: boolean): {
   const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource, appPackage }, facts);
   const meta: RequestMetadata = {
     ...base,
+    clientSignals: applyAblation(base.clientSignals),
     // The IP is never passed: it would let the evidence code match vendor ranges, which is
     // hard evidence and handled outside the model.
     enrichment: { referral: { type: referral.type, source: referral.source }, ...(includeNet ? { network: net } : {}) },
@@ -212,11 +214,18 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
       features.cs_plugins = flag(cs.hasPlugins);
       features.cs_screen_consistent = flag(cs.screenConsistency);
       features.cs_software_renderer = flag(!!cs.webglRenderer && /swiftshader|llvmpipe|softpipe/i.test(cs.webglRenderer));
+      features.cs_navigator_consistent = cs.navigatorConsistency === undefined ? 1 : flag(cs.navigatorConsistency);
+      features.cs_languages_present = cs.languagesPresent === undefined ? 1 : flag(cs.languagesPresent);
+      features.cs_window_consistent = cs.windowConsistency === undefined ? 1 : flag(cs.windowConsistency);
+      features.cs_js_timing_ms = Math.min(cs.jsTimingMs || 0, 50);
+      features.cs_pointer_straightness = cs.pointerStraightness || 0;
+      features.cs_pointer_speed_cv = Math.min(cs.pointerSpeedCv || 0, 5);
+      features.cs_click_without_pointer = flag(cs.clickWithoutPointer);
       features.cs_interaction_count = Math.min(cs.interactionCount || 0, 50);
       features.cs_mouse_entropy = cs.mouseEntropy || 0;
       features.cs_scroll_entropy = cs.scrollEntropy || 0;
       features.cs_dwell_s = Math.min((cs.dwellTimeMs || 0) / 1000, 120);
-      behaviorFeatures.push('cs_software_renderer', 'cs_interaction_count', 'cs_mouse_entropy', 'cs_scroll_entropy', 'cs_dwell_s');
+      behaviorFeatures.push('cs_software_renderer', 'cs_pointer_straightness', 'cs_pointer_speed_cv', 'cs_click_without_pointer', 'cs_interaction_count', 'cs_mouse_entropy', 'cs_scroll_entropy', 'cs_dwell_s');
     }
 
     // Network type is the one lookup result used directly. It is also in the classifier's own

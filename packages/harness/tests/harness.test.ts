@@ -295,7 +295,7 @@ test('matrix: shortcut controls give agents referrers and people no behavior sig
   const sensorOf = (cellId: string) => result.records.find((r) => r.cellId === cellId)!.tiers.browser_sensor!.payload.clientSignals;
   const human = sensorOf('human.human_visit.linux.direct_default');
   const agent = sensorOf('agent.browser_agent.linux.ref_search');
-  for (const f of ['webglRenderer', 'mouseEntropy', 'scrollEntropy']) {
+  for (const f of ['webglRenderer', 'mouseEntropy', 'scrollEntropy', 'pointerStraightness', 'pointerSpeedCv', 'clickWithoutPointer']) {
     assert.strictEqual(human[f], undefined, `human ${f} omitted`);
     assert.strictEqual(agent[f], undefined, `agent ${f} omitted`);
   }
