@@ -438,3 +438,36 @@ test('Edge fingerprints - stored on the event, queued only for unsure non-browse
   await prisma.knownFact.deleteMany({ where: { kind: 'tls_fingerprint', value: ja4 } });
   await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
 });
+
+test('Sessions - concurrent first requests from one visitor open one session (DEC-034)', async () => {
+  const { attachToSession, KeyedMutex } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  const t0 = Date.now() - 3 * 60 * 1000;
+  const ua = 'Mozilla/5.0 (X11; Linux x86_64) ConcurrencyTest/1.0';
+  const events = [];
+  for (let i = 0; i < 8; i++) {
+    const { event } = await dbStore.recordEvent({
+      siteId: siteB.id, idempotencyKey: `idem_conc_${i}`, timestamp: new Date(t0 + i * 100).toISOString(), path: `/c/${i}`, method: 'GET',
+      actorType: 'human_browser', activityType: 'page_view', verificationStatus: 'inferred', confidence: 0.7, evidence: '[]',
+      trafficCategory: 'human', userAgent: ua, ip: '198.51.100.77', statusCode: 200, isDemo: false,
+    });
+    events.push(event);
+  }
+  const results = await Promise.all(events.map((e) => attachToSession(e)));
+  assert.strictEqual(new Set(results.map((r) => r.sessionId)).size, 1, 'one session for eight concurrent first requests');
+  const sessions = await prisma.session.findMany({ where: { siteId: siteB.id, key: (await prisma.session.findUnique({ where: { id: results[0].sessionId } })).key } });
+  assert.strictEqual(sessions.length, 1);
+
+  // The mutex runs work for one key in order and does not block other keys
+  const mutex = new KeyedMutex();
+  const order = [];
+  await Promise.all([
+    mutex.run('a', async () => { await new Promise((r) => setTimeout(r, 30)); order.push('a1'); }),
+    mutex.run('a', async () => { order.push('a2'); }),
+    mutex.run('b', async () => { order.push('b1'); }),
+  ]);
+  assert.deepStrictEqual(order, ['b1', 'a1', 'a2']);
+  // A failed task does not stop the next one
+  await assert.rejects(mutex.run('c', async () => { throw new Error('boom'); }));
+  assert.strictEqual(await mutex.run('c', async () => 'ok'), 'ok');
+  assert.strictEqual(mutex.tails.size, 0, 'finished keys are dropped');
+});
