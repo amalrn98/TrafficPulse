@@ -19,7 +19,9 @@ const ADMIN = 'test-admin-key-for-export-tests-0123456789';
 const saved = process.env.ADMIN_API_KEY;
 let site;
 const H = 3600_000;
-const base = Date.UTC(2026, 0, 10, 8); // 08:00 UTC
+// Recent hours: the retention test in another file prunes events older than 90 days.
+const base = Math.floor(Date.now() / 3600_000) * 3600_000 - 6 * 3600_000;
+const iso = new Date(base).toISOString();
 
 before(async () => {
   process.env.ADMIN_API_KEY = ADMIN;
@@ -80,7 +82,7 @@ test('csv: quotes separators and neutralises formula cells', () => {
 });
 
 test('object keys are fixed per site and hour', () => {
-  assert.equal(exp.objectKey('tp/', 'site1', new Date(base)), 'tp/events/site_id=site1/dt=2026-01-10/hour=08.ndjson.gz');
+  assert.equal(exp.objectKey('tp/', 'site1', new Date(Date.UTC(2026, 0, 10, 8))), 'tp/events/site_id=site1/dt=2026-01-10/hour=08.ndjson.gz');
 });
 
 test('settings: off without a bucket, refuse a bad prefix, require https in production', () => {
@@ -132,7 +134,7 @@ test('worker: writes one gzipped file per closed hour, advances the cursor, retr
 
     const second = await onlySite(() => exp.runExport(cfg, { now }));
     assert.deepEqual({ files: second.files, rows: second.rows, errors: second.errors }, { files: 2, rows: 3, errors: 0 });
-    assert.equal(puts[0].url, `/tp-bucket/tp/events/site_id=${site.id}/dt=2026-01-10/hour=08.ndjson.gz`);
+    assert.equal(puts[0].url, `/tp-bucket/tp/events/site_id=${site.id}/dt=${iso.slice(0, 10)}/hour=${iso.slice(11, 13)}.ndjson.gz`);
     assert.match(puts[0].auth, /^AWS4-HMAC-SHA256 Credential=AK\/\d{8}\/us-east-1\/s3\/aws4_request/);
     assert.equal(puts[0].sha, sha256Hex(puts[0].body));
     const lines = gunzipSync(puts[0].body).toString().trim().split('\n').map((l) => JSON.parse(l));
@@ -155,7 +157,7 @@ test('download: needs a key, checks the range, streams NDJSON and CSV, writes an
   assert.equal((await get(`siteId=${site.id}&${range}`)).status, 401);
   const auth = { 'x-admin-key': ADMIN };
   assert.equal((await get(`${range}`, auth)).status, 400);
-  assert.equal((await get(`siteId=${site.id}&from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z`, auth)).status, 400);
+  assert.equal((await get(`siteId=${site.id}&from=2025-01-01T00:00:00Z&to=2025-03-01T00:00:00Z`, auth)).status, 400);
   assert.equal((await get(`siteId=${site.id}&${range}&format=xml`, auth)).status, 400);
 
   const nd = await get(`siteId=${site.id}&${range}`, auth);

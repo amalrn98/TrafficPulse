@@ -12,6 +12,10 @@ Expect a few dozen events per run. That is enough to read what each agent sends.
   - Add `--trust-forwarded-for` so each visit gets the visitor's address and not the tunnel's. Only do this behind a proxy you control.
 - The IP-to-ASN table, for network type: download `https://iptoasn.com/data/ip2asn-combined.tsv.gz` to `packages/harness/data/asn/ip2asn-combined.tsv.gz`. Without it every network type is `unknown`.
 
+## Option: send the visits to a dashboard too
+
+`serve --forward-url <dashboard> --forward-site-id <site id>` (with the site's API key in `HARNESS_FORWARD_API_KEY`) also sends every recorded visit to a TrafficPulse dashboard, so its whole pipeline sees real agents: queue, sessions, review, decision model, alerts and exports. The middleware payload goes as it is; the sensor payload goes with the visitor IP from the middleware and the browser's beacon headers. Both arrive as integration tier 2, because the forwarder holds the key, so the dashboard's tier counts do not describe these visits. The page path keeps the run, cell and visit id, so dashboard events (for example from `GET /api/v1/export/events`) join back to the cell labels in the records file.
+
 ## Option: a temporary test site on Render
 
 You can host the test site on Render instead of a tunnel from your machine (DEC-030). Nothing is created until you decide to run the agents. Keep it temporary: pull the records, then delete the service.

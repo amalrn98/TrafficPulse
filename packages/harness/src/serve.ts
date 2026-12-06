@@ -4,7 +4,7 @@ import { getDefaultKnownFacts, readHeader } from '@trafficpulse/classifier';
 import { buildMatrix, MatrixFilter } from './matrix';
 import { TestSite, VisitObservations, harnessPath } from './site';
 import { HarnessRecord, appendRecords, buildRecord } from './dataset';
-import { loadTrackerScript, newRunId } from './run';
+import { ForwardOptions, loadTrackerScript, newRunId } from './run';
 import { HarnessCell } from './types';
 
 export interface ServeOptions {
@@ -32,6 +32,60 @@ export interface ServeOptions {
   trackerScriptPath?: string;
   log?: (line: string) => void;
   onRecord?: (record: HarnessRecord) => void;
+  /** Also send each visit's payloads to a TrafficPulse dashboard, so its full pipeline sees real agents. */
+  forward?: ForwardOptions;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Sends one visit to a TrafficPulse ingestion API as a server integration (API key). The
+ * middleware payload goes as it is (visitor IP and headers included). The sensor payload
+ * goes with the visitor IP from the middleware and the headers of the browser's own beacon
+ * request, so the dashboard sees the same visitor. Both arrive as integration tier 2, because
+ * the forwarder holds the key. The path keeps the run, cell and visit id, which joins
+ * dashboard events back to the cell labels.
+ */
+export async function forwardVisit(f: ForwardOptions, visit: VisitObservations, fetchImpl: typeof fetch = fetch, retry: { attempts: number; delayMs: number } = { attempts: 8, delayMs: 15_000 }): Promise<{ sent: number; failed: number }> {
+  const out = { sent: 0, failed: 0 };
+  const url = `${f.url.replace(/\/$/, '')}/api/v1/events`;
+  const ip = visit.middleware?.payload.clientIp as string | undefined;
+  const bodies: Record<string, unknown>[] = [];
+  if (visit.middleware) bodies.push({ ...visit.middleware.payload, siteId: f.siteId });
+  if (visit.browser_sensor) {
+    const p = visit.browser_sensor.payload;
+    bodies.push({
+      ...p,
+      siteId: f.siteId,
+      ...(ip ? { clientIp: ip } : {}),
+      visitorHeaders: visit.browser_sensor.transportHeaders,
+      idempotencyKey: `${visit.visitId}_sensor`.slice(0, 128),
+    });
+  }
+  // A free hosting plan puts an idle dashboard to sleep, and waking it takes about a minute, so
+  // network errors and 5xx answers are retried (8 tries 15 s apart by default). A 4xx is final.
+  for (const body of bodies) {
+    let ok = false;
+    for (let attempt = 1; attempt <= Math.max(1, retry.attempts) && !ok; attempt++) {
+      let final = false;
+      try {
+        const res = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${f.apiKey}` },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(20_000),
+        });
+        ok = res.ok;
+        final = res.status >= 400 && res.status < 500 && res.status !== 429;
+      } catch {
+        ok = false;
+      }
+      if (ok || final) break;
+      if (attempt < retry.attempts) await new Promise((r) => setTimeout(r, retry.delayMs));
+    }
+    if (ok) out.sent++;
+    else out.failed++;
+  }
+  return out;
 }
 
 /**
@@ -87,6 +141,10 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
     });
     appendRecords(opts.outPath, [record]);
     opts.onRecord?.(record);
+    if (opts.forward) {
+      const r = await forwardVisit(opts.forward, visit, opts.fetchImpl);
+      if (r.failed) log(`Forwarding ${visit.cellId} ${visit.visitId} to the dashboard: ${r.failed} of ${r.sent + r.failed} payloads failed.`);
+    }
     log(`Recorded ${visit.cellId} ${visit.visitId}: ${record.predictions.combined?.actorType || record.predictions.middleware?.actorType || record.predictions.browser_sensor?.actorType}`);
   };
 
