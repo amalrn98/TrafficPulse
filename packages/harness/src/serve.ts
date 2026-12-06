@@ -45,7 +45,7 @@ export interface ServeOptions {
  * the forwarder holds the key. The path keeps the run, cell and visit id, which joins
  * dashboard events back to the cell labels.
  */
-export async function forwardVisit(f: ForwardOptions, visit: VisitObservations, fetchImpl: typeof fetch = fetch): Promise<{ sent: number; failed: number }> {
+export async function forwardVisit(f: ForwardOptions, visit: VisitObservations, fetchImpl: typeof fetch = fetch, retry: { attempts: number; delayMs: number } = { attempts: 8, delayMs: 15_000 }): Promise<{ sent: number; failed: number }> {
   const out = { sent: 0, failed: 0 };
   const url = `${f.url.replace(/\/$/, '')}/api/v1/events`;
   const ip = visit.middleware?.payload.clientIp as string | undefined;
@@ -61,19 +61,29 @@ export async function forwardVisit(f: ForwardOptions, visit: VisitObservations, 
       idempotencyKey: `${visit.visitId}_sensor`.slice(0, 128),
     });
   }
+  // A free hosting plan puts an idle dashboard to sleep, and waking it takes about a minute, so
+  // network errors and 5xx answers are retried (8 tries 15 s apart by default). A 4xx is final.
   for (const body of bodies) {
-    try {
-      const res = await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${f.apiKey}` },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (res.ok) out.sent++;
-      else out.failed++;
-    } catch {
-      out.failed++;
+    let ok = false;
+    for (let attempt = 1; attempt <= Math.max(1, retry.attempts) && !ok; attempt++) {
+      let final = false;
+      try {
+        const res = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${f.apiKey}` },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(20_000),
+        });
+        ok = res.ok;
+        final = res.status >= 400 && res.status < 500 && res.status !== 429;
+      } catch {
+        ok = false;
+      }
+      if (ok || final) break;
+      if (attempt < retry.attempts) await new Promise((r) => setTimeout(r, retry.delayMs));
     }
+    if (ok) out.sent++;
+    else out.failed++;
   }
   return out;
 }
