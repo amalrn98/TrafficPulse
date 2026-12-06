@@ -161,6 +161,10 @@ With `CLICKHOUSE_URL`, a copy of each event goes to ClickHouse with the masked I
 
 Exports (DEC-043, [EXPORTS.md](EXPORTS.md)) contain the masked IP, the User-Agent, the path without its query string and the classification. They leave out the referer, raw client hints and headers, and per-class scores. The download needs the analyst role and is written to the audit log. The hourly upload goes only to the bucket the operator configures; files there are outside TrafficPulse's retention and deletion, so give the bucket a lifecycle rule that matches `RETENTION_DAYS` and delete a site's prefix when you delete the site's data.
 
+## Alerts
+
+Alert messages (DEC-044, [ALERTS.md](ALERTS.md)) contain the rule, the site domain and counts. They contain no IP address, User-Agent, path or other visitor data, so they can go to a chat tool without the visitor-data opt-in that a hosted model needs.
+
 ## What TrafficPulse Does NOT Do
 
 - Does not set cookies.

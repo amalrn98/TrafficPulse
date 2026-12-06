@@ -17,6 +17,10 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `EXPORT_S3_ACCESS_KEY_ID`, `EXPORT_S3_SECRET_ACCESS_KEY` | String | *None* | Key with write access to the bucket and prefix. |
 | `EXPORT_S3_PREFIX` | String | `trafficpulse/` | Key prefix. Letters, digits and `_ . / = -` only. |
 | `EXPORT_INTERVAL_MIN`, `EXPORT_LAG_MIN` | Number | `15`, `10` | How often the worker runs, and how old an hour must be before it is written. Events stored later than that are not exported. |
+| `ALERT_WORKER` | Boolean | `false` | Check alert rules in this process and send webhooks. Set it on one process only ([ALERTS.md](ALERTS.md), DEC-044). |
+| `ALERT_INTERVAL_SEC` | Number | `60` | How often the alert worker checks rules (at least 10). |
+| `ALERT_WEBHOOK_SECRET` | String | *None* | Signs JSON alert messages: `X-TrafficPulse-Signature: t=...,v1=HMAC-SHA256("<t>.<body>")`. |
+| `ALERT_ALLOW_HTTP`, `ALERT_ALLOW_PRIVATE` | Boolean | `false` | Allow http webhook URLs in production, and webhook URLs on private, loopback or internal hosts. |
 | `EXPORT_START` | ISO time | 24 hours before start | Where a site with no export cursor starts (or its creation hour, if later). |
 | `SSO_JWT_HEADER` | String | `cf-access-jwt-assertion` | Header that carries the JWT. Use `authorization` for a proxy that sends `Authorization: Bearer <id token>` (oauth2-proxy with `--pass-authorization-header`). |
 | `SSO_ROLE_MAP` | String | *None* | Comma-separated rules: `email:a@corp.com=admin`, `domain:corp.com=viewer`, `group:tp-analysts=analyst`. The highest matching role wins. |

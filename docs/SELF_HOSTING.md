@@ -86,6 +86,10 @@ Both are off by default. Redis 6.2 or later is required for the shared nonce tab
 
 Off by default. Analysts can download events with `GET /api/v1/export/events`. For an hourly upload to S3, R2, GCS or MinIO, set `EXPORT_WORKER=true` and the `EXPORT_S3_*` settings on one process, give the key write access to the bucket prefix only, and add a lifecycle rule to the bucket. Run `db:push` once for the `ExportCursor` table. See [EXPORTS.md](EXPORTS.md).
 
+## Alerts (optional)
+
+Off by default. Set `ALERT_WORKER=true` on one process, optionally `ALERT_WEBHOOK_SECRET`, run `db:push` once for the `AlertRule` table, and create rules with `POST /api/v1/admin/alerts`. See [ALERTS.md](ALERTS.md).
+
 ## Kubernetes Deployment
 
 Pre-configured Kubernetes manifests are provided in `deploy/kubernetes/trafficpulse.yaml` (it creates the `trafficpulse` namespace).

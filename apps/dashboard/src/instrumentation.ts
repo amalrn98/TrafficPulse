@@ -11,6 +11,11 @@ export async function register() {
     const cfg = s3FromEnv();
     if (cfg) startExportWorker(cfg);
   }
+  if (process.env.ALERT_WORKER === 'true') {
+    // Alert rules (DEC-044). Run it in one process only, or each process sends its own messages.
+    const { startAlertWorker } = await import('./lib/alerts');
+    startAlertWorker();
+  }
   if (process.env.INGEST_WORKER !== 'true') return;
   const { getQueue } = await import('./lib/queue');
   const { processEvent } = await import('./lib/pipeline');
