@@ -69,8 +69,20 @@ export const CONTROL_PATTERN: SessionPattern = {
   note: 'Control: every mode gets this pattern, so timing evidence cannot tell modes apart.',
 };
 
-export function patternFor(mode: TrafficMode, control: boolean): SessionPattern {
-  return control ? CONTROL_PATTERN : PATTERNS[mode];
+const PATTERN_BY_ID: Record<string, SessionPattern> = Object.fromEntries([...Object.values(PATTERNS), PERSON].map((p) => [p.id, p]));
+
+/**
+ * The pattern for a cell. A cell can name another pattern (a script that claims an agent's User-Agent
+ * behaves like that agent). The control gives every cell the one shared pattern.
+ */
+export function patternFor(mode: TrafficMode, control: boolean, sessionPattern?: string): SessionPattern {
+  if (control) return CONTROL_PATTERN;
+  if (sessionPattern) {
+    const named = PATTERN_BY_ID[sessionPattern];
+    if (!named) throw new Error(`Unknown session pattern: ${sessionPattern}`);
+    return named;
+  }
+  return PATTERNS[mode];
 }
 
 export type SiteConfig = 'middleware_only' | 'both_tiers';
@@ -225,7 +237,7 @@ export async function runSessions(opts: SessionRunOptions = {}): Promise<Session
   let sequence = 0;
   try {
     for (const cell of cells) {
-      const pattern = patternFor(cell.label.mode, control);
+      const pattern = patternFor(cell.label.mode, control, cell.sessionPattern);
       for (let s = 0; s < perCell; s++) {
         // One sequence per session: the User-Agent, headers and address stay the same on every page
         const seq = sequence++;

@@ -54,6 +54,7 @@ export function buildMatrix(filter: MatrixFilter = {}, vendors: readonly VendorP
   }
   cells.push(...controlCells());
   cells.push(...shortcutControlCells());
+  cells.push(...claimControlCells());
 
   const keep = (c: HarnessCell) =>
     (!filter.vendors?.length || filter.vendors.includes(c.label.vendor)) &&
@@ -272,8 +273,8 @@ function shortcutControlCells(): HarnessCell[] {
     // An agent that moves the pointer by script.
     cells.push(agent(`agent.browser_agent.${platform}.scripted`, platform, { sensor: SENSOR.scripted_agent, label: { agentHost: 'local' } }));
   }
-  // Cloud agents that do not run on Linux.
-  for (const platform of ['windows', 'macos'] as const) {
+  // Cloud agents with no vendor, on every desktop platform (most hosted browser agents run Linux).
+  for (const platform of ['linux', 'windows', 'macos'] as const) {
     cells.push(agent(`agent.browser_agent.${platform}.cloud`, platform, { ipSource: 'datacenter', asn: 14061, sensor: SENSOR.cloud_agent_default, label: { agentHost: 'cloud' } }));
   }
 
@@ -302,6 +303,49 @@ function shortcutControlCells(): HarnessCell[] {
     }
   }
   return cells;
+}
+
+/**
+ * Cells for traffic that claims to be something it is not, and for crawlers nobody declared (DEC-027).
+ * - A script that sends an AI agent's or an AI search indexer's User-Agent from an ordinary datacenter
+ *   address. True label: automation_tool. The classifier can only call it an agent at the fast path's low
+ *   confidence, so these cells measure the cost of trusting a declared User-Agent. They use the session
+ *   pattern of the agent they imitate, so timing does not give them away.
+ * - A crawler with its own User-Agent that no registry lists, from a datacenter and from a residential
+ *   address. True label: automation_tool, because nothing about it is a known AI or search crawler;
+ *   `unknown` is a fair answer for these and the report shows it separately.
+ * All profiles are assumed. The agents belong to no vendor.
+ */
+function claimControlCells(): HarnessCell[] {
+  const server = (id: string, family: string, userAgent: string, extra: Partial<HarnessCell>): HarnessCell => ({
+    id,
+    label: { vendor: 'none', family, mode: 'script', platform: 'server', actorType: 'automation_tool', runsJs: false, basis: 'assumed' },
+    userAgent,
+    headers: { accept: '*/*', 'accept-encoding': 'gzip, deflate, br' },
+    ipSource: 'datacenter',
+    asn: 14061,
+    ...extra,
+  });
+  return [
+    server('claim.script.server.claims_chatgpt_user', 'SpoofedAgent', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot', {
+      sessionPattern: 'single_fetch',
+      note: 'A script that sends the ChatGPT-User User-Agent from a generic datacenter address and fetches a page or two.',
+    }),
+    server('claim.script.server.claims_search_indexer', 'SpoofedAgent', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot', {
+      sessionPattern: 'crawl',
+      note: 'A script that sends the OAI-SearchBot User-Agent from a generic datacenter address, fetches robots.txt and crawls.',
+    }),
+    server('crawler.script.server.undeclared_datacenter', 'UndeclaredCrawler', 'Mozilla/5.0 (compatible; ExampleCrawler/2.1; +https://crawler.example.net/about)', {
+      sessionPattern: 'crawl',
+      note: 'A crawler with its own User-Agent that no registry lists, from a datacenter address.',
+    }),
+    server('crawler.script.server.undeclared_residential', 'UndeclaredCrawler', 'Mozilla/5.0 (compatible; ExampleCrawler/2.1; +https://crawler.example.net/about)', {
+      ipSource: 'residential',
+      asn: undefined,
+      sessionPattern: 'crawl',
+      note: 'The same undeclared crawler behind a residential proxy.',
+    }),
+  ];
 }
 
 function assertUniqueIds(cells: HarnessCell[]): void {
