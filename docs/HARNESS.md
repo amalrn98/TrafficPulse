@@ -4,7 +4,7 @@ The harness (`packages/harness`, not published) produces labeled traffic for the
 
 ## How it works
 
-1. **The matrix.** `src/vendors.ts` describes how each AI vendor reaches a site, per mode: training crawl, fetch for a user's question, agent driving a browser, and a person clicking a link in the AI app. `src/matrix.ts` expands it into cells, one per vendor x mode x platform (x in-app variant), and adds control cells: search crawlers, people visiting directly or from search and social, and scripts. A mode a vendor has no profile for is listed as a gap with the reason, so the report shows it instead of leaving it out.
+1. **The matrix.** `src/vendors.ts` describes how each AI vendor reaches a site, per mode: training crawl, search index crawl, fetch for a user's question, agent driving a browser, and a person clicking a link in the AI app. `src/matrix.ts` expands it into cells, one per vendor x mode x platform (x in-app variant), and adds control cells: search crawlers, people visiting directly or from search and social, and scripts. A mode a vendor has no profile for is listed as a gap with the reason, so the report shows it instead of leaving it out.
 2. **The test site.** `src/site.ts` is a small web server with both tiers installed: the real Express middleware from `@trafficpulse/middleware` (tier 2) and the real browser sensor `trafficpulse.js` (tier 1). Both post to the site's own `/api/v1/events`, which records the payloads exactly as the ingestion API would receive them. Tier 3 (CDN connectors) does not exist yet.
 3. **The label is in the URL.** Every page is `/h/<runId>/<cellId>/<visitId>/`. The entry URL without a visit id redirects to a fresh one. So a real agent that is given a cell's URL produces a labeled visit with no other setup.
 4. **Drivers** send traffic for each cell:
@@ -81,6 +81,8 @@ One JSON object per line, `schema: "trafficpulse.harness.event/1"`:
 | `predictions.middleware`, `.browser_sensor`, `.combined` | The classifier's answer for each tier alone and both together: actor type and name, family, verification, confidence, deciding layer, per-class scores, reason codes, evidence, referral type and source |
 | `classifierVersion` | Classifier version that produced the predictions |
 
+Since classifier 3.2.0 the harness has `search_index` cells (OAI-SearchBot, Claude-SearchBot, PerplexityBot, Meta-WebIndexer). A test checks that the harness only produces traffic for modes the classifier's vendor registry ([VENDORS.md](VENDORS.md)) lists; the profiles themselves stay separate from the registry (DEC-011).
+
 The decision-model pilot uses `label` as the target and `tiers` plus `network` as input. It should report results separately per provenance, and treat `simulated` and `driven_browser` results as checks of the pipeline, not as accuracy on real traffic.
 
 ## What the first runs show
@@ -124,4 +126,8 @@ Same simulated run after Phase 2 item 2:
 
 - The iOS WebView is now a human visit. The app cannot be named, because iOS sends no package and the profile adds no app token.
 - Perplexity in an Android WebView is now attributed from `X-Requested-With`.
-- Remaining referral misses: Gemini (`android-app://` referrer) and Doubao lack known facts (item 3). Custom Tabs and Safari view controllers that send neither a referrer nor `utm_source` cannot be attributed by any tier; they open in the real browser engine and look like a direct visit.
+- Remaining referral misses: Gemini (`android-app://` referrer) and Doubao lack known facts (item 3, fixed below). Custom Tabs and Safari view controllers that send neither a referrer nor `utm_source` cannot be attributed by any tier; they open in the real browser engine and look like a direct visit.
+
+### After vendor coverage (classifier 3.2.0-evidence)
+
+The matrix now has 106 cells: four `search_index` cells were added (OpenAI, Anthropic, Perplexity, Meta). All four are labeled `ai_agent` by the middleware, with `agentMode` `search_index`. Referral accuracy for link clicks went from 81% to 91%: Doubao and Gemini's `android-app://` referrer are now known. The five remaining misses are Custom Tab and Safari view controller clicks that send neither a referrer nor `utm_source`.

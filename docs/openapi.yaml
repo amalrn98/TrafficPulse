@@ -425,6 +425,17 @@ components:
           nullable: true
           description: Name of the app, when known (for example ChatGPT or Facebook).
           example: null
+        vendorId:
+          type: string
+          nullable: true
+          description: Vendor of a declared AI agent, from the vendor registry (docs/VENDORS.md).
+          example: openai
+        agentMode:
+          type: string
+          nullable: true
+          enum: [training_crawl, search_index, user_fetch, browser_agent]
+          description: How that vendor reaches the site with this agent.
+          example: training_crawl
         isDuplicate:
           type: boolean
           example: false

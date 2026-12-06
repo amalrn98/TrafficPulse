@@ -1,15 +1,15 @@
 import type { ActorType, ReferralType } from '@trafficpulse/classifier';
 
 /**
- * The four ways an AI vendor reaches a site (README "How AI traffic reaches a site"),
+ * The five ways an AI vendor reaches a site (README "How AI traffic reaches a site"),
  * plus three control modes so the dataset also holds the traffic the AI modes must be
  * told apart from.
  */
-export type AiMode = 'training_crawl' | 'user_fetch' | 'browser_agent' | 'app_link_click';
+export type AiMode = 'training_crawl' | 'search_index' | 'user_fetch' | 'browser_agent' | 'app_link_click';
 export type ControlMode = 'search_crawl' | 'human_visit' | 'script';
 export type TrafficMode = AiMode | ControlMode;
 
-export const AI_MODES: readonly AiMode[] = ['training_crawl', 'user_fetch', 'browser_agent', 'app_link_click'];
+export const AI_MODES: readonly AiMode[] = ['training_crawl', 'search_index', 'user_fetch', 'browser_agent', 'app_link_click'];
 export const CONTROL_MODES: readonly ControlMode[] = ['search_crawl', 'human_visit', 'script'];
 
 /** Client platforms. `server` is used for clients that run no browser (crawlers, fetchers, scripts). */
@@ -111,6 +111,7 @@ export interface VendorProfile {
   family: string;
   modes: {
     training_crawl?: ModeProfile;
+    search_index?: ModeProfile;
     user_fetch?: ModeProfile;
     browser_agent?: ModeProfile;
     app_link_click?: LinkClickProfile;

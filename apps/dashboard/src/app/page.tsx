@@ -46,8 +46,16 @@ interface OverviewData {
   aiReferrals?: Array<{ source: string; count: number }>;
   aiReferralsByPlatform?: Array<{ platform: string; count: number }>;
   aiReferralsByApp?: Array<{ app: string; inApp: boolean; count: number }>;
+  aiAgentModes?: Array<{ mode: string; count: number; vendors: Array<{ vendorId: string; count: number }> }>;
   isDemo?: boolean;
 }
+
+const AGENT_MODE_LABELS: Record<string, string> = {
+  training_crawl: 'Training crawl',
+  search_index: 'Search index',
+  user_fetch: 'Fetch for a user',
+  browser_agent: 'Browser agent',
+};
 
 const PLATFORM_LABELS: Record<string, string> = {
   android: 'Android',
@@ -601,6 +609,22 @@ export default function DashboardPage() {
                 <p className="mt-3 text-[11px] text-slate-500">
                   Unknown means the evidence was too weak or conflicting to label the visit. Confidence values are heuristic until measured against labeled traffic.
                 </p>
+                {(overview.aiAgentModes || []).length > 0 && (
+                  <div className="mt-4 border-t border-slate-800/80 pt-3">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Declared AI agents by mode</h4>
+                    <ul className="space-y-1">
+                      {(overview.aiAgentModes || []).map((m) => (
+                        <li key={m.mode} className="flex justify-between gap-3 text-xs">
+                          <span className="text-slate-300">{AGENT_MODE_LABELS[m.mode] || m.mode}</span>
+                          <span className="flex-1 truncate text-right text-slate-500">
+                            {m.vendors.map((v) => v.vendorId).join(', ')}
+                          </span>
+                          <span className="w-16 text-right font-mono text-slate-400">{m.count.toLocaleString()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               <div className="bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-sm">

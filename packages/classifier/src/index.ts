@@ -5,6 +5,7 @@ export * from './classifier';
 export * from './headers';
 export * from './facts/types';
 export * from './facts/defaults';
+export * from './facts/vendors';
 export * from './facts/known-facts';
 export * from './referral';
 export * from './scoring/evidence';

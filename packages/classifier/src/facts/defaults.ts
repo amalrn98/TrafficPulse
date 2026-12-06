@@ -1,35 +1,41 @@
 import { HostingAsnFact, InAppFact, RdnsFact, ReferrerFact, UtmFact } from './types';
+import { AI_VENDORS, OTHER_AI_REFERRERS, OTHER_AI_UTM_SOURCES } from './vendors';
+
+/** AI referrer hosts and android-app:// packages, derived from the vendor registry. */
+function aiReferrers(): ReferrerFact[] {
+  const out: ReferrerFact[] = [];
+  for (const v of AI_VENDORS) {
+    if (!v.app) continue;
+    for (const domain of [...v.app.referrers, ...v.app.androidPackages]) out.push({ domain, source: v.app.source, type: 'ai_answer' });
+  }
+  for (const r of OTHER_AI_REFERRERS) out.push({ domain: r.domain, source: r.source, type: 'ai_answer' });
+  return out;
+}
+
+function aiUtmSources(): UtmFact[] {
+  const out: UtmFact[] = [];
+  for (const v of AI_VENDORS) for (const value of v.app?.utmSources || []) out.push({ value, source: v.app!.source, type: 'ai_answer' });
+  for (const u of OTHER_AI_UTM_SOURCES) out.push({ value: u.value, source: u.source, type: 'ai_answer' });
+  return out;
+}
+
+function aiInApps(): InAppFact[] {
+  const out: InAppFact[] = [];
+  for (const v of AI_VENDORS) for (const value of v.app?.androidPackages || []) out.push({ match: 'package', value, app: v.app!.app });
+  return out;
+}
 
 /**
  * Bundled known facts. These are defaults: the server can add to them at runtime
  * (see KnownFacts.merge) without a release.
  */
 
-/** Referrer domains. More specific hosts are listed before their parent domains. */
+/**
+ * Referrer domains. More specific hosts are listed before their parent domains. The AI
+ * entries come from the vendor registry (vendors.ts).
+ */
 export const DEFAULT_REFERRERS: ReferrerFact[] = [
-  // AI answer engines and assistants
-  { domain: 'chatgpt.com', source: 'chatgpt', type: 'ai_answer' },
-  { domain: 'chat.openai.com', source: 'chatgpt', type: 'ai_answer' },
-  { domain: 'perplexity.ai', source: 'perplexity', type: 'ai_answer' },
-  { domain: 'gemini.google.com', source: 'gemini', type: 'ai_answer' },
-  { domain: 'bard.google.com', source: 'gemini', type: 'ai_answer' },
-  { domain: 'copilot.microsoft.com', source: 'copilot', type: 'ai_answer' },
-  { domain: 'copilot.cloud.microsoft', source: 'copilot', type: 'ai_answer' },
-  { domain: 'claude.ai', source: 'claude', type: 'ai_answer' },
-  { domain: 'chat.mistral.ai', source: 'mistral', type: 'ai_answer' },
-  { domain: 'chat.deepseek.com', source: 'deepseek', type: 'ai_answer' },
-  { domain: 'grok.com', source: 'grok', type: 'ai_answer' },
-  { domain: 'meta.ai', source: 'meta_ai', type: 'ai_answer' },
-  { domain: 'you.com', source: 'you', type: 'ai_answer' },
-  { domain: 'phind.com', source: 'phind', type: 'ai_answer' },
-  { domain: 'poe.com', source: 'poe', type: 'ai_answer' },
-  { domain: 'kimi.com', source: 'kimi', type: 'ai_answer' },
-  { domain: 'chat.qwen.ai', source: 'qwen', type: 'ai_answer' },
-  // Mobile apps send android-app://<package>/ referrers
-  { domain: 'com.openai.chatgpt', source: 'chatgpt', type: 'ai_answer' },
-  { domain: 'ai.perplexity.app.android', source: 'perplexity', type: 'ai_answer' },
-  { domain: 'com.anthropic.claude', source: 'claude', type: 'ai_answer' },
-  { domain: 'com.microsoft.copilot', source: 'copilot', type: 'ai_answer' },
+  ...aiReferrers(),
 
   // Search engines
   { domain: 'google.com', source: 'google', type: 'search' },
@@ -55,21 +61,8 @@ export const DEFAULT_REFERRERS: ReferrerFact[] = [
   { domain: 'news.ycombinator.com', source: 'hacker_news', type: 'social' },
 ];
 
-/** utm_source values AI products add to outbound links. */
-export const DEFAULT_UTM_SOURCES: UtmFact[] = [
-  { value: 'chatgpt.com', source: 'chatgpt', type: 'ai_answer' },
-  { value: 'chatgpt', source: 'chatgpt', type: 'ai_answer' },
-  { value: 'openai', source: 'chatgpt', type: 'ai_answer' },
-  { value: 'perplexity', source: 'perplexity', type: 'ai_answer' },
-  { value: 'perplexity.ai', source: 'perplexity', type: 'ai_answer' },
-  { value: 'copilot.com', source: 'copilot', type: 'ai_answer' },
-  { value: 'copilot', source: 'copilot', type: 'ai_answer' },
-  { value: 'gemini', source: 'gemini', type: 'ai_answer' },
-  { value: 'claude', source: 'claude', type: 'ai_answer' },
-  { value: 'claude.ai', source: 'claude', type: 'ai_answer' },
-  { value: 'you.com', source: 'you', type: 'ai_answer' },
-  { value: 'phind', source: 'phind', type: 'ai_answer' },
-];
+/** utm_source values AI products add to outbound links, from the vendor registry. */
+export const DEFAULT_UTM_SOURCES: UtmFact[] = aiUtmSources();
 
 /**
  * Reverse-DNS suffixes published by crawler operators for forward-confirmed
@@ -162,14 +155,7 @@ export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
  * have no reliable marker, so only the referrer and utm_source identify them.
  */
 export const DEFAULT_IN_APPS: InAppFact[] = [
-  // AI assistants
-  { match: 'package', value: 'com.openai.chatgpt', app: 'ChatGPT' },
-  { match: 'package', value: 'com.anthropic.claude', app: 'Claude' },
-  { match: 'package', value: 'ai.perplexity.app.android', app: 'Perplexity' },
-  { match: 'package', value: 'com.google.android.apps.bard', app: 'Gemini' },
-  { match: 'package', value: 'com.microsoft.copilot', app: 'Copilot' },
-  { match: 'package', value: 'ai.x.grok', app: 'Grok' },
-  { match: 'package', value: 'com.deepseek.chat', app: 'DeepSeek' },
+  ...aiInApps(),
   // Google app and search
   { match: 'package', value: 'com.google.android.googlequicksearchbox', app: 'Google' },
   { match: 'ua_token', value: 'GSA/', app: 'Google' },

@@ -285,6 +285,8 @@ export async function POST(req: NextRequest) {
       clientMobile: env?.mobile,
       inAppBrowser: env?.inApp ?? false,
       inAppName: env?.app,
+      vendorId: classification.vendorId,
+      agentMode: classification.agentMode,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
@@ -311,6 +313,8 @@ export async function POST(req: NextRequest) {
         clientOs: env?.os,
         inAppBrowser: env?.inApp ?? false,
         inAppName: env?.app,
+        vendorId: classification.vendorId,
+        agentMode: classification.agentMode,
         isDuplicate,
       },
       { status: isDuplicate ? 200 : 201, headers: corsHeaders }

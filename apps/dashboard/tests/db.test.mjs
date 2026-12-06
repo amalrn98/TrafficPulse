@@ -251,3 +251,29 @@ test('Database Persistence - Client environment is stored and broken down for hu
   assert.ok(overview.aiReferralsByApp.some((r) => r.app === 'ChatGPT' && r.inApp));
   assert.ok(overview.aiReferralsByApp.some((r) => r.app === 'Browser' && !r.inApp));
 });
+
+test('Database Persistence - Vendor and mode of declared agents are stored and grouped', async () => {
+  const stored = await dbStore.recordEvent({
+    siteId: siteA.id,
+    idempotencyKey: 'idem_mode_1',
+    timestamp: new Date().toISOString(),
+    path: '/docs',
+    method: 'GET',
+    actorType: 'ai_agent',
+    actorName: 'OAI-SearchBot',
+    activityType: 'content_fetch',
+    verificationStatus: 'claimed',
+    confidence: 0.7,
+    evidence: '[]',
+    trafficCategory: 'ai_agent',
+    userAgent: 'OAI-SearchBot/1.0',
+    statusCode: 200,
+    isDemo: false,
+    vendorId: 'openai',
+    agentMode: 'search_index',
+  });
+  assert.strictEqual(stored.event.agentMode, 'search_index');
+  const overview = await dbStore.getOverview(siteA.id, false);
+  const row = overview.aiAgentModes.find((m) => m.mode === 'search_index');
+  assert.ok(row && row.vendors.some((v) => v.vendorId === 'openai'));
+});

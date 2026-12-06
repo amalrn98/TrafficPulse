@@ -59,6 +59,9 @@ model Event {
   clientMobile       Boolean?
   inAppBrowser       Boolean  @default(false)
   inAppName          String?  // e.g. 'ChatGPT', 'Facebook'; null when the app is not known
+  // Phase 2 vendor coverage: vendor and mode of a declared AI agent
+  vendorId           String?  // e.g. 'openai'
+  agentMode          String?  // 'training_crawl' | 'search_index' | 'user_fetch' | 'browser_agent'
 
   // Request details
   userAgent          String

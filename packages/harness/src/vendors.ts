@@ -55,6 +55,15 @@ export const VENDORS: readonly VendorProfile[] = [
         headers: CRAWLER_HEADERS,
         ipSource: 'vendor_published',
       },
+      search_index: {
+        basis: 'documented',
+        sourceUrl: 'https://platform.openai.com/docs/bots',
+        note: 'OAI-SearchBot ranges are published separately and not bundled yet, so the address is a generic Azure one.',
+        userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot',
+        headers: CRAWLER_HEADERS,
+        ipSource: 'datacenter',
+        asn: 8075,
+      },
       user_fetch: {
         basis: 'documented',
         sourceUrl: 'https://platform.openai.com/docs/bots',
@@ -91,6 +100,14 @@ export const VENDORS: readonly VendorProfile[] = [
         basis: 'documented',
         sourceUrl: 'https://claude.com/crawling/bots.json',
         userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
+        headers: CRAWLER_HEADERS,
+        ipSource: 'vendor_published',
+      },
+      search_index: {
+        basis: 'documented',
+        sourceUrl: 'https://claude.com/crawling/bots.json',
+        note: 'The exact User-Agent string is assumed.',
+        userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +searchbot@anthropic.com)',
         headers: CRAWLER_HEADERS,
         ipSource: 'vendor_published',
       },
@@ -137,6 +154,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'Googlebot (search_crawl control) builds the index used by AI Overviews and Gemini; there is no separate AI index crawler.',
       training_crawl: 'Google-Extended is a robots.txt token, not a separate crawler. Training content is fetched by Googlebot, so it cannot be told apart from search crawling by request.',
       user_fetch: 'No documented user-triggered fetcher for Gemini answers yet.',
     },
@@ -163,6 +181,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'Bingbot (search_crawl control) builds the index used by Copilot.',
       training_crawl: 'No separate training crawler; Bingbot (search_crawl control) serves the index.',
       user_fetch: 'No documented user-triggered fetcher for Copilot answers.',
     },
@@ -172,6 +191,13 @@ export const VENDORS: readonly VendorProfile[] = [
     name: 'Perplexity',
     family: 'Perplexity',
     modes: {
+      search_index: {
+        basis: 'documented',
+        sourceUrl: 'https://docs.perplexity.ai/guides/bots',
+        userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
+        headers: CRAWLER_HEADERS,
+        ipSource: 'vendor_published',
+      },
       user_fetch: {
         basis: 'documented',
         sourceUrl: 'https://docs.perplexity.ai/guides/bots',
@@ -196,7 +222,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
-      training_crawl: 'Perplexity says it does not train on crawled content. PerplexityBot indexes for search answers (not one of the four modes yet).',
+      training_crawl: 'Perplexity says it does not train on crawled content. PerplexityBot builds the answer index (search_index).',
     },
   },
   {
@@ -208,6 +234,14 @@ export const VENDORS: readonly VendorProfile[] = [
         basis: 'documented',
         sourceUrl: 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers',
         userAgent: 'meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
+        headers: CRAWLER_HEADERS,
+        ipSource: 'datacenter',
+        asn: 32934,
+      },
+      search_index: {
+        basis: 'assumed',
+        sourceUrl: 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers',
+        userAgent: 'meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)',
         headers: CRAWLER_HEADERS,
         ipSource: 'datacenter',
         asn: 32934,
@@ -251,6 +285,7 @@ export const VENDORS: readonly VendorProfile[] = [
       }),
     },
     gaps: {
+      search_index: 'Amazonbot serves both training and Alexa answers (see training_crawl).',
       user_fetch: 'No documented user-triggered fetcher.',
       app_link_click: 'No known referrer from Alexa or Rufus answers.',
     },
@@ -277,6 +312,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'No declared index crawler.',
       training_crawl: 'No declared training crawler.',
       browser_agent: 'No public browser agent.',
     },
@@ -302,6 +338,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'No declared index crawler.',
       user_fetch: 'No declared user-triggered fetcher.',
       browser_agent: 'No public browser agent.',
     },
@@ -321,6 +358,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'Not an assistant.',
       user_fetch: 'Not an assistant.',
       browser_agent: 'Not an assistant.',
       app_link_click: 'Not an assistant.',
@@ -339,6 +377,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'No declared index crawler.',
       training_crawl: 'No declared crawler and no published ranges.',
       user_fetch: 'No declared user-triggered fetcher.',
       browser_agent: 'No public browser agent.',
@@ -357,6 +396,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'No declared index crawler.',
       training_crawl: 'No declared crawler and no published ranges.',
       user_fetch: 'No declared user-triggered fetcher.',
       browser_agent: 'No public browser agent.',
@@ -375,6 +415,7 @@ export const VENDORS: readonly VendorProfile[] = [
       },
     },
     gaps: {
+      search_index: 'No declared index crawler.',
       training_crawl: 'No declared crawler and no published ranges.',
       user_fetch: 'No declared user-triggered fetcher.',
       browser_agent: 'No public browser agent.',

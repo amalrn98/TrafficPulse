@@ -43,7 +43,7 @@ export function buildMatrix(filter: MatrixFilter = {}, vendors: readonly VendorP
         gaps.push({ vendor: v.id, mode, reason: v.gaps?.[mode] || 'No profile yet.' });
         continue;
       }
-      if (mode === 'training_crawl' || mode === 'user_fetch') {
+      if (mode === 'training_crawl' || mode === 'search_index' || mode === 'user_fetch') {
         cells.push(serverCell(v, mode, profile as ModeProfile));
       } else if (mode === 'browser_agent') {
         cells.push(...browserAgentCells(v, profile as ModeProfile));
@@ -66,7 +66,7 @@ export function buildMatrix(filter: MatrixFilter = {}, vendors: readonly VendorP
   return { cells: out, gaps: gaps.filter(gapKeep) };
 }
 
-function serverCell(v: VendorProfile, mode: 'training_crawl' | 'user_fetch', p: ModeProfile): HarnessCell {
+function serverCell(v: VendorProfile, mode: 'training_crawl' | 'search_index' | 'user_fetch', p: ModeProfile): HarnessCell {
   return {
     id: `${v.id}.${mode}.server`,
     label: {
