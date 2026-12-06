@@ -133,6 +133,20 @@ test('declared AI agents are grouped by mode in the documented order', () => {
   assert.deepStrictEqual(rows[1].vendors.map((v) => v.vendorId), ['openai', 'perplexity']);
 });
 
+test('signed agent requests are summed by outcome and by Signature-Agent', () => {
+  const { summarizeSignedRequests } = jiti(resolve(root, 'src/lib/db.ts'));
+  const s = summarizeSignedRequests([
+    { signatureAgent: 'https://chatgpt.com', signatureStatus: 'verified', count: 7 },
+    { signatureAgent: 'https://chatgpt.com', signatureStatus: 'invalid', count: 1 },
+    { signatureAgent: 'https://chatgpt.com', signatureStatus: 'expired', count: 1 },
+    { signatureAgent: 'https://agent.example.org', signatureStatus: 'unlisted_agent', count: 2 },
+    { signatureAgent: null, signatureStatus: 'malformed', count: 1 },
+    { signatureAgent: null, signatureStatus: null, count: 50 },
+  ]);
+  assert.deepStrictEqual([s.total, s.verified, s.failed, s.unlisted, s.other], [12, 7, 2, 2, 1]);
+  assert.deepStrictEqual(s.byAgent[0], { agent: 'https://chatgpt.com', verified: 7, failed: 2, unlisted: 0, other: 0 });
+});
+
 test('sessions: key uses stored values only, and labels are revised with history', () => {
   const { sessionKey, reviseSession, MAX_REVISIONS } = jiti(resolve(root, 'src/lib/sessions.ts'));
   const k = sessionKey('site1', '198.51.100.0', 'Mozilla/5.0');

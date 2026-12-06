@@ -47,6 +47,7 @@ interface OverviewData {
   aiReferralsByPlatform?: Array<{ platform: string; count: number }>;
   aiReferralsByApp?: Array<{ app: string; inApp: boolean; count: number }>;
   aiAgentModes?: Array<{ mode: string; count: number; vendors: Array<{ vendorId: string; count: number }> }>;
+  signedRequests?: { total: number; verified: number; failed: number; unlisted: number; other: number; byAgent: Array<{ agent: string; verified: number; failed: number; unlisted: number; other: number }> };
   sessions?: {
     total: number;
     mix: Record<string, number>;
@@ -663,6 +664,25 @@ export default function DashboardPage() {
                             {m.vendors.map((v) => v.vendorId).join(', ')}
                           </span>
                           <span className="w-16 text-right font-mono text-slate-400">{m.count.toLocaleString()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(overview.signedRequests?.total || 0) > 0 && (
+                  <div className="mt-4 border-t border-slate-800/80 pt-3">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Signed agent requests (Web Bot Auth)</h4>
+                    <p className="text-[11px] text-slate-500 mb-1.5">
+                      {overview.signedRequests!.verified.toLocaleString()} verified, {overview.signedRequests!.failed.toLocaleString()} failed,{' '}
+                      {overview.signedRequests!.unlisted.toLocaleString()} from unlisted agents
+                    </p>
+                    <ul className="space-y-1">
+                      {overview.signedRequests!.byAgent.map((a) => (
+                        <li key={a.agent} className="flex justify-between gap-3 text-xs">
+                          <span className="truncate text-slate-300">{a.agent.replace(/^https:\/\//, '')}</span>
+                          <span className="font-mono text-slate-400">
+                            {a.verified.toLocaleString()} ok{a.failed > 0 ? ` / ${a.failed.toLocaleString()} failed` : ''}
+                          </span>
                         </li>
                       ))}
                     </ul>

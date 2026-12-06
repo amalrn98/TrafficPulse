@@ -1,0 +1,208 @@
+import { KeyObject, createHash, createPublicKey, verify as cryptoVerify } from 'crypto';
+import { KnownFacts, getDefaultKnownFacts } from '../facts/known-facts';
+import {
+  KEY_DIRECTORY_PATH,
+  SignatureEvidence,
+  SignedRequest,
+  checkSignatureWindow,
+  prepareWebBotAuth,
+} from '../web-bot-auth';
+
+/**
+ * Verifies Web Bot Auth signatures (Node only).
+ *
+ *   1. Parse the headers and build the signature base (pure, ../web-bot-auth.ts).
+ *   2. Only for a Signature-Agent origin listed in the known facts: fetch its key
+ *      directory over HTTPS, without following redirects, with a timeout and a size
+ *      limit. Unlisted origins are never fetched, so a visitor cannot make the server
+ *      request an address of its choosing.
+ *   3. Find the key whose JWK thumbprint (RFC 7638) equals the keyid, and check the
+ *      Ed25519 signature.
+ *
+ * Directories are cached by their Cache-Control max-age, within limits. Failed fetches
+ * are cached briefly so a broken directory does not cost one fetch per request.
+ */
+
+export interface DirectoryFetcher {
+  (url: string, init: { signal: AbortSignal; redirect: 'error'; headers: Record<string, string> }): Promise<{
+    ok: boolean;
+    status: number;
+    headers: { get(name: string): string | null };
+    text(): Promise<string>;
+  }>;
+}
+
+export interface WebBotAuthVerifierOptions {
+  fetch?: DirectoryFetcher;
+  timeoutMs?: number;
+  /** Directories larger than this are rejected. */
+  maxDirectoryBytes?: number;
+  /** Cache time when the directory sends no usable max-age. */
+  defaultTtlMs?: number;
+  minTtlMs?: number;
+  maxTtlMs?: number;
+  /** Cache time for a directory that could not be fetched or read. */
+  errorTtlMs?: number;
+  /** Allowed clock difference for created/expires, in seconds. */
+  skewSec?: number;
+  now?: () => number;
+}
+
+export interface DirectoryKey {
+  thumbprint: string;
+  kid?: string;
+  key: KeyObject;
+  nbf?: number;
+  exp?: number;
+}
+
+interface CacheEntry {
+  keys: DirectoryKey[] | null;
+  error?: string;
+  expiresAt: number;
+}
+
+const ACCEPT = 'application/http-message-signatures-directory+json, application/json;q=0.9';
+
+export class WebBotAuthVerifier {
+  private readonly cache = new Map<string, CacheEntry>();
+  private readonly inFlight = new Map<string, Promise<CacheEntry>>();
+  private readonly opts: Required<WebBotAuthVerifierOptions>;
+
+  constructor(options: WebBotAuthVerifierOptions = {}) {
+    this.opts = {
+      fetch: options.fetch || ((url, init) => fetch(url, init)),
+      timeoutMs: options.timeoutMs ?? 3000,
+      maxDirectoryBytes: options.maxDirectoryBytes ?? 64 * 1024,
+      defaultTtlMs: options.defaultTtlMs ?? 60 * 60 * 1000,
+      minTtlMs: options.minTtlMs ?? 60 * 1000,
+      maxTtlMs: options.maxTtlMs ?? 24 * 60 * 60 * 1000,
+      errorTtlMs: options.errorTtlMs ?? 5 * 60 * 1000,
+      skewSec: options.skewSec ?? 60,
+      now: options.now || Date.now,
+    };
+  }
+
+  /**
+   * Returns undefined when the request carries no Web Bot Auth signature.
+   * `atMs` is when the request was made (defaults to now).
+   */
+  async verify(req: SignedRequest & { atMs?: number }, facts: KnownFacts = getDefaultKnownFacts()): Promise<SignatureEvidence | undefined> {
+    const prepared = prepareWebBotAuth(req);
+    if (!prepared.ok) {
+      if (prepared.status === 'not_signed') return undefined;
+      return { status: prepared.status, agent: prepared.agent, reason: prepared.reason };
+    }
+    const sig = prepared.sig;
+    const base = { agent: sig.agent, keyid: sig.keyid };
+
+    if (!facts.signatureAgent(sig.agent)) return { ...base, status: 'unlisted_agent' };
+    if (sig.alg !== undefined && sig.alg.toLowerCase() !== 'ed25519') return { ...base, status: 'unsupported', reason: `alg_${sig.alg}` };
+
+    const atSec = Math.floor((req.atMs ?? this.opts.now()) / 1000);
+    const window = checkSignatureWindow(sig, atSec, this.opts.skewSec);
+    if (window !== 'ok') return { ...base, status: window === 'no_expiry' || window === 'too_long' ? 'malformed' : 'expired', reason: window };
+
+    const dir = await this.directory(sig.agent);
+    if (!dir.keys) return { ...base, status: 'error', reason: dir.error };
+
+    const key = dir.keys.find((k) => (k.thumbprint === sig.keyid || k.kid === sig.keyid) && (k.nbf === undefined || k.nbf <= atSec + this.opts.skewSec) && (k.exp === undefined || k.exp >= atSec - this.opts.skewSec));
+    if (!key) return { ...base, status: 'unknown_key' };
+
+    let ok = false;
+    try {
+      ok = cryptoVerify(null, Buffer.from(sig.base, 'utf8'), key.key, Buffer.from(sig.signature, 'base64'));
+    } catch {
+      ok = false;
+    }
+    return { ...base, status: ok ? 'verified' : 'invalid' };
+  }
+
+  /** Drops cached directories (tests, or after a known key rotation). */
+  clear(): void {
+    this.cache.clear();
+  }
+
+  private async directory(origin: string): Promise<CacheEntry> {
+    const hit = this.cache.get(origin);
+    if (hit && hit.expiresAt > this.opts.now()) return hit;
+    const pending = this.inFlight.get(origin);
+    if (pending) return pending;
+    const p = this.fetchDirectory(origin).finally(() => this.inFlight.delete(origin));
+    this.inFlight.set(origin, p);
+    const entry = await p;
+    this.cache.set(origin, entry);
+    return entry;
+  }
+
+  private async fetchDirectory(origin: string): Promise<CacheEntry> {
+    const now = this.opts.now();
+    const fail = (error: string): CacheEntry => ({ keys: null, error, expiresAt: now + this.opts.errorTtlMs });
+    let res: Awaited<ReturnType<DirectoryFetcher>>;
+    try {
+      res = await this.opts.fetch(origin + KEY_DIRECTORY_PATH, {
+        signal: AbortSignal.timeout(this.opts.timeoutMs),
+        redirect: 'error',
+        headers: { accept: ACCEPT },
+      });
+    } catch (err) {
+      return fail(err instanceof Error && err.name === 'TimeoutError' ? 'directory_timeout' : 'directory_unreachable');
+    }
+    if (!res.ok) return fail(`directory_http_${res.status}`);
+    const length = Number(res.headers.get('content-length') || 0);
+    if (length > this.opts.maxDirectoryBytes) return fail('directory_too_large');
+    let body: string;
+    try {
+      body = await res.text();
+    } catch {
+      return fail('directory_unreadable');
+    }
+    if (Buffer.byteLength(body) > this.opts.maxDirectoryBytes) return fail('directory_too_large');
+
+    const keys = parseDirectory(body);
+    if (!keys) return fail('directory_invalid');
+    return { keys, expiresAt: now + this.ttl(res.headers.get('cache-control')) };
+  }
+
+  private ttl(cacheControl: string | null): number {
+    const m = cacheControl ? /(?:^|,)\s*max-age=(\d{1,9})/i.exec(cacheControl) : null;
+    const ms = m ? Number(m[1]) * 1000 : this.opts.defaultTtlMs;
+    return Math.min(this.opts.maxTtlMs, Math.max(this.opts.minTtlMs, ms));
+  }
+}
+
+/** Reads the Ed25519 keys of a key directory (a JWK Set). Null if it is not one. */
+export function parseDirectory(body: string): DirectoryKey[] | null {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const list = doc && typeof doc === 'object' ? (doc as { keys?: unknown }).keys : undefined;
+  if (!Array.isArray(list)) return null;
+  const out: DirectoryKey[] = [];
+  for (const k of list.slice(0, 32)) {
+    if (!k || typeof k !== 'object') continue;
+    const jwk = k as Record<string, unknown>;
+    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(jwk.x)) continue;
+    try {
+      const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, format: 'jwk' });
+      out.push({
+        thumbprint: jwkThumbprint(jwk.x),
+        kid: typeof jwk.kid === 'string' ? jwk.kid : undefined,
+        key,
+        nbf: typeof jwk.nbf === 'number' ? jwk.nbf : undefined,
+        exp: typeof jwk.exp === 'number' ? jwk.exp : undefined,
+      });
+    } catch {
+      // not a usable key
+    }
+  }
+  return out;
+}
+
+/** RFC 7638 JWK SHA-256 thumbprint of an Ed25519 public key, base64url. */
+export function jwkThumbprint(x: string): string {
+  return createHash('sha256').update(`{"crv":"Ed25519","kty":"OKP","x":"${x}"}`).digest('base64url');
+}

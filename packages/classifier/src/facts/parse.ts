@@ -1,6 +1,7 @@
 import { ActorFamily, ActorType, TrafficIntent } from '../types';
 import { parseIpv4, parseIpv6 } from '../ip-ranges';
 import { parseAsn } from './known-facts';
+import { httpsOrigin } from '../web-bot-auth';
 import { KnownFactsInput, NetworkKind, ReferralType } from './types';
 
 /**
@@ -19,6 +20,7 @@ export const KNOWN_FACT_KINDS = [
   'ip_cidr',
   'asn',
   'in_app',
+  'signature_agent',
 ] as const;
 export type KnownFactKind = (typeof KNOWN_FACT_KINDS)[number];
 
@@ -165,6 +167,18 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
       if (value.length < 3 || value.length > 60) return fail('ua_token must be 3 to 60 characters');
       return { ok: true, key: `ua_token:${value.toLowerCase()}`, input: { inApps: [{ match, value, app }] } };
     }
+    case 'signature_agent': {
+      const origin = httpsOrigin(value);
+      if (!origin || origin !== value.replace(/\/+$/, '').toLowerCase()) return fail('value must be an https origin, e.g. https://agent.example.com');
+      const a = actorFields(d);
+      if (a.error) return fail(a.error);
+      if (!a.actorFamily) return fail('actorFamily is required');
+      return {
+        ok: true,
+        key: origin,
+        input: { signatureAgents: [{ origin, actorType: a.actorType!, actorName: a.actorName!, actorFamily: a.actorFamily, intent: a.intent, source }] },
+      };
+    }
     case 'user_agent_token':
     case 'ip_cidr':
     case 'asn': {
@@ -202,7 +216,7 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
 
 /** Merges many parsed inputs into one. */
 export function combineFactInputs(inputs: KnownFactsInput[]): KnownFactsInput {
-  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs: {}, inApps: [] };
+  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs: {}, inApps: [], signatureAgents: [] };
   for (const i of inputs) {
     out.referrers.push(...(i.referrers || []));
     out.utmSources.push(...(i.utmSources || []));
@@ -210,6 +224,7 @@ export function combineFactInputs(inputs: KnownFactsInput[]): KnownFactsInput {
     out.hostingAsns.push(...(i.hostingAsns || []));
     out.identifiers.push(...(i.identifiers || []));
     out.inApps.push(...(i.inApps || []));
+    out.signatureAgents.push(...(i.signatureAgents || []));
     for (const [fam, cidrs] of Object.entries(i.vendorCidrs || {})) {
       const k = fam as ActorFamily;
       out.vendorCidrs[k] = [...(out.vendorCidrs[k] || []), ...(cidrs || [])];

@@ -252,13 +252,13 @@ This table describes the code in this repository today.
 | Known-facts cache | Working | Database table merged over bundled defaults, refreshed every 60 s, edited through `/api/v1/admin/known-facts` |
 | Agent test harness | Working | `packages/harness`: 106 matrix cells across 13 vendors, 5 modes and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
 | Session-level classification | Working | Events from the same site, masked IP and User-Agent with no gap over 30 minutes form a session. The session label is judged from all its events (timing, crawl width, robots.txt, JS and interaction across pages) and revised as events arrive, with a revision history. Request labels are never changed. Not yet measured on multi-page harness visits |
-| Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
+| Signed agent requests (Web Bot Auth) | Working | HTTP Message Signatures (RFC 9421) with Ed25519 keys. Parsing and the signature base are pure (`packages/classifier/src/web-bot-auth.ts`); the server fetches key directories only for known Signature-Agent origins (bundled: ChatGPT agent and Google-Agent; more through the `signature_agent` known fact) and checks the signature. A valid signature labels the request as that agent, `verified`, whatever its User-Agent or IP. Needs a server-side integration, which now forwards the `Host` header. No real signed traffic recorded yet |
 | Review queue and learning loop | Not started | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
 | Decision model (System One) | Not started | Phase 4 |
 
-**Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Sessions, signed agent requests and edge fingerprints (Phases 2 and 3) target the remaining gap.
+**Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and edge fingerprints (Phase 3) target the remaining gap.
 
 ---
 
@@ -274,7 +274,7 @@ This table describes the code in this repository today.
 
 ### Phase 2: Sessions and ground truth
 - [x] Session-level classification with label revision over time.
-- [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
+- [x] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
 - [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
 - [x] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
@@ -415,7 +415,7 @@ Each classified event carries these fields.
 | Field | Values | Meaning |
 | :--- | :--- | :--- |
 | `actorType` | `human_browser`, `ai_crawler`, `ai_agent`, `search_crawler`, `automation_tool`, `unknown` | What kind of client made the request |
-| `verificationStatus` | `verified`, `claimed`, `inferred`, `unverified`, `unknown` | `verified`: IP is in the vendor's published range. `claimed`: identity declared but not checked. `inferred`: supported by browser or header signals. `unverified`: declared identity failed the IP check |
+| `verificationStatus` | `verified`, `claimed`, `inferred`, `unverified`, `unknown` | `verified`: IP is in the vendor's published range, reverse DNS is forward-confirmed, or the request carries a valid Web Bot Auth signature from a known agent. `claimed`: identity declared but not checked. `inferred`: supported by browser or header signals. `unverified`: declared identity failed the IP, reverse-DNS or signature check |
 | `activityType` | `page_view`, `content_fetch`, `api_query`, `unknown` | What the client appeared to be doing |
 | `confidence` | `0.00` to `1.00` | Heuristic strength of the evidence |
 | `evidence` | list of strings | The signals that produced the label |

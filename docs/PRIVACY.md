@@ -127,6 +127,10 @@ When opted out, no network requests are made to the TrafficPulse ingestion endpo
   Directive where the Directive applies (EU/EEA).
 - The DNT and GPC mechanisms provide technical enforcement of opt-out.
 
+## Outbound Requests for Signed Agents
+
+To verify a signed agent request (Web Bot Auth), the ingestion server fetches the agent's public key directory, for example `https://chatgpt.com/.well-known/http-message-signatures-directory`. Only origins in the known facts are fetched, never an address taken from a visitor's request. The fetch sends no visitor data: no IP, path, User-Agent or site name. Set `WEB_BOT_AUTH_ENABLED=false` to turn this off.
+
 ## What TrafficPulse Does NOT Do
 
 - Does not set cookies.

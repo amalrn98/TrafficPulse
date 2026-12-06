@@ -450,13 +450,24 @@ components:
           nullable: true
           description: True when this event changed the session's label.
           example: false
+        signatureStatus:
+          type: string
+          nullable: true
+          enum: [verified, invalid, expired, unknown_key, unlisted_agent, malformed, unsupported, error]
+          description: Web Bot Auth result, when a server-side integration forwarded a signed request. `verified` means the signature matched a current key from a known agent's key directory. `unlisted_agent` means the Signature-Agent is not in the known facts, so its directory was not fetched. `error` means the directory could not be fetched.
+          example: verified
+        signatureAgent:
+          type: string
+          nullable: true
+          description: Signature-Agent origin of a signed request.
+          example: https://chatgpt.com
         isDuplicate:
           type: boolean
           example: false
 
     KnownFactKind:
       type: string
-      enum: [referrer, utm_source, hosting_asn, rdns, vendor_cidr, user_agent_token, ip_cidr, asn, in_app]
+      enum: [referrer, utm_source, hosting_asn, rdns, vendor_cidr, user_agent_token, ip_cidr, asn, in_app, signature_agent]
 
     KnownFact:
       type: object

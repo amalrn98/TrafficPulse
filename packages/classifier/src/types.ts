@@ -1,3 +1,4 @@
+import type { SignatureEvidence } from './web-bot-auth';
 import type { ClientEnvironment } from './client-environment';
 import type { VendorMode } from './facts/vendors';
 
@@ -119,6 +120,10 @@ export const REASON_CODES = {
   // Client environment codes (Phase 2)
   HEADLESS_CLIENT_HINT: 'HEADLESS_CLIENT_HINT',
   IN_APP_BROWSER: 'IN_APP_BROWSER',
+  // Signed agent requests (Phase 2)
+  SIGNED_AGENT_VERIFIED: 'SIGNED_AGENT_VERIFIED',
+  SIGNED_AGENT_FAILED: 'SIGNED_AGENT_FAILED',
+  SIGNED_AGENT_UNLISTED: 'SIGNED_AGENT_UNLISTED',
 } as const;
 
 export type ReasonCode = typeof REASON_CODES[keyof typeof REASON_CODES];
@@ -181,6 +186,8 @@ export interface RequestEnrichment {
   network?: NetworkEvidence;
   rdns?: RdnsEvidence;
   referral?: ReferralEvidence;
+  /** Web Bot Auth result (see @trafficpulse/classifier/server WebBotAuthVerifier). */
+  signature?: SignatureEvidence;
 }
 
 /** Classes the evidence scorer assigns scores to. */

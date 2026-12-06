@@ -5,6 +5,7 @@ import {
   DEFAULT_HOSTING_ASNS,
   DEFAULT_IN_APPS,
   DEFAULT_RDNS,
+  DEFAULT_SIGNATURE_AGENTS,
   DEFAULT_REFERRERS,
   DEFAULT_UTM_SOURCES,
 } from './defaults';
@@ -15,6 +16,7 @@ import {
   KnownFactsInput,
   RdnsFact,
   ReferrerFact,
+  SignatureAgentFact,
   UtmFact,
 } from './types';
 
@@ -34,6 +36,7 @@ export class KnownFacts {
   readonly identifiers: readonly ApprovedIdentifierFact[];
   readonly vendorCidrs: Readonly<Partial<Record<ActorFamily, readonly string[]>>>;
   readonly inApps: readonly InAppFact[];
+  readonly signatureAgents: readonly SignatureAgentFact[];
 
   private readonly referrerByHost: Map<string, ReferrerFact>;
   private readonly utmByValue: Map<string, UtmFact>;
@@ -44,6 +47,7 @@ export class KnownFacts {
   private readonly asnIdentifiers: Map<number, ApprovedIdentifierFact>;
   private readonly inAppByPackage: Map<string, InAppFact>;
   private readonly inAppTokens: InAppFact[];
+  private readonly signatureAgentByOrigin: Map<string, SignatureAgentFact>;
 
   private constructor(
     private readonly input: Required<KnownFactsInput>,
@@ -55,6 +59,10 @@ export class KnownFacts {
     this.identifiers = input.identifiers;
     this.vendorCidrs = input.vendorCidrs;
     this.inApps = input.inApps;
+    this.signatureAgents = input.signatureAgents;
+
+    this.signatureAgentByOrigin = new Map();
+    for (const f of input.signatureAgents) this.signatureAgentByOrigin.set(f.origin.toLowerCase(), f);
 
     this.inAppByPackage = new Map();
     this.inAppTokens = [];
@@ -105,6 +113,7 @@ export class KnownFacts {
         identifiers: [],
         vendorCidrs: {},
         inApps: [...DEFAULT_IN_APPS],
+        signatureAgents: [...DEFAULT_SIGNATURE_AGENTS],
       },
       [...BOT_RULES]
     );
@@ -132,9 +141,15 @@ export class KnownFacts {
         identifiers: [...this.input.identifiers, ...(extra.identifiers || [])],
         vendorCidrs,
         inApps: [...this.input.inApps, ...(extra.inApps || [])],
+        signatureAgents: [...this.input.signatureAgents, ...(extra.signatureAgents || [])],
       },
       [...this.botRules]
     );
+  }
+
+  /** The Web Bot Auth agent for a Signature-Agent origin, if it is known. */
+  signatureAgent(origin: string | undefined): SignatureAgentFact | undefined {
+    return origin ? this.signatureAgentByOrigin.get(origin.toLowerCase()) : undefined;
   }
 
   /** Finds the referrer fact for a hostname, checking parent domains too. */

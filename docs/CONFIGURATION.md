@@ -26,6 +26,8 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `ASN_DB_AUTO_DOWNLOAD` | Boolean | `true` | When the table is missing, download it once in the background on first start. Set `false` for air-gapped installs and run `node scripts/refresh-asn-db.mjs` instead (for example from a daily cron job). The server re-reads the file within 10 minutes of it changing. |
 | `RDNS_ENABLED` | Boolean | `true` | Forward-confirmed reverse DNS for declared crawlers that publish it. Set `false` if the server cannot make DNS queries. |
 | `RDNS_TIMEOUT_MS` | Number | `300` | Timeout for each reverse and forward DNS lookup. Results are cached for 24 hours (failures for 1 hour). |
+| `WEB_BOT_AUTH_ENABLED` | Boolean | `true` | Verify signed agent requests (Web Bot Auth) forwarded by server-side integrations. The server fetches key directories only for Signature-Agent origins in the known facts (bundled: `https://chatgpt.com`, `https://agent.bot.goog`). Set `false` if the server cannot make outbound HTTPS requests. |
+| `WEB_BOT_AUTH_TIMEOUT_MS` | Number | `3000` | Timeout for fetching a key directory. Directories are cached by their `Cache-Control` max-age (1 minute to 24 hours, 1 hour by default); failed fetches are cached for 5 minutes. |
 | `KNOWN_FACTS_REFRESH_SEC` | Number | `60` | How often each instance re-reads the known-facts table. Changes made through the admin API apply on the receiving instance at once. |
 
 ## Middleware Configuration
@@ -80,5 +82,6 @@ curl -X POST https://analytics.example.com/api/v1/admin/known-facts \
 | `vendor_cidr` | CIDR range | `actorFamily` |
 | `user_agent_token`, `ip_cidr`, `asn` | token, CIDR or AS number | `actorType`, `actorName`, optional `actorFamily` and `intent` |
 | `in_app` | Android package (for example `com.example.reader`) or User-Agent token (3 to 60 characters, matched as a case-insensitive substring) | `match` (`package` or `ua_token`), `app` (name shown on the dashboard) |
+| `signature_agent` | HTTPS origin of a Web Bot Auth signer (for example `https://agent.example.com`) | `actorType`, `actorName`, `actorFamily`, optional `intent`. The server then fetches `<origin>/.well-known/http-message-signatures-directory` to verify that agent's signatures |
 
 Every fact is validated before it is stored. Ranges broader than IPv4 /8 or IPv6 /16 and User-Agent tokens shorter than 4 characters are refused. `PATCH` with `{ id, enabled }` turns a fact off; `DELETE ?id=` removes it.

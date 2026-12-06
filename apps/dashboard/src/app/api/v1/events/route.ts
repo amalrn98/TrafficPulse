@@ -226,6 +226,15 @@ export async function POST(req: NextRequest) {
       utmSource: payload.utmSource,
       siteHost: site.domain,
       appPackage: readHeader(headerRecord, 'x-requested-with') || undefined,
+      signed: keyed
+        ? {
+            headers: headerRecord,
+            authority: readHeader(headerRecord, 'host') || site.domain,
+            method: payload.method,
+            path: payload.path,
+            atMs: payload.timestamp ? Date.parse(String(payload.timestamp)) || undefined : undefined,
+          }
+        : undefined,
       facts,
     });
     const classification = TrafficClassifier.classify(
@@ -288,6 +297,8 @@ export async function POST(req: NextRequest) {
       inAppName: env?.app,
       vendorId: classification.vendorId,
       agentMode: classification.agentMode,
+      signatureAgent: enrichment.signature?.agent,
+      signatureStatus: enrichment.signature?.status,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 
@@ -327,6 +338,8 @@ export async function POST(req: NextRequest) {
         inAppName: env?.app,
         vendorId: classification.vendorId,
         agentMode: classification.agentMode,
+        signatureStatus: enrichment.signature?.status,
+        signatureAgent: enrichment.signature?.agent,
         sessionId: session?.sessionId,
         sessionActorType: session?.actorType,
         sessionRevised: session?.revised,
