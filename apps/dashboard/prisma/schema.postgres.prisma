@@ -185,3 +185,40 @@ model KnownFact {
   @@unique([kind, value])
   @@index([enabled, updatedAt])
 }
+
+/// Dashboard API tokens with a role and optional site scope (DEC-042). Only a SHA-256 hash of
+/// the token is stored; the token is shown once when it is created.
+model ApiToken {
+  id          String    @id @default(cuid())
+  name        String
+  /// 'viewer' | 'analyst' | 'admin'
+  role        String
+  /// JSON array of site ids, or null for every site
+  siteIds     String?
+  tokenHash   String    @unique
+  /// First characters of the token, to recognize it in lists
+  prefix      String
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+
+  @@index([revokedAt])
+}
+
+/// Who changed what through the admin API (DEC-042). No visitor data.
+model AuditLog {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  /// 'admin_key', 'token:<id>' or 'sso:<email>'
+  actor     String
+  role      String
+  action    String
+  target    String?
+  /// JSON with action details (never secrets)
+  detail    String?
+
+  @@index([at])
+  @@index([action, at])
+}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbStore } from '@/lib/db';
-import { verifyAdminAuth } from '@/lib/auth';
+import { authorize, denied } from '@/lib/access';
 import { createLiveStream } from '@/lib/live';
 
 export const dynamic = 'force-dynamic';
@@ -17,10 +17,8 @@ const g = globalThis as unknown as { __tpLiveStreams?: number };
  * (which cannot send headers). Notices carry no event data.
  */
 export async function GET(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) {
-    return NextResponse.json({ error: 'Unauthorized', message: auth.error || 'Authentication required' }, { status: 401 });
-  }
+  const auth = await authorize(req, 'analytics:read', { siteId: req.nextUrl.searchParams.get('siteId') || '' });
+  if (!auth.ok) return denied(auth);
   if (process.env.LIVE_UPDATES === 'false') {
     return NextResponse.json({ error: 'Not Found', message: 'Live updates are turned off' }, { status: 404 });
   }

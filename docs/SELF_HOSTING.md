@@ -57,6 +57,24 @@ For high-throughput deployments (>= 1,000 requests / sec):
 0 2 * * * curl -X POST http://localhost:3000/api/v1/admin/retention/prune -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 
+## Access: Roles, Tokens and SSO
+
+`ADMIN_API_KEY` is the break-glass key. For daily use create tokens with a role (DEC-042):
+
+```bash
+curl -X POST https://dash.example.com/api/v1/admin/tokens -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"name":"grafana","role":"viewer","siteIds":["<siteId>"],"expiresInDays":90}'
+```
+
+The response holds the token once. Revoke with `DELETE /api/v1/admin/tokens?id=...`. `GET /api/v1/admin/audit` lists changes made through the admin API. A token can be pasted into the dashboard's key box.
+
+For SSO, put an identity-aware proxy in front of the dashboard and let it forward a signed JWT:
+
+- **Cloudflare Access**: `SSO_JWKS_URL=https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, `SSO_ISSUER=https://<team>.cloudflareaccess.com`, `SSO_AUDIENCE=<application AUD tag>`. The header is the default. Access tokens carry the email but not groups, so map by `email:` or `domain:`.
+- **oauth2-proxy**: run it with `--pass-authorization-header`, then `SSO_JWT_HEADER=authorization`, `SSO_JWKS_URL` and `SSO_ISSUER` from your provider, `SSO_AUDIENCE=<client id>`.
+
+Then set `SSO_ROLE_MAP`, for example `domain:corp.example=viewer,group:tp-analysts=analyst,email:ops@corp.example=admin`. Make sure the dashboard port is reachable only through the proxy. A forged JWT fails the signature check anyway, but the proxy is what makes people sign in.
+
 ## Queue Mode and ClickHouse (optional)
 
 Both are off by default. Redis 6.2 or later is required for the shared nonce table and the queue.

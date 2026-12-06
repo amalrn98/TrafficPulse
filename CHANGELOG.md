@@ -9,6 +9,8 @@ First public version. Versions start at 0.1.0 rather than 1.0.0 because the clas
 
 ### Phase 4
 
+- **roles, tokens and SSO**: Dashboard roles viewer, analyst and admin. Admins create API tokens (`/api/v1/admin/tokens`) with a role, optional sites and expiry; only a SHA-256 hash is stored. SSO through an identity-aware proxy: the dashboard verifies the forwarded JWT against the provider's JWKS (RS256, PS256, ES256) and maps email, domain or groups to a role (`SSO_*` settings). Changes made with SSO must come from the dashboard origin. New audit log (`/api/v1/admin/audit`) and `/api/v1/me`. `ADMIN_API_KEY` keeps working as the break-glass key. New tables `ApiToken` and `AuditLog`; run `db:push` (DEC-042).
+
 - **accuracy per integration tier**: New `harness accuracy <datasets...>` command: accuracy per tier (sensor, server integration, both) per provenance and true class, with a missed event counted as wrong, unknown and wrong rates, and a Wilson interval over cells. docs/ACCURACY.md publishes the simulated run, labeled synthetic. Tier 3 is not measured (DEC-041).
 
 - **calibrated probabilities**: New `trafficpulse.calibration/1` format and `Calibrator` (isotonic or sigmoid), fitted by `pilot/export_model.py --calibrate` with whole groups held out and measured one level further out (ECE, accuracy, Brier score, spread). Tree model files carry the calibration; the tree backend answers with calibrated probabilities. `DECISION_MODEL_CONFIDENCE=model` replaces heuristic confidence with them (`confidenceType: calibrated`, stored on events and returned by the ingestion API; new nullable column, run `db:push`). Off by default, and refused for synthetic-only or near-constant calibrations (DEC-040).
