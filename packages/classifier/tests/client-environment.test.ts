@@ -105,6 +105,14 @@ test('client environment: User-Agent and client hints must agree', () => {
   assert.deepStrictEqual(desktopMode.mismatches, []);
 });
 
+test('client environment: iOS version from iPhone and iPad User-Agents, in linear time', () => {
+  assert.strictEqual(describeClientEnvironment('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', {}).osVersion, '17.0');
+  const start = Date.now();
+  const env = describeClientEnvironment('iPad'.repeat(20000), {});
+  assert.strictEqual(env.os, 'ios');
+  assert.ok(Date.now() - start < 200, 'no backtracking on repeated tokens');
+});
+
 test('client hints: brand list parsing is bounded', () => {
   assert.deepStrictEqual(parseBrandHint('"Google Chrome";v="131", "Chromium";v="131"'), [
     { brand: 'Google Chrome', version: '131' },

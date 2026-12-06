@@ -62,8 +62,11 @@ export function osFromUserAgent(ua: string): { os: ClientOs; version?: string } 
   let m: RegExpExecArray | null;
   if ((m = /Windows NT (\d+\.\d+)/.exec(ua))) return { os: 'windows', version: m[1] };
   if ((m = /Android (\d+(?:\.\d+)?)/.exec(ua)) || /Android/.test(ua)) return { os: 'android', version: m?.[1] };
-  if ((m = /(?:iPhone|iPad|iPod).*?OS (\d+)_(\d+)/.exec(ua))) return { os: 'ios', version: `${m[1]}.${m[2]}` };
-  if (/iPhone|iPad|iPod/.test(ua)) return { os: 'ios' };
+  if (/iPhone|iPad|iPod/.test(ua)) {
+    // "CPU iPhone OS 18_1 like Mac OS X" or, on iPad, "CPU OS 17_0 like Mac OS X"
+    m = /CPU (?:iPhone )?OS (\d+)_(\d+)/.exec(ua);
+    return m ? { os: 'ios', version: `${m[1]}.${m[2]}` } : { os: 'ios' };
+  }
   if ((m = /Mac OS X (\d+)[._](\d+)/.exec(ua))) return { os: 'macos', version: `${m[1]}.${m[2]}` };
   if (/Macintosh/.test(ua)) return { os: 'macos' };
   if (/CrOS/.test(ua)) return { os: 'chromeos' };
