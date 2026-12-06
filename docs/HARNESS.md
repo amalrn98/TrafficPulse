@@ -187,3 +187,30 @@ What this shows, and what it does not:
 
   The new fields do not help the models on this data, and the base set gets worse: with every simulated environment check true, the added features carry no signal and the trees split on noise. This is simulated data with hand-written sensor values, so it says nothing about real traffic.
 - The timing number ranges from 0.5 to 1.4 ms in the driven browser and is the same for every simulated profile, so it separates nobody here.
+
+### Multi-page sessions (DEC-023)
+
+`harness sessions` builds sessions of several page views and labels each the way the dashboard does (`classifySession` on the stored events). One session keeps one User-Agent, header set and address on every page, because production groups sessions by those values (DEC-014). Each page gives a middleware event and, for clients that run JavaScript, a sensor event on the same path, and the timestamps come from the pattern (nothing sleeps). It is measured for two sites: middleware only (no sensor, `siteHasSensor` false) and middleware plus sensor.
+
+The patterns are assumed (page count, gap between pages, whether `/robots.txt` is fetched). Session judgment reads timing, crawl width and robots.txt directly, so authored patterns can make it look better than it is. Every run therefore also runs a control in which every mode has the same pattern (3 to 8 pages, median gap 10 s, no robots.txt). The report prints both and the difference.
+
+```bash
+npm run harness -w packages/harness -- sessions --sessions 3 --report data/harness/sessions.md
+```
+
+Result of one run (429 sessions per run, 3 per cell, simulated, classifier 3.4.1-evidence). Correct means the session label equals the true actor class; `unknown` is not correct.
+
+| Site | First request correct | Session correct | Session unknown (first request) | Session correct, control |
+|---|---|---|---|---|
+| Middleware only | 76.2% | 72.7% | 8.4% (3.5%) | 71.1% |
+| Middleware and sensor | 76.2% | 64.1% | 34.0% (4.9%) | 62.9% |
+
+What it shows:
+
+- **Session judgment does not improve accuracy on this data.** The assumed patterns add 1 to 2 points over the control, so the timing evidence is not what drives the numbers. Most of the movement is session judgment turning confident request labels into `unknown`.
+- **People on a default-configuration site become `unknown` on the sensor site.** With behavior signals off (the default, DEC-005) the sensor sends `interactionCount` 0, so a person with JavaScript and no counted interaction fires `js_without_interaction`. The 15 default-configuration human cells end at `unknown` in 37 of 45 sessions (people with behavior on stay correct). Browser agents add more: their sessions move from 20.6% to 92.2% `unknown` on the sensor site, because JavaScript with no interaction no longer fits a person but the label is not `ai_agent` either. Those two groups make up the 34.0% unknown share.
+- **A lone declared-agent request at 0.55 confidence becomes `unknown`.** Fast-path labels below 0.60 (for example a claimed ChatGPT-User or Claude-User User-Agent that is not verified) are re-scored from label and confidence only, and the 0.60 session minimum is not met. `user_fetch` sessions (1 to 2 pages) are correct 40% of the time against 100% for the request label.
+- **Driven agents are `automation_tool`, as in the single-request runs.** Their 0% is the known label question, not a session result.
+- **Crawlers, scripts and people with behavior on are correct** in both setups. Crawler sessions with robots.txt and wide crawls fire the expected evidence codes, and the control shows the same labels without them.
+
+Limits: simulated traffic; timing patterns, page counts and the behavior of people are assumed; no real agent has been run. The weights are unchanged, and tuning them on authored patterns would only fit them to the assumptions.
