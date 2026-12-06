@@ -152,6 +152,76 @@ paths:
         '401': { description: Admin authentication required. }
         '404': { description: Unknown site, or live updates are turned off. }
         '429': { description: Too many open streams; poll instead. }
+  /api/v1/me:
+    get:
+      summary: Who is calling
+      description: Returns the caller's kind (admin_key, token, sso, dev), id, role and sites (null for every site). DEC-042.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The caller.
+        '401':
+          description: No valid credentials.
+
+  /api/v1/admin/tokens:
+    get:
+      summary: List dashboard API tokens
+      description: Admin role. Never returns a token or its hash.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Tokens with id, name, role, siteIds, prefix, createdBy, createdAt, expiresAt, revokedAt, lastUsedAt.
+        '403':
+          description: Not an admin.
+    post:
+      summary: Create a dashboard API token
+      description: Admin role. The token is in the response once. An admin token cannot be limited to sites.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role]
+              properties:
+                name: { type: string }
+                role: { type: string, enum: [viewer, analyst, admin] }
+                siteIds: { type: array, items: { type: string } }
+                expiresInDays: { type: number }
+      responses:
+        '201':
+          description: "`{ success, token, info }`"
+        '400':
+          description: Invalid request.
+    delete:
+      summary: Revoke a dashboard API token
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Revoked.
+        '404':
+          description: Unknown token.
+
+  /api/v1/admin/audit:
+    get:
+      summary: Audit log of admin-API changes
+      description: Admin role. Filters action, actor, before (ISO time); limit up to 500.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: "`{ entries: [{ id, at, actor, role, action, target, detail }] }`"
+
   /api/v1/admin/known-facts:
     get:
       summary: List known facts
@@ -397,6 +467,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: Token
+      description: The ADMIN_API_KEY, or a dashboard token (tp_tok_...) whose role allows the call (DEC-042). Also accepted as X-Admin-Key. With SSO on, a signed JWT from the identity-aware proxy works instead. 401 means no valid credentials, 403 a role or site that does not allow the call.
     ApiKeyAuth:
       type: apiKey
       in: header

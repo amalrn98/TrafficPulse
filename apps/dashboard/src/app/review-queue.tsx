@@ -94,7 +94,7 @@ export function ReviewQueue({ siteId, isDemo, adminKey }: { siteId?: string; isD
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(json.error || `Request failed (${res.status})`);
+        setError(json.message || json.error || `Request failed (${res.status})`);
         return;
       }
       await load();

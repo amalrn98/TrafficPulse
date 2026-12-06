@@ -1,21 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminAuth } from '@/lib/auth';
+import { authorize, audit, denied } from '@/lib/access';
 import { dbStore } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 /**
  * POST /api/v1/admin/retention/prune
  * Triggers retention pruning of events older than RETENTION_DAYS (default 90).
- * Protected by ADMIN_API_KEY as documented in docs/SELF_HOSTING.md.
+ * Admin role (DEC-042), as documented in docs/SELF_HOSTING.md.
  */
 export async function POST(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) {
-    return NextResponse.json(
-      { error: 'Unauthorized', message: auth.error || 'Authentication required' },
-      { status: 401 }
-    );
-  }
+  const auth = await authorize(req, 'retention:run');
+  if (!auth.ok) return denied(auth);
 
   try {
     let retentionDays = parseInt(process.env.RETENTION_DAYS || '90', 10);
@@ -42,6 +37,7 @@ export async function POST(req: NextRequest) {
     }
 
     const res = await dbStore.pruneRetentionEvents(retentionDays);
+    await audit(auth.principal, 'retention.prune', null, { retentionDays, deletedEvents: res.count });
     logger.info('Retention pruning completed', {
       retentionDays,
       deletedEvents: res.count,

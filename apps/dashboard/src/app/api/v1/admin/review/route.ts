@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminAuth } from '@/lib/auth';
+import { authorize, audit, denied } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
 import { knownFactsStore } from '@/lib/known-facts-store';
 import { logger } from '@/lib/logger';
@@ -13,21 +13,18 @@ import { REVIEW_KINDS } from '@/lib/review-types';
  * POST /api/v1/admin/review  { id, action: 'approve' | 'reject', actorType, actorName, actorFamily?, intent?, factValue?, note? }
  *
  * Approving a User-Agent or network adds a known fact (source "review_queue").
- * All methods need ADMIN_API_KEY.
+ * Needs the analyst role (DEC-042). A site-scoped token must name its site.
  */
 
 const STATUSES = ['collecting', 'pending', 'approved', 'rejected'];
 
-function unauthorized(error?: string) {
-  return NextResponse.json({ error: 'Unauthorized', message: error || 'Authentication required' }, { status: 401 });
-}
-
 export async function GET(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const { searchParams } = new URL(req.url);
+  const siteId = searchParams.get('siteId') || undefined;
+  const auth = await authorize(req, 'review:read', { siteId: siteId ?? null });
+  if (!auth.ok) return denied(auth);
+  if (!siteId && auth.principal.siteIds) return NextResponse.json({ error: 'siteId is required for a site-scoped token' }, { status: 400 });
   try {
-    const { searchParams } = new URL(req.url);
-    const siteId = searchParams.get('siteId') || undefined;
     const status = searchParams.get('status') || 'pending';
     const kind = searchParams.get('kind');
     const isDemo = searchParams.get('demo') === 'true';
@@ -50,8 +47,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const auth = await authorize(req, 'review:decide');
+  if (!auth.ok) return denied(auth);
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -72,8 +69,13 @@ export async function POST(req: NextRequest) {
   };
   if (body.action !== 'approve' && body.action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
   try {
+    if (auth.principal.siteIds) {
+      const item = await prisma.reviewItem.findUnique({ where: { id: body.id }, select: { siteId: true } });
+      if (!item || !auth.principal.siteIds.includes(item.siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     const r = await decideReviewItem(body.id, decision, { reloadFacts: () => knownFactsStore.reloadNow() });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+    await audit(auth.principal, `review.${decision.action}`, body.id, { actorType: decision.actorType, knownFact: r.knownFact?.kind });
     logger.info('Review decision saved', { id: body.id, action: decision.action, actorType: decision.actorType, knownFact: r.knownFact?.kind });
     return NextResponse.json({ success: true, item: r.item, knownFact: r.knownFact });
   } catch (err) {

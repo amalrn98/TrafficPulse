@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminAuth } from '@/lib/auth';
+import { authorize, audit, denied } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/logger';
 import { toLabeledExample, toView } from '@/lib/review';
@@ -8,16 +8,18 @@ import { toLabeledExample, toView } from '@/lib/review';
  * Labeled examples from the review queue, one JSON object per line (NDJSON), for
  * training and testing the decision model.
  *
- * GET /api/v1/admin/review/export?siteId=...   (needs ADMIN_API_KEY)
+ * GET /api/v1/admin/review/export?siteId=...   (analyst role, DEC-042)
  */
 export async function GET(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return NextResponse.json({ error: 'Unauthorized', message: auth.error || 'Authentication required' }, { status: 401 });
+  const siteId = new URL(req.url).searchParams.get('siteId') || undefined;
+  const auth = await authorize(req, 'review:export', { siteId: siteId ?? null });
+  if (!auth.ok) return denied(auth);
+  if (!siteId && auth.principal.siteIds) return NextResponse.json({ error: 'siteId is required for a site-scoped token' }, { status: 400 });
   try {
-    const siteId = new URL(req.url).searchParams.get('siteId') || undefined;
     const where: Record<string, unknown> = { status: 'approved', isDemo: false };
     if (siteId) where.siteId = siteId;
     const rows = await prisma.reviewItem.findMany({ where, orderBy: { reviewedAt: 'asc' }, take: 10_000 });
+    await audit(auth.principal, 'review.export', siteId ?? null, { rows: rows.length });
     const body = rows.map((r) => JSON.stringify(toLabeledExample(toView(r)))).join('\n') + (rows.length ? '\n' : '');
     return new NextResponse(body, {
       status: 200,

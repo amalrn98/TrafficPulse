@@ -7,7 +7,14 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `DATABASE_URL` | String | `file:./dev.db` (development only) | Prisma database connection URL (PostgreSQL for production, SQLite for local dev). **Required in production**: the server refuses to start without it. |
-| `ADMIN_API_KEY` | String | *Required in prod* | Secret token for admin authentication, site management, and analytics queries. |
+| `ADMIN_API_KEY` | String | *Required in prod* | Break-glass admin secret: role admin on every site. Create role-limited tokens with `POST /api/v1/admin/tokens` for daily use (DEC-042). |
+| `SSO_JWKS_URL` | String | *None* | JWKS URL of the identity provider or proxy (for example `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`). Turns SSO on together with the next two. Must be https in production. |
+| `SSO_ISSUER`, `SSO_AUDIENCE` | String | *None* | Expected `iss` and `aud` claims of the forwarded JWT. |
+| `SSO_JWT_HEADER` | String | `cf-access-jwt-assertion` | Header that carries the JWT. Use `authorization` for a proxy that sends `Authorization: Bearer <id token>` (oauth2-proxy with `--pass-authorization-header`). |
+| `SSO_ROLE_MAP` | String | *None* | Comma-separated rules: `email:a@corp.com=admin`, `domain:corp.com=viewer`, `group:tp-analysts=analyst`. The highest matching role wins. |
+| `SSO_DEFAULT_ROLE` | `viewer` / `analyst` / `admin` | *None* | Role for a signed-in user who matches no rule. Unset means no access. |
+| `SSO_EMAIL_CLAIM`, `SSO_GROUPS_CLAIM` | String | `email`, `groups` | Claim names. |
+| `SSO_ALLOWED_ORIGINS` | String | *None* | Extra origins allowed to make changes with SSO, besides the dashboard's own host. |
 | `METRICS_AUTH_TOKEN` | String | Value of `ADMIN_API_KEY` | Bearer token required to scrape `/api/metrics`. |
 | `METRICS_PUBLIC` | Boolean | `false` | When `true`, enables unauthenticated scraping on `/api/metrics` for internal VPC monitoring. |
 | `TRUST_PROXY` | Boolean | `false` | When `true`, the client IP is read from `CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`. Only enable when every request passes through your own reverse proxy and the app port is not reachable directly. When `false`, no client IP is available for per-IP limits or IP verification. |

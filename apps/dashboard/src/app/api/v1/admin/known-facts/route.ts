@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { KNOWN_FACT_KINDS, parseKnownFact } from '@trafficpulse/classifier';
-import { verifyAdminAuth } from '@/lib/auth';
+import { authorize, audit, denied } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
 import { knownFactsStore } from '@/lib/known-facts-store';
 import { logger } from '@/lib/logger';
@@ -14,12 +14,8 @@ import { logger } from '@/lib/logger';
  * PATCH  /api/v1/admin/known-facts   { id, enabled }
  * DELETE /api/v1/admin/known-facts?id=...
  *
- * All methods need ADMIN_API_KEY.
+ * Reading needs the analyst role, changes the admin role (DEC-042).
  */
-
-function unauthorized(error?: string) {
-  return NextResponse.json({ error: 'Unauthorized', message: error || 'Authentication required' }, { status: 401 });
-}
 
 function serverError(action: string, err: unknown) {
   logger.error(`Known facts ${action} failed`, { error: err instanceof Error ? err.message : String(err) });
@@ -27,8 +23,8 @@ function serverError(action: string, err: unknown) {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const auth = await authorize(req, 'facts:read');
+  if (!auth.ok) return denied(auth);
   try {
     const { searchParams } = new URL(req.url);
     const where: Record<string, unknown> = {};
@@ -54,8 +50,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const auth = await authorize(req, 'facts:write');
+  if (!auth.ok) return denied(auth);
 
   let body: Record<string, unknown>;
   try {
@@ -83,6 +79,7 @@ export async function POST(req: NextRequest) {
       update: { data, source, enabled: true },
     });
     await knownFactsStore.reloadNow();
+    await audit(auth.principal, 'known_fact.save', fact.id, { kind, value: parsed.key, source });
     logger.info('Known fact saved', { kind, value: parsed.key, source });
     return NextResponse.json({ success: true, fact: { ...fact, data: safeParse(fact.data) } }, { status: 201 });
   } catch (err) {
@@ -91,8 +88,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const auth = await authorize(req, 'facts:write');
+  if (!auth.ok) return denied(auth);
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -105,6 +102,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const fact = await prisma.knownFact.update({ where: { id: body.id }, data: { enabled: body.enabled } });
     await knownFactsStore.reloadNow();
+    await audit(auth.principal, body.enabled ? 'known_fact.enable' : 'known_fact.disable', fact.id, { kind: fact.kind, value: fact.value });
     return NextResponse.json({ success: true, fact: { ...fact, data: safeParse(fact.data) } });
   } catch (err) {
     if ((err as { code?: string })?.code === 'P2025') return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -113,13 +111,14 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = verifyAdminAuth(req);
-  if (!auth.authorized) return unauthorized(auth.error);
+  const auth = await authorize(req, 'facts:write');
+  if (!auth.ok) return denied(auth);
   const id = new URL(req.url).searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'Missing id parameter' }, { status: 400 });
   try {
-    await prisma.knownFact.delete({ where: { id } });
+    const fact = await prisma.knownFact.delete({ where: { id } });
     await knownFactsStore.reloadNow();
+    await audit(auth.principal, 'known_fact.delete', id, { kind: fact.kind, value: fact.value });
     return NextResponse.json({ success: true });
   } catch (err) {
     if ((err as { code?: string })?.code === 'P2025') return NextResponse.json({ error: 'Not found' }, { status: 404 });
