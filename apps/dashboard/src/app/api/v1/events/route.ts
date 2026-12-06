@@ -3,7 +3,8 @@ import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
 import { extractClientIp } from '@/lib/ip-utils';
-import { processEvent } from '@/lib/pipeline';
+import { processEvent, IngestJob } from '@/lib/pipeline';
+import { getQueue } from '@/lib/queue';
 import { logger } from '@/lib/logger';
 import { metricsRegistry } from '@/lib/metrics';
 import { randomUUID } from 'crypto';
@@ -218,8 +219,7 @@ export async function POST(req: NextRequest) {
     const idempotencyKey =
       payload.idempotencyKey || (headerKey && headerKey.length <= 128 ? headerKey : undefined);
 
-    // 7. Classify, store, judge the session and count for review (see lib/pipeline.ts)
-    const processed = await processEvent({
+    const job: IngestJob = {
       requestId,
       site: { id: site.id, domain: site.domain, isDemo: site.isDemo },
       keyed,
@@ -227,7 +227,28 @@ export async function POST(req: NextRequest) {
       clientIp,
       headerRecord,
       idempotencyKey,
-    });
+    };
+
+    // 7a. Queue mode (INGEST_MODE=queue): hand the job to a worker and answer 202. If the
+    //     queue is unreachable or full, the event is processed here instead of being lost.
+    const queue = getQueue();
+    if (queue) {
+      try {
+        const queued = await queue.enqueue(job);
+        return NextResponse.json(
+          { success: true, queued: true, idempotencyKey: queued.idempotencyKey },
+          { status: 202, headers: corsHeaders }
+        );
+      } catch (err) {
+        logger.warn('Queue unavailable; processing the event inline', {
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    // 7b. Classify, store, judge the session and count for review (see lib/pipeline.ts)
+    const processed = await processEvent(job);
     const session = processed.session;
 
     logger.info('Event ingested successfully', {
