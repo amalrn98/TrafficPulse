@@ -15,6 +15,8 @@ import { renderMarkdown, summarize } from '../src/report';
 import { serveForAgents } from '../src/serve';
 import { rawGet } from '../src/requests';
 import { pilotGroup, pilotRows } from '../src/pilot';
+import { RUN_GROUPS, renderLinksHtml, runGroupsFor } from '../src/real-runs';
+import { inspectRecords, recordFlags } from '../src/inspect';
 
 test('matrix: every vendor has a cell or a gap for each of the five AI modes', () => {
   const { cells, gaps } = buildMatrix();
@@ -318,4 +320,77 @@ test('pilot: the state shown to a decision model carries no id, path, address or
     assert.ok(!('host' in r.state.headers) && !('referer' in r.state.headers));
     assert.ok(r.state.signals.every((s) => !/^(ip_|referred_by|human_interaction|software_rasterizer|keyboard_or_touch)/.test(s)));
   }
+});
+
+test('real runs: every listed cell exists, groups are not empty, and no cell claims a referrer or behavior off', () => {
+  const { cells } = buildMatrix();
+  const ids = new Set(cells.map((c) => c.id));
+  for (const g of RUN_GROUPS) {
+    assert.ok(g.cellIds.length > 0, `${g.id} is not empty`);
+    for (const id of g.cellIds) {
+      assert.ok(ids.has(id), `${g.id}: ${id} is in the matrix`);
+      assert.ok(!/_default$|\.ref_|\.search$|\.social$|\.scripted$/.test(id), `${id} would carry a label a real visit cannot match`);
+    }
+  }
+  assert.strictEqual(runGroupsFor(cells).length, RUN_GROUPS.length);
+  assert.ok(RUN_GROUPS.find((g) => g.id === 'run1')!.cellIds.every((id) => !id.startsWith('agent.')), 'run 1 uses vendor cells');
+});
+
+test('real runs: the links go to a local file and the public site does not serve them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const server = await serveForAgents({ port: 0, runId: 'linkrun', outPath: join(dir, 'x.jsonl'), rdns: false, webBotAuth: false });
+  try {
+    const html = renderLinksHtml('linkrun', server.urls);
+    for (const g of RUN_GROUPS) for (const id of g.cellIds) assert.ok(html.includes(`/h/linkrun/${id}/`), id);
+    for (const path of ['/', '/links', '/links.html']) {
+      const res = await fetch(server.site.origin + path);
+      assert.strictEqual(res.status, 404, path);
+    }
+    const robots = await (await fetch(server.site.origin + '/robots.txt')).text();
+    assert.ok(!/Disallow:\s*\/h\//.test(robots), 'robots.txt does not block the harness pages');
+  } finally {
+    await server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('serve: a signed request from an unlisted agent is checked and recorded', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const out = join(dir, 'signed.jsonl');
+  const server = await serveForAgents({ port: 0, runId: 'sigrun', outPath: out, rdns: false, settleMs: 200, filter: { vendors: ['openai'] } });
+  try {
+    const target = server.urls.find((u) => u.cell.id === 'openai.browser_agent.linux')!;
+    const res = await fetch(target.url, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'signature-agent': '"https://unlisted-agent.example"',
+        'signature-input': `sig1=("@authority" "signature-agent");created=${Math.floor(Date.now() / 1000)};keyid="abc";alg="ed25519";tag="web-bot-auth"`,
+        signature: 'sig1=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==:',
+      },
+    });
+    assert.strictEqual(res.status, 200);
+    await new Promise((r) => setTimeout(r, 700));
+  } finally {
+    await server.stop();
+  }
+  const [r] = readRecords(out);
+  rmSync(dir, { recursive: true, force: true });
+  assert.ok(r.network.signature, 'the signature result is stored');
+  assert.strictEqual(r.network.signature!.status, 'unlisted_agent');
+  assert.ok(r.predictions.middleware!.evidence.some((e) => e.startsWith('signed_agent_unlisted')), 'the classifier counted it');
+});
+
+test('inspect: prints the label, evidence and sensor fields, and flags a browser visit with no beacon', async () => {
+  const result = await runHarness({ filter: { vendors: ['none'], modes: ['human_visit'], platforms: ['linux'] }, runId: 'insp' });
+  const full = result.records.find((r) => r.cellId === 'human.human_visit.linux.direct')!;
+  const text = inspectRecords([full]);
+  assert.match(text, /human\.human_visit\.linux\.direct/);
+  assert.match(text, /sensor \(behavior fields present\)/);
+  assert.match(text, /evidence:/);
+  assert.deepStrictEqual(recordFlags(full), []);
+  const noBeacon = { ...full, tiers: { ...full.tiers, browser_sensor: null } };
+  assert.ok(recordFlags(noBeacon).includes('no_sensor_beacon'));
+  assert.match(inspectRecords([noBeacon]), /CHECK: no_sensor_beacon/);
+  // A record with only the middleware tier is handled
+  assert.ok(inspectRecords([{ ...full, tiers: { ...full.tiers, browser_sensor: null }, predictions: { middleware: full.predictions.middleware } }]).includes('sensor: none'));
 });

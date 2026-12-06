@@ -7,6 +7,8 @@ import { serveForAgents } from './serve';
 import { readRecords } from './dataset';
 import { renderMarkdown, summarize } from './report';
 import { pilotRows, writePilotRows } from './pilot';
+import { inspectRecords } from './inspect';
+import { renderLinksHtml } from './real-runs';
 import { TrafficMode } from './types';
 
 const USAGE = `Usage: trafficpulse-harness <command> [options]
@@ -17,6 +19,7 @@ Commands:
   report <dataset>       Write a coverage report for a JSONL dataset.
   serve                  Run the test site for real agents and record their visits.
   pilot-export <dataset...>  Write the feature table the decision-model pilot trains and tests on.
+  inspect <dataset> [--skip-visit id,id]   Print each record's label, predictions, evidence, sensor fields and check flags.
 
 Filters (matrix, run, serve):
   --vendor a,b           Only these vendors (openai, anthropic, ..., none for controls)
@@ -36,6 +39,8 @@ pilot-export:
   --out <file.jsonl>           Default data/pilot/rows.jsonl
 
 serve:
+  --links <file.html>          Where to write the grouped links (default data/harness/<runId>-links.html)
+  --no-web-bot-auth            Do not check Web Bot Auth signatures
   --port N --host H            Default 8787 on 127.0.0.1
   --public-url <url>           Base URL agents will use (tunnel or test domain)
   --trust-forwarded-for        Read the client IP from X-Forwarded-For (behind your own proxy)
@@ -147,6 +152,16 @@ async function main(): Promise<number> {
       log(`Wrote ${rows.length} rows from ${positional.length} dataset file(s) to ${out}`);
       return 0;
     }
+    case 'inspect': {
+      if (!positional.length) {
+        log(USAGE);
+        return 2;
+      }
+      const skip = new Set((str(flags['skip-visit']) || '').split(',').filter(Boolean));
+      const records = readRecords(resolve(positional[0])).filter((r) => !skip.has(r.visitId));
+      process.stdout.write(inspectRecords(records) + '\n');
+      return 0;
+    }
     case 'serve': {
       const runId = str(flags['run-id']) || newRunId();
       const out = resolve(str(flags.out) || `data/harness/${runId}-real.jsonl`);
@@ -159,12 +174,16 @@ async function main(): Promise<number> {
         trustForwardedFor: flags['trust-forwarded-for'] === true,
         asnDbPath: str(flags['asn-db']),
         rdns: flags['no-rdns'] !== true,
+        webBotAuth: flags['no-web-bot-auth'] !== true,
         filter: filterFrom(flags),
         trackerScriptPath: str(flags.tracker),
         log,
       });
+      const linksPath = resolve(str(flags.links) || `data/harness/${runId}-links.html`);
+      writeText(linksPath, renderLinksHtml(runId, server.urls));
       log(`Test site for run ${server.runId} at ${server.site.origin}. Records go to ${out}.`);
-      log('Give each agent the URL of the cell it belongs to:');
+      log(`The links for each real-agent run are in ${linksPath} (a local file, not served). Keep it private.`);
+      log('Every cell URL is listed below. Give each agent the URL of the cell it belongs to:');
       for (const u of server.urls) process.stdout.write(`${u.cell.id}\t${u.url}\n`);
       await new Promise<void>((resolveStop) => {
         process.once('SIGINT', resolveStop);

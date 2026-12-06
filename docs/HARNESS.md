@@ -61,6 +61,7 @@ npm run harness -- serve --port 8787 --public-url https://<your-tunnel-or-test-d
 
 The command prints one URL per cell. Give each agent the URL of its own cell: ask a ChatGPT agent to open the `openai.browser_agent.linux` URL, open the `openai.app_link_click.ios.ios_webview` URL from a link in the ChatGPT iOS app, point a crawler at a training-crawl URL, and so on. Records are written with provenance `real_agent`.
 
+- Step-by-step runs, with the cells to use for each agent, are in [REAL_AGENT_RUNS.md](REAL_AGENT_RUNS.md). `serve` writes the grouped links to a local file (not served), checks Web Bot Auth signatures on the visitor's request, and `harness inspect <dataset>` prints each record with its evidence, sensor fields and check flags.
 - Behind a tunnel or proxy you run, add `--trust-forwarded-for`, otherwise every visit has the proxy's address.
 - Add `--asn-db data/asn/ip2asn-combined.tsv.gz` for network type. Without it, network type is `unknown`.
 - Reverse DNS is checked for declared crawlers that support it; `--no-rdns` skips it.
