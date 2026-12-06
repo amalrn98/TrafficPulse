@@ -67,7 +67,8 @@ test('KnownFacts.merge adds runtime facts without changing the defaults', () => 
 
 test('KnownFacts: rDNS rules are found by bot identifier', () => {
   const facts = KnownFacts.defaults();
-  assert.deepStrictEqual(facts.rdnsRuleFor('Googlebot')?.suffixes.includes('.googlebot.com'), true);
+  const suffixes = facts.rdnsRuleFor('Googlebot')?.suffixes ?? [];
+  assert.ok(suffixes.some((s) => s === '.googlebot.com'));
   assert.strictEqual(facts.rdnsRuleFor('GPTBot'), undefined);
 });
 
