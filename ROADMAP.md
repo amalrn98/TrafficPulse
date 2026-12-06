@@ -33,10 +33,10 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [x] Session crawl evidence supports `ai_agent` for declared search indexers (DEC-026, classifier 3.4.4).
 - [ ] Re-measure sessions with real-agent visits (several pages per agent) and replace the assumed page count, pace and robots.txt patterns. Add repeat page visits and revisits to the patterns.
 - [ ] Add a session view to `harness pilot-export` once session patterns are measured on real agents.
-- [ ] Serialize session creation so concurrent first requests from one visitor cannot open two sessions (Phase 3 pipeline).
+- [x] Serialize session creation so concurrent first requests from one visitor cannot open two sessions (DEC-034). The PostgreSQL advisory-lock path still needs a test on a live multi-instance setup.
 - [ ] Record real signed requests from ChatGPT agent and Google-Agent with `harness serve` and keep one as a test vector.
 - [x] Track Web Bot Auth nonces so a signature cannot be replayed within its window (DEC-015, DEC-029). In memory and per instance.
-- [ ] Share the Web Bot Auth nonce table between server instances, if a deployment runs more than one and real agents send nonces.
+- [x] Share the Web Bot Auth nonce table between server instances through Redis (DEC-035).
 - [x] Bundle a User-Agent rule for Google-Agent (DEC-031).
 - [ ] Make the harness Google `browser_agent` profile send the documented Google-Agent User-Agent (it sends a plain Chrome string today, so the classifier rule is not exercised by the matrix).
 - [ ] Bundle Google's `user-triggered-agents.json` ranges so an unsigned Google-Agent request from the agent's own addresses can be `verified`. The host is blocked in the build sandbox; fetch it from a machine that can reach it.
@@ -71,7 +71,10 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 ## Backlog (not yet assigned to a phase)
 
 - [ ] Threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).
-- [ ] Redis-backed rate limiting and deduplication for multi-instance deployments.
+- [x] Redis-backed rate limiting (existing) and deduplication through idempotency keys, for multi-instance deployments.
+- [ ] Load-test the ingest queue and worker, and test the ClickHouse sink against a real ClickHouse (DEC-036, DEC-037).
+- [ ] Move dashboard reads to ClickHouse when the event volume needs it, and delete a site's rows there when its data is deleted.
+- [ ] Queue mode privacy: decide with the owner whether raw IPs in Redis are acceptable, or hash or truncate the address before queueing and give up the network checks that need it (DEC-036).
 - [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
 - [ ] Multi-region deployment guide with read replicas.
 

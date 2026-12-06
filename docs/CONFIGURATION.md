@@ -17,7 +17,18 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `INGEST_SITE_RPS` | Number | `300` | Sustained ingestion rate ceiling per site (requests per second). |
 | `INGEST_SITE_BURST` | Number | `1200` | Burst allowance for the per-site ingestion ceiling. |
 | `POSTGRES_PASSWORD` | String | *Required for docker compose* | Password for the bundled PostgreSQL service. `docker-compose.yml` builds `DATABASE_URL` from it. |
-| `REDIS_URL` | String | *None* | Redis connection string for distributed rate limiting across multiple instances. |
+| `REDIS_URL` | String | *None* | Redis connection string. Used for distributed rate limiting, the shared Web Bot Auth nonce table and the ingest queue. |
+| `INGEST_MODE` | `inline` / `queue` | `inline` | `queue` sends accepted events to a Redis Stream and answers `202`; needs `REDIS_URL`. The job holds the unmasked IP while queued (DEC-036). |
+| `INGEST_WORKER` | Boolean | `false` | Starts the queue worker in this server process. |
+| `INGEST_QUEUE_MAX_LENGTH` | Number | `100000` | At this many queued jobs the route processes events inline. |
+| `INGEST_VISIBILITY_MS` | Number | `60000` | A job not acknowledged in this time is reclaimed by another worker. |
+| `INGEST_MAX_DELIVERIES` | Number | `5` | After this many tries a job goes to the dead-letter stream `tp:ingest:dead`. |
+| `INGEST_WORKER_CONCURRENCY` | Number | `4` | Jobs processed at once per worker. |
+| `INGEST_STREAM` | String | `tp:ingest` | Stream name. |
+| `WEB_BOT_AUTH_NONCE_STORE` | `redis` / `memory` | `redis` when `REDIS_URL` is set | Where used signature nonces are kept (DEC-035). |
+| `CLICKHOUSE_URL` | String | *None* | HTTP address of ClickHouse. Turns the analytics copy on (DEC-037). |
+| `CLICKHOUSE_DATABASE`, `CLICKHOUSE_TABLE` | String | `trafficpulse`, `events` | Letters, digits and underscores only. |
+| `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | String | *None* | Sent as HTTP headers. |
 | `RETENTION_DAYS` | Number | `90` | Automatic data retention lifecycle limit in days. Events older than this are purged. |
 | `PORT` | Number | `3000` | HTTP port on which the dashboard server listens. |
 | `NODE_ENV` | String | `development` | Runtime environment (`production`, `development`, or `test`). |
