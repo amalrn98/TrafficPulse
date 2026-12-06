@@ -2,6 +2,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { applyAblation } from './ablation';
 import { dirname } from 'node:path';
 import {
+  ClientTelemetrySignals,
   KnownFacts,
   NetworkEvidence,
   RequestMetadata,
@@ -115,7 +116,7 @@ export function pilotGroup(r: HarnessRecord): string {
   return `cell:${r.cellId}`;
 }
 
-function viewMetadata(r: HarnessRecord, view: PilotView, includeNet: boolean): { meta: RequestMetadata; payload: Record<string, any> } | null {
+function viewMetadata(r: HarnessRecord, view: PilotView, includeNet: boolean): { meta: RequestMetadata; payload: Record<string, any>; rawSignals?: ClientTelemetrySignals } | null {
   const mw = r.tiers.middleware;
   const sensor = r.tiers.browser_sensor;
   const net: NetworkEvidence = { networkType: (r.network.networkType as NetworkEvidence['networkType']) || 'unknown' };
@@ -144,7 +145,7 @@ function viewMetadata(r: HarnessRecord, view: PilotView, includeNet: boolean): {
     // hard evidence and handled outside the model.
     enrichment: { referral: { type: referral.type, source: referral.source }, ...(includeNet ? { network: net } : {}) },
   };
-  return { meta, payload };
+  return { meta, payload, rawSignals: base.clientSignals };
 }
 
 function baselineFor(r: HarnessRecord, view: PilotView): Prediction | undefined {
@@ -165,7 +166,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     const baseline = baselineFor(r, view);
     const withNet = viewMetadata(r, view, true);
     if (!baseline || !withNet) continue;
-    const { meta, payload } = withNet;
+    const { meta, payload, rawSignals } = withNet;
     const ua = meta.userAgent;
     const env = describeClientEnvironment(ua, meta.headers, facts);
     const evidence = collectEvidence(meta, ua, facts, env);
@@ -211,7 +212,9 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     if (cs) {
       features.cs_webdriver = flag(cs.webdriver);
       features.cs_chrome_object = flag(cs.hasChromeObject);
-      features.cs_plugins = flag(cs.hasPlugins);
+      // From the sent value: the ablation reports plugins as present to switch off the new evidence
+      // check, but the trees used this field before the change too
+      features.cs_plugins = flag(rawSignals?.hasPlugins);
       features.cs_screen_consistent = flag(cs.screenConsistency);
       features.cs_software_renderer = flag(!!cs.webglRenderer && /swiftshader|llvmpipe|softpipe/i.test(cs.webglRenderer));
       features.cs_navigator_consistent = cs.navigatorConsistency === undefined ? 1 : flag(cs.navigatorConsistency);

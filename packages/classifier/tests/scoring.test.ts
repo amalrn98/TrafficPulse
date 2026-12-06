@@ -255,3 +255,20 @@ test('Sensor checks: the timing number is recorded and carries no weight', () =>
   const b = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, jsTimingMs: 40 });
   assert.deepStrictEqual(a.scores, b.scores);
 });
+
+test('Sensor checks: Android Chrome in desktop mode (Linux UA, Android hint) is exempt from the plugin check', () => {
+  const linuxUa = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const androidHints = { ...CHROME_NAV_HEADERS, 'sec-ch-ua-platform': '"Android"' };
+  const tablet = classify({ userAgent: linuxUa, headers: androidHints, clientSignals: { hasPlugins: false } });
+  assert.ok(!has(tablet, 'desktop_chrome_without_plugins'));
+  const linuxHints = { ...CHROME_NAV_HEADERS, 'sec-ch-ua-platform': '"Linux"' };
+  assert.ok(has(classify({ userAgent: linuxUa, headers: linuxHints, clientSignals: { hasPlugins: false } }), 'desktop_chrome_without_plugins'));
+});
+
+test('Conflict rule: a declared bot with a scripted pointer path keeps its bot label', () => {
+  const ua = 'Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)';
+  const scripted = classify({ userAgent: ua, clientSignals: { mouseEntropy: 1.5, interactionCount: 8, pointerSpeedCv: 0.05 } });
+  assert.notStrictEqual(scripted.actorName, 'Conflicting-Evidence');
+  const varied = classify({ userAgent: ua, clientSignals: { mouseEntropy: 1.5, interactionCount: 8, pointerSpeedCv: 0.7 } });
+  assert.strictEqual(varied.actorName, 'Conflicting-Evidence');
+});

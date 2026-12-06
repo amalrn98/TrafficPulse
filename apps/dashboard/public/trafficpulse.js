@@ -58,10 +58,11 @@
       }
     }, { passive: true });
 
-    // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it
+    // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it.
+    // Capture phase, so it runs before the page's own click handlers.
     window.addEventListener('click', function(e) {
       if (e.detail > 0 && isMousePointer() && mouseCoords.length < 2) clickWithoutPointer = true;
-    }, { passive: true });
+    }, { passive: true, capture: true });
 
     window.addEventListener('scroll', function() {
       interactionCount++;

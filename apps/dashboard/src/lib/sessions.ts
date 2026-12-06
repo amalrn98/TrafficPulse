@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ActorType, classifySession, SESSION_EVENT_LIMIT, SessionEventInput, SessionResult } from '@trafficpulse/classifier';
+import { ActorType, classifySession, ClientTelemetrySignals, hasScriptedPointer, SESSION_EVENT_LIMIT, SessionEventInput, SessionResult } from '@trafficpulse/classifier';
 import { prisma } from './prisma';
 
 /**
@@ -54,7 +54,8 @@ export function toSessionInput(e: {
     confidence: e.confidence,
     scores: parseJson<SessionEventInput['scores']>(e.scores) || undefined,
     ranJs: !!hints,
-    interacted: !!hints && Number(hints.interactionCount || 0) > 2,
+    // A scripted pointer path is not counted as interaction (the request scorer flags it too)
+    interacted: !!hints && Number(hints.interactionCount || 0) > 2 && !hasScriptedPointer(hints as ClientTelemetrySignals),
   };
 }
 

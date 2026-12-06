@@ -69,7 +69,7 @@ export class TrafficPulseTracker {
   private isDestroyed: boolean = false;
   private origPushState?: typeof history.pushState;
   private wrappedPushState?: typeof history.pushState;
-  private listeners: Array<{ target: EventTarget; type: string; handler: EventListenerOrEventListenerObject }> = [];
+  private listeners: Array<{ target: EventTarget; type: string; handler: EventListenerOrEventListenerObject; capture: boolean }> = [];
 
   constructor(customConfig?: Partial<TrackerConfig>) {
     this.config = {
@@ -185,7 +185,9 @@ export class TrafficPulseTracker {
 
   private addTrackedListener(target: EventTarget, type: string, handler: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean): void {
     target.addEventListener(type, handler, options);
-    this.listeners.push({ target, type, handler });
+    // removeEventListener needs the same capture flag, or a capture listener stays attached
+    const capture = typeof options === 'boolean' ? options : !!options?.capture;
+    this.listeners.push({ target, type, handler, capture });
   }
 
   private initListeners(): void {
@@ -212,10 +214,12 @@ export class TrafficPulseTracker {
       this.addTrackedListener(window, 'mousemove', mouseHandler, { passive: true });
 
       // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it.
+      // Capture phase: it must run before the page's own handler, which may call pushState and
+      // reset the path for the next page view.
       const clickHandler = (e: Event) => {
         if ((e as MouseEvent).detail > 0 && this.isMousePointer() && this.mouseCoords.length < 2) this.clickWithoutPointer = true;
       };
-      this.addTrackedListener(window, 'click', clickHandler, { passive: true });
+      this.addTrackedListener(window, 'click', clickHandler, { passive: true, capture: true });
 
       // Scroll interaction
       const scrollHandler = () => {
@@ -253,6 +257,10 @@ export class TrafficPulseTracker {
     if (origPushState && typeof history !== 'undefined') {
       this.origPushState = origPushState;
       const wrapper = (...args: Parameters<typeof history.pushState>) => {
+        // Send the page view being left if its beacon has not gone out yet. This runs before
+        // pushState, while location still shows that page. (On popstate the URL has already
+        // changed, so an unsent view there is still dropped.)
+        if (!this.hasDispatched && !this.isDestroyed) this.flush();
         origPushState.apply(history, args);
         this.handleSpaNavigation();
       };
@@ -510,8 +518,8 @@ export class TrafficPulseTracker {
       this.origPushState = undefined;
       this.wrappedPushState = undefined;
     }
-    for (const { target, type, handler } of this.listeners) {
-      target.removeEventListener(type, handler);
+    for (const { target, type, handler, capture } of this.listeners) {
+      target.removeEventListener(type, handler, capture);
     }
     this.listeners = [];
   }
