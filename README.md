@@ -234,7 +234,7 @@ This table describes the code in this repository today.
 | :--- | :--- | :--- |
 | Ingestion API (`POST /api/v1/events`) | Working | Schema validation, 64 KB limit, idempotency keys, per-IP and per-site rate limits, API key and Origin checks |
 | Middleware (Next.js, Express, Cloudflare Workers) | Working | Non-blocking, fail-open, bounded retries |
-| Browser sensor (`trafficpulse.js`) | Working | ~3.1 KB gzipped (it was ~2.2 KB before these checks), honors DNT and GPC, opt-out API. Environment checks (booleans) on by default; pointer and WebGL signals opt-in. Real headless Chromium passes every environment check, so those checks only catch stealth patching and unusual builds, which are not yet measured on real agents |
+| Browser sensor (`trafficpulse.js`) | Working | ~3.1 KB gzipped (it was ~2.2 KB before these checks), honors DNT and GPC, opt-out API. Environment checks (booleans) on by default; pointer and WebGL signals opt-in. Real headless Chromium passes every environment check; a naive stealth patch fails the navigator check, and a patch with a `toString` cover-up passes it, and 21 of 35 driven agent browsers were then called human on residential addresses (driven browsers only, DEC-032) |
 | Dashboard | Working | Timeseries, top actors, robots.txt preset generator |
 | Storage | Working | SQLite or PostgreSQL via Prisma, retention pruning, tenant isolation by `siteId` |
 | Operations | Working | Health and liveness probes, Prometheus metrics, Docker image |

@@ -318,7 +318,7 @@ def run(rows_all, models=None):
             systems = {"baseline": (base_preds, base_conf), **cv}
             entry["breakdowns"]["mode"] = breakdown(open_rows, systems, lambda r: r["label"]["mode"])
             entry["breakdowns"]["platform"] = breakdown(open_rows, systems, lambda r: r["label"]["platform"])
-            entry["breakdowns"]["provenance"] = breakdown(open_rows, systems, lambda r: r["provenance"])
+            entry["breakdowns"]["provenance"] = breakdown(open_rows, systems, lambda r: r["provenance"] + ("+stealth" if r.get("browserVariant") == "stealth" else ""))
             gp, gc = cv["gbt"]
             miss = defaultdict(lambda: [0, 0, defaultdict(int)])
             for i, r in enumerate(open_rows):

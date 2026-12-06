@@ -5,9 +5,10 @@ import { KnownFacts } from '@trafficpulse/classifier';
 import { buildMatrix, MatrixFilter } from './matrix';
 import { simulateNetwork } from './network';
 import { TestSite } from './site';
-import { HarnessRecord, Provenance, buildRecord, appendRecords } from './dataset';
+import { BrowserRecord, HarnessRecord, Provenance, buildRecord, appendRecords } from './dataset';
 import { runSimulatedVisit } from './drivers/simulated';
-import { openBrowserDriver } from './drivers/browser';
+import { BrowserDriver, openBrowserDriver } from './drivers/browser';
+import { StealthPatch } from './drivers/stealth';
 import { HarnessCell, MatrixGap } from './types';
 
 export type DriverName = 'simulated' | 'browser';
@@ -26,6 +27,10 @@ export interface RunOptions {
    * decision model the wrong thing. Those cells use the simulated driver instead.
    */
   browserForHumanCells?: boolean;
+  /** With the browser driver: patch the browser like a stealth kit for cells that are not people. Rows carry `browser.variant: 'stealth'`. */
+  stealth?: boolean;
+  /** Which patches the stealth option applies. Default: all of them. */
+  stealthPatches?: readonly StealthPatch[];
   /** Path of trafficpulse.js. Defaults to the dashboard's copy in this repository. */
   trackerScriptPath?: string;
   facts?: KnownFacts;
@@ -48,6 +53,11 @@ export interface RunResult {
   /** Cells the browser driver was asked for but could not run (no Playwright). */
   browserUnavailable: boolean;
   forwarded: number;
+}
+
+function browserRecord(driver: BrowserDriver, cell: HarnessCell): BrowserRecord {
+  const stealth = driver.stealthFor(cell);
+  return { variant: stealth ? 'stealth' : 'plain', ...(stealth ? { patches: [...driver.patches] } : {}), chromium: driver.info.chromium, headless: driver.info.headless };
 }
 
 export function defaultTrackerScriptPath(): string {
@@ -78,7 +88,7 @@ export async function runHarness(opts: RunOptions = {}): Promise<RunResult> {
   await site.start();
 
   const wantBrowser = opts.driver === 'browser';
-  const browser = wantBrowser ? await openBrowserDriver() : null;
+  const browser = wantBrowser ? await openBrowserDriver({ stealth: opts.stealth, stealthPatches: opts.stealthPatches }) : null;
   if (wantBrowser && !browser) log('Playwright is not installed; all cells use the simulated driver.');
 
   const records: HarnessRecord[] = [];
@@ -100,6 +110,7 @@ export async function runHarness(opts: RunOptions = {}): Promise<RunResult> {
           visit,
           label: cell.label,
           provenance,
+          browser: useBrowser ? browserRecord(browser!, cell) : undefined,
           net: { ip: sim.ip, ipSynthetic: true, network: sim.network, rdns: sim.rdns },
           facts: opts.facts,
         });

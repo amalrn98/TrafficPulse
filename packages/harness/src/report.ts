@@ -69,7 +69,9 @@ export function summarize(records: HarnessRecord[], gaps: MatrixGap[] = []): Har
   const clientEnv = new Map<string, ClientEnvSummary>();
 
   for (const r of records) {
-    byProvenance[r.provenance] = (byProvenance[r.provenance] || 0) + 1;
+    // Patched-browser rows are counted apart from plain driven-browser rows
+    const provKey = r.browser?.variant === 'stealth' ? `${r.provenance}+stealth` : r.provenance;
+    byProvenance[provKey] = (byProvenance[provKey] || 0) + 1;
 
     const m = modes.get(r.label.mode) || {
       mode: r.label.mode,
