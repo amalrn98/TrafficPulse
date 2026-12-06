@@ -16,13 +16,19 @@ import { ModeProfile, SensorProfile, VendorProfile } from './types';
  */
 
 /** Sensor shapes used by the simulated driver. */
-export const SENSOR: Record<'person' | 'local_agent' | 'cloud_agent' | 'automation', SensorProfile> = {
+export const SENSOR: Record<'person' | 'local_agent' | 'cloud_agent' | 'automation' | 'person_default' | 'local_agent_default' | 'cloud_agent_default' | 'scripted_agent', SensorProfile> = {
   person: { webdriver: false, softwareRenderer: false, humanInteraction: true },
   // An agent driving the person's own browser: same machine, no human pointer movement.
   local_agent: { webdriver: false, softwareRenderer: false, humanInteraction: false },
   // A cloud browser with automation flags hidden, rendering without a GPU.
   cloud_agent: { webdriver: false, softwareRenderer: true, humanInteraction: false },
   automation: { webdriver: true, softwareRenderer: true, humanInteraction: false },
+  // Behavior signals off, as on a default install: a person and a local agent send the same fields.
+  person_default: { webdriver: false, softwareRenderer: false, humanInteraction: false, behavior: false },
+  local_agent_default: { webdriver: false, softwareRenderer: false, humanInteraction: false, behavior: false },
+  cloud_agent_default: { webdriver: false, softwareRenderer: true, humanInteraction: false, behavior: false },
+  // An agent that moves the pointer by script.
+  scripted_agent: { webdriver: false, softwareRenderer: false, humanInteraction: false, scripted: true },
 };
 
 const CRAWLER_HEADERS = { accept: '*/*', 'accept-encoding': 'gzip, br' };
@@ -453,5 +459,11 @@ export const CONTROLS = {
   humanReferrers: [
     { id: 'search', referrer: 'https://www.google.com/', type: 'search' as const, source: 'google' },
     { id: 'social', referrer: 'https://www.linkedin.com/', type: 'social' as const, source: 'linkedin' },
+  ],
+  /** Referrers an agent can arrive from: it searches, follows a social post or follows an AI answer. */
+  agentReferrers: [
+    { id: 'search', referrer: 'https://www.google.com/', type: 'search' as const, source: 'google' },
+    { id: 'social', referrer: 'https://www.linkedin.com/', type: 'social' as const, source: 'linkedin' },
+    { id: 'ai', referrer: 'https://chatgpt.com/', type: 'ai_answer' as const, source: 'chatgpt' },
   ],
 };

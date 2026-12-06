@@ -131,3 +131,8 @@ Same simulated run after Phase 2 item 2:
 ### After vendor coverage (classifier 3.2.0-evidence)
 
 The matrix now has 106 cells: four `search_index` cells were added (OpenAI, Anthropic, Perplexity, Meta). All four are labeled `ai_agent` by the middleware, with `agentMode` `search_index`. Referral accuracy for link clicks went from 81% to 91%: Doubao and Gemini's `android-app://` referrer are now known. The five remaining misses are Custom Tab and Safari view controller clicks that send neither a referrer nor `utm_source`.
+
+### Shortcut-removing control cells (DEC-018)
+
+The matrix now has 143 cells. 37 control cells (vendor `none`, basis `assumed`) remove label shortcuts the decision-model pilot found: agents in the person's own browser that arrive from a search result, a social post or an AI answer (`agent.browser_agent.<platform>.ref_<search|social|ai>`), agents that move the pointer by script (`.scripted`), cloud agents on Windows and macOS (`.cloud`), and people on a default install with behavior signals off (`human.human_visit.<platform>.<referrer>_default`). With behavior off the sensor sends no WebGL renderer, mouse entropy or scroll entropy and counts no interaction, whoever the visitor is.
+

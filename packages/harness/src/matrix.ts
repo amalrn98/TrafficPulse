@@ -53,6 +53,7 @@ export function buildMatrix(filter: MatrixFilter = {}, vendors: readonly VendorP
     }
   }
   cells.push(...controlCells());
+  cells.push(...shortcutControlCells());
 
   const keep = (c: HarnessCell) =>
     (!filter.vendors?.length || filter.vendors.includes(c.label.vendor)) &&
@@ -237,6 +238,69 @@ function controlCells(): HarnessCell[] {
     sensor: SENSOR.automation,
   });
 
+  return cells;
+}
+
+/**
+ * Cells that remove label shortcuts the pilot found in the first matrix (DEC-017): every
+ * agent came direct, every cloud agent ran on Linux, every human sent behavior signals, and
+ * no agent moved the pointer. These are controls, not claims about a vendor: the agents
+ * belong to no vendor and their profiles are assumed.
+ */
+function shortcutControlCells(): HarnessCell[] {
+  const cells: HarnessCell[] = [];
+  const agent = (id: string, platform: ClientPlatform, extra: Omit<Partial<HarnessCell>, 'label'> & { label?: Partial<HarnessCell['label']> }, crossSite = false): HarnessCell => {
+    const t = browserTemplate(platform, { version: BASE_BROWSER_VERSION, crossSite });
+    const { label, ...rest } = extra;
+    return {
+      id,
+      label: { vendor: 'none', family: 'AutonomousAgent', mode: 'browser_agent', platform, actorType: 'ai_agent', runsJs: true, basis: 'assumed', ...label },
+      userAgent: t.userAgent,
+      headers: { ...t.headers },
+      ipSource: 'residential',
+      ...rest,
+    };
+  };
+
+  for (const platform of CLIENT_PLATFORMS) {
+    // An agent in the person's own browser that arrives from a search result, a social post or an AI answer.
+    for (const r of CONTROLS.agentReferrers) {
+      cells.push(
+        agent(`agent.browser_agent.${platform}.ref_${r.id}`, platform, { referrer: r.referrer, sensor: SENSOR.local_agent_default, label: { agentHost: 'local', referralType: r.type, referralSource: r.source } }, true)
+      );
+    }
+    // An agent that moves the pointer by script.
+    cells.push(agent(`agent.browser_agent.${platform}.scripted`, platform, { sensor: SENSOR.scripted_agent, label: { agentHost: 'local' } }));
+  }
+  // Cloud agents that do not run on Linux.
+  for (const platform of ['windows', 'macos'] as const) {
+    cells.push(agent(`agent.browser_agent.${platform}.cloud`, platform, { ipSource: 'datacenter', asn: 14061, sensor: SENSOR.cloud_agent_default, label: { agentHost: 'cloud' } }));
+  }
+
+  // People on a default install: no behavior signals.
+  for (const platform of CLIENT_PLATFORMS) {
+    const direct = browserTemplate(platform, { version: BASE_BROWSER_VERSION });
+    cells.push({
+      id: `human.human_visit.${platform}.direct_default`,
+      label: { vendor: 'none', family: 'VerifiedHuman', mode: 'human_visit', platform, actorType: 'human_browser', referralType: 'direct', runsJs: true, basis: 'assumed' },
+      userAgent: direct.userAgent,
+      headers: { ...direct.headers },
+      ipSource: 'residential',
+      sensor: SENSOR.person_default,
+    });
+    for (const r of CONTROLS.humanReferrers) {
+      const t = browserTemplate(platform, { version: BASE_BROWSER_VERSION, crossSite: true });
+      cells.push({
+        id: `human.human_visit.${platform}.${r.id}_default`,
+        label: { vendor: 'none', family: 'VerifiedHuman', mode: 'human_visit', platform, actorType: 'human_browser', referralType: r.type, referralSource: r.source, runsJs: true, basis: 'assumed' },
+        userAgent: t.userAgent,
+        headers: { ...t.headers },
+        ipSource: 'residential',
+        referrer: r.referrer,
+        sensor: SENSOR.person_default,
+      });
+    }
+  }
   return cells;
 }
 
