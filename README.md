@@ -256,7 +256,7 @@ This table describes the code in this repository today.
 | Streaming pipeline and analytics database | Not started | Phase 3 |
 | Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees and the Gemini Decisions API (zero-shot) with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
 
-**Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and edge fingerprints (Phase 3) target the remaining gap.
+**Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and the sensor checks (DEC-021) are built but have not been measured on real agents, and no sensor check can separate an agent in the person's own browser from that person. Real-agent runs ([docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md)) and edge fingerprints (Phase 3) target the remaining gap.
 
 ---
 
@@ -271,6 +271,8 @@ This table describes the code in this repository today.
 - [x] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
 
 ### Phase 2: Sessions and ground truth
+All items below are built. What remains is measurement on real agents (runbook in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md)) and the follow-ups in [ROADMAP.md](ROADMAP.md).
+
 - [x] Session-level classification with label revision over time.
 - [x] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [x] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
