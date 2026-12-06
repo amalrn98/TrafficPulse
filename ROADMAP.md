@@ -29,7 +29,7 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [x] Add multi-page visits to the harness so session judgment (DEC-014) is measured (`harness sessions`, DEC-023). Tuning the weights is a separate step and waits for the two decisions below.
 - [x] `js_without_interaction` no longer fires when behavior signals are off (DEC-024, classifier 3.4.2).
 - [ ] Stop sending `interactionCount` from the sensor when behavior is off. It is a behavior field (DEC-005) and reads as a measured 0. Needs both sensors and the harness assertion changed; the session rule already ignores it.
-- [ ] Decide how session re-scoring should treat a fast-path label under 0.60 (for example an unverified claimed ChatGPT-User, 0.55). It is re-scored from label and confidence only and ends `unknown`, so a lone declared agent request loses its label at session level.
+- [x] A fast-path label under 0.60 is kept at session level when nothing contradicts it (DEC-025, classifier 3.4.3).
 - [ ] Decide how session crawl evidence (`robots_txt`, `wide_crawl`) should treat search indexers, which are `ai_agent` (DEC-013). It currently ties `ai_crawler` and `search_crawler` against the indexer's own label and the session ends `unknown`.
 - [ ] Re-measure sessions with real-agent visits (several pages per agent) and replace the assumed page count, pace and robots.txt patterns. Add repeat page visits and revisits to the patterns.
 - [ ] Add a session view to `harness pilot-export` once session patterns are measured on real agents.
