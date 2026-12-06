@@ -131,9 +131,31 @@ The server receives `{"state": {...}, "questions": {"actor": {"type": "choice", 
 
 Only synthetic harness rows (`trafficpulse.pilot.row/1`). They hold the User-Agent, a filtered header set, the browser sensor flags and the evidence ids, and no address, path, id or host (a test checks this). The runner refuses the review-queue export and any other row schema. If you use a hosted model, those rows go to that provider. Real visitor data is never sent without opt-in.
 
+## In the product (Phase 4)
+
+The dashboard server can ask a decision model about each request that evidence scoring decided (DEC-039). It is off by default and starts in shadow mode, where it only records its answer.
+
+```bash
+# Train and export a tree model from the pilot rows (open rows only; real-agent rows need --include-real and the file must stay local)
+python pilot/export_model.py --rows data/pilot/rows.jsonl --view combined --feature-set base --out data/pilot/tree-model.json
+
+# Run it in the dashboard server, shadow mode
+DECISION_MODEL=tree DECISION_MODEL_PATH=/models/tree-model.json
+
+# Your own model (localhost needs no opt-in)
+DECISION_MODEL=systemone DECISION_MODEL_URL=http://127.0.0.1:8000 DECISION_MODEL_NAME=my-model
+```
+
+- **Input.** `buildDecisionInput` (classifier package) builds the features and the text state. The pilot export uses the same function, so a model sees the same features in training and in the server.
+- **Tree files.** `trafficpulse.tree-model/1` holds the classes, the feature names in order, the trees from LightGBM's `dump_model()`, where the training rows came from (with a `synthetic` flag and a hash of the rows file) and 40 parity samples. The server evaluates the trees in TypeScript; tests check the result against LightGBM within 1e-9.
+- **Who it is asked about.** Only requests that evidence scoring decided. The fast path, verified identities, vendor IP ranges and session upgrades are never sent to it and never overridden.
+- **Applying an answer.** In `unknown_only` or `open` mode, an answer changes the label only if its top class reaches 0.60 with a 0.15 margin over the next, the same rule as evidence scoring. The result is `inferred`, `decidedBy: decision_model`, with a `decision_model:<name>:<class>=<p>` evidence line. Confidence is capped at 0.9 while the model is uncalibrated.
+- **Failures.** A timeout or error keeps the evidence-scoring label and is counted in `trafficpulse_decision_model_total{outcome}`.
+- **Latency.** `node scripts/bench-decision-model.mjs`: on one x64 container core, about 9 µs to build the features and 7 µs to evaluate the 60-tree fixture (p50).
+
 ## Next steps
 
 1. Measure more models with the same hold-out rules if you want to compare them (see above). Gemini zero-shot is done.
 2. Add real-agent records (`harness serve`), undeclared crawler cells and multi-page visits, so the open subset covers crawlers and sessions.
 3. Calibrate on held-out data (nested folds or a separate calibration split) and measure inside the dashboard server.
-4. Pick the default by those numbers in Phase 4. Record the result in [DECISIONS.md](DECISIONS.md).
+4. Pick the default by those numbers once real labeled traffic exists. The interface is in place (DEC-039); no model is the default yet.

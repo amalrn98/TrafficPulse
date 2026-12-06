@@ -77,6 +77,12 @@ model Event {
   // Phase 3 integration tier the event arrived through: 1 browser sensor (no API key),
   // 2 server integration (API key), 3 server integration with an edge fingerprint (JA4 or JA3)
   integrationTier    Int?
+  // Phase 4 decision model (Layer 4): its answer, also in shadow mode when the label did not change
+  modelName          String?
+  modelTop           String?
+  modelProbs         String?  // JSON probability per class
+  modelApplied       Boolean?
+  modelCalibrated    Boolean?
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)

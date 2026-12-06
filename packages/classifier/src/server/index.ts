@@ -7,3 +7,4 @@
 export * from './asn';
 export * from './rdns';
 export * from './web-bot-auth';
+export * from './decision-model';

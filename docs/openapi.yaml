@@ -502,8 +502,8 @@ components:
           example: 0.95
         decidedBy:
           type: string
-          enum: [fast_path, evidence_scoring]
-          description: Which layer decided. `fast_path` is a known fact or verified identity; `evidence_scoring` is the weighted evidence.
+          enum: [fast_path, evidence_scoring, decision_model]
+          description: Which layer decided. `fast_path` is a known fact or verified identity; `evidence_scoring` is the weighted evidence; `decision_model` is the optional decision model when it is on and not in shadow mode (DEC-039).
           example: fast_path
         referralType:
           type: string

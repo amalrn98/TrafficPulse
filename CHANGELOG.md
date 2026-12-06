@@ -7,6 +7,10 @@ See [Conventional Commits](https://www.conventionalcommits.org/) for commit guid
 
 First public version. Versions start at 0.1.0 rather than 1.0.0 because the classifier has not been measured on real labeled traffic yet. Until 1.0.0, a minor version can contain breaking changes.
 
+### Phase 4
+
+- **decision model (Layer 4)**: `buildDecisionInput` moves from the harness into the classifier, so training and the server build the same features. New `TreeModel` evaluates LightGBM trees exported to `trafficpulse.tree-model/1` JSON (`pilot/export_model.py`) in TypeScript, tested against LightGBM. Backends `TreeBackend`, `SystemOneBackend` and `GeminiBackend` share one interface, and `applyModelDecision` applies an answer with the evidence-scoring threshold and margin. The dashboard reads `DECISION_MODEL*` settings: off by default, shadow mode by default, remote backends need `DECISION_MODEL_SEND_VISITOR_DATA=true`, and a synthetic-trained tree stays in shadow mode. Events store the model's answer (new nullable columns; run `db:push`). New metrics `trafficpulse_decision_model_total` and `trafficpulse_decision_model_duration_seconds`. `decidedBy` gains `decision_model` and results may carry `modelDecision` (DEC-039).
+
 ### Phase 3
 
 - **live updates and integration tiers**: Each event records the integration tier it arrived through (1 browser sensor, 2 server integration, 3 server integration with a TLS fingerprint). The dashboard shows tier usage per site and warns when only the browser sensor is active. A Server-Sent Events stream (`/api/v1/analytics/stream`) tells the dashboard when a site has new data; polling remains as a fallback. The ClickHouse copy gains an `integration_tier` column, added to existing tables at startup (DEC-038).

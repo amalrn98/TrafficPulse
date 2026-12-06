@@ -2,7 +2,7 @@ import { BotRule } from './signatures';
 import { KnownFacts, getDefaultKnownFacts } from './facts/known-facts';
 import { ApprovedIdentifierFact } from './facts/types';
 import { collectEvidence, EvidenceItem, hasHumanInteraction, hasScriptedPointer } from './scoring/evidence';
-import { combineEvidence, strongestFor } from './scoring/combine';
+import { combineEvidence, strongestFor, LABEL_THRESHOLD, LABEL_MARGIN } from './scoring/combine';
 import { ClientEnvironment, describeClientEnvironment } from './client-environment';
 import { vendorAgentForIdentifier } from './facts/vendors';
 import {
@@ -501,4 +501,80 @@ function build(args: {
     decidedBy: args.decidedBy,
     scores: args.scores,
   };
+}
+
+// -------------------------------------------------------------------------
+// Layer 4: decision model (DEC-039)
+// -------------------------------------------------------------------------
+
+/** When the decision model may change a label. */
+export type DecisionApplyMode =
+  /** Record the model's answer next to the label; never change the label (default). */
+  | 'shadow'
+  /** Change only labels that evidence scoring left unknown. */
+  | 'unknown_only'
+  /** Change any label not settled by the fast path or hard evidence. */
+  | 'open';
+
+const MODEL_CLASSES = new Set<string>(['human_browser', 'ai_agent', 'automation_tool', 'ai_crawler', 'search_crawler']);
+
+/**
+ * Applies a decision model's probabilities to a classification. The fast path and hard
+ * evidence (verified identities, vendor IP ranges) are never overridden. A label is given only
+ * when the model's top class reaches the same threshold and margin as evidence scoring
+ * (LABEL_THRESHOLD, LABEL_MARGIN); those numbers are not changed here. The result is
+ * `inferred`, decided by `decision_model`, and its confidence is the model's probability,
+ * capped like an evidence-scored label unless the model is calibrated.
+ */
+export function applyModelDecision(
+  result: ClassificationResult,
+  meta: RequestMetadata,
+  facts: KnownFacts,
+  answer: { model: string; probabilities: Record<string, number>; calibrated?: boolean; latencyMs?: number },
+  mode: DecisionApplyMode,
+  hardEvidence: boolean
+): ClassificationResult {
+  const ranked = Object.entries(answer.probabilities)
+    .filter(([, p]) => Number.isFinite(p))
+    .sort((a, b) => b[1] - a[1]);
+  const [top, topP] = ranked[0] ?? ['unknown', 0];
+  const second = ranked[1]?.[1] ?? 0;
+  const decision: NonNullable<ClassificationResult['modelDecision']> = {
+    model: answer.model,
+    probabilities: answer.probabilities,
+    top,
+    applied: false,
+    calibrated: !!answer.calibrated,
+    latencyMs: answer.latencyMs,
+  };
+  const open = result.decidedBy === 'evidence_scoring' && !hardEvidence;
+  const out = { ...result, modelDecision: decision };
+  if (mode === 'shadow') return (decision.reason = 'shadow'), out;
+  if (!open) return (decision.reason = 'not_open'), out;
+  if (mode === 'unknown_only' && result.actorType !== 'unknown') return (decision.reason = 'kept_label'), out;
+  if (!MODEL_CLASSES.has(top)) return (decision.reason = 'unknown_class'), out;
+  if (!(topP >= LABEL_THRESHOLD && topP - second >= LABEL_MARGIN)) return (decision.reason = 'below_threshold'), out;
+
+  const ua = meta.userAgent || '';
+  const env = result.clientEnvironment ?? describeClientEnvironment(ua, meta.headers, facts);
+  const items = collectEvidence(meta, ua, facts, env);
+  const actorType = top as ScoredClass;
+  const identity = identityForScored(actorType, items);
+  const confidence = answer.calibrated ? topP : Math.min(topP, CONFIDENCE.scoredInferred);
+  const built = build({
+    identity,
+    activityType: activityForActor(actorType, identity.intent),
+    verificationStatus: 'inferred',
+    confidence,
+    evidence: [...result.evidence, `decision_model:${answer.model}:${top}=${Math.round(topP * 1000) / 1000}`],
+    reasonCodes: [...result.reasonCodes.filter((c) => c !== REASON_CODES.LOW_EVIDENCE), REASON_CODES.DECISION_MODEL],
+    scores: result.scores as Record<ScoredClass, number> | undefined,
+    decidedBy: 'decision_model',
+    nowIso: result.classifiedAt,
+  });
+  if (answer.calibrated) built.confidenceType = 'calibrated';
+  decision.applied = true;
+  delete decision.reason;
+  built.modelDecision = decision;
+  return withEnvironment(built, env);
 }
