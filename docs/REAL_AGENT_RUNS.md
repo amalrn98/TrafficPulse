@@ -38,7 +38,7 @@ Steps (the build and start commands were run from a fresh clone with the table s
    ```bash
    node packages/harness/dist/harness/src/cli.js serve --host 0.0.0.0 --port $PORT --public-url https://<name>.onrender.com --trust-forwarded-for --forwarded-hops ${HARNESS_FORWARDED_HOPS:-1} --records-endpoint --run-id <run id> --asn-db packages/harness/data/asn/ip2asn-combined.tsv.gz --out /tmp/real.jsonl
    ```
-3. Check the client address first. Open one cell URL from your own phone or laptop, wait about 15 seconds (a visit is written 10 seconds after the last tier arrives), pull the records (step 6) and run `inspect` on them. The network type and AS number must be those of your own connection. If they are Render's or Cloudflare's, set the environment variable `HARNESS_FORWARDED_HOPS` one higher (saving it redeploys, and a free service loses its records, so pull them first) and try again. `inspect` shows `xff_entries`, the number of `X-Forwarded-For` entries the site saw, and `basis`, why a network type is unknown. Do not start an agent run until this matches. Remove these test visits by visit id (see "Read the results").
+3. Check the client address first. Open one cell URL from your own phone or laptop, wait about 15 seconds (a visit is written 10 seconds after the last tier arrives), pull the records (step 6) and run `inspect` on them. The network type and AS number must be those of your own connection. On Render in December 2026 `X-Forwarded-For` had 3 entries and the client was the third from the right, so set `HARNESS_FORWARDED_HOPS` to `3` before the first deploy. If the network is still Render's or Cloudflare's, or `basis` is `not_routed`, set the variable one higher (saving it redeploys, and a free service loses its records, so pull them first) and try again. `inspect` shows `xff_entries`, the number of `X-Forwarded-For` entries the site saw, and `basis`, why a network type is unknown. Do not start an agent run until this matches. Remove these test visits by visit id (see "Read the results").
 4. Make the links file on your machine. Run `serve` locally with the same `--run-id` and the same `--public-url`, then stop it. It writes `data/harness/<run id>-links.html`. Open that file and give each agent its URL.
 5. Before each run, open the site yourself. A free service that has spun down answers with a loading page for about a minute, and answers `/robots.txt` with "Disallow: /" itself, so an agent that arrives then sees Render's page and not the harness. Wait until a cell URL loads.
 6. Pull the records after each run, from your machine:
@@ -46,6 +46,23 @@ Steps (the build and start commands were run from a fresh clone with the table s
    curl -sS -H "Authorization: Bearer $TOKEN" https://<name>.onrender.com/_records -o data/harness/real-1.jsonl
    ```
 7. When all runs are done and pulled, delete the service. That removes the records on Render.
+
+## Run 1 (6 December 2026)
+
+The owner ran the Render option from a phone, with no desktop machine. 39 visits were recorded on the second service (`HARNESS_FORWARDED_HOPS=3`), plus 6 on a first service where every network type was `unknown` because the hop count was 1. The rows stay on the owner's side (DEC-022); only these aggregates are in the repository.
+
+Labels of the 39 visits: 32 `unknown`, 4 `human_browser`, 2 `automation_tool`, 1 `ai_agent`. Networks: 31 datacenter, 8 residential or mobile. What the visits showed:
+
+- Pointer movement works on real traffic. Two remote Windows desktops (BrowserStack) driven by a person with real mouse movement were `human_browser` (0.9) on a datacenter network. The same service without pointer movement gave `unknown` (0.4). Most of the 32 `unknown` rows are remote-desktop sessions (BrowserStack, Browserling) on hosting networks: a person on a datacenter address, which the classifier correctly does not call either way.
+- A visit made through a ChatGPT link with a real browser (Linux Chrome, a real GPU, a residential network) was `human_browser` when `navigator.webdriver` was false and `automation_tool` when it was true. Which agent made it is not confirmed.
+- A cloud browser with the `Claude-Agent/1.0` User-Agent token from a Google Cloud network was `ai_agent`, from the User-Agent only.
+- A Linux Chrome on an Azure network had `navigatorConsistency=false`, the first real firing of the navigator check, and was `automation_tool`.
+- A Firefox visit that was likely Tor Browser came from a network not on the hosting list and was `human_browser`.
+- Link previews and fetchers (Google Lens, a WhatsApp preview, two Linux fetchers) had no sensor beacon, as expected.
+- No agent sent `Signature-Input` or `Signature-Agent` headers, so signature verification is still untested on real traffic.
+- On the owner's Android phone the sensor beacon fires about 2 seconds after load, so phone visits carry no scroll or pointer behavior.
+
+Not tested: ChatGPT agent, Gemini, Comet and Copilot runs with a confirmed agent, a range-verified agent visit, a signed request, and a person on a home PC. The data is too small and too uncertain in its labels to change weights or profiles; no profile was moved to `observed`.
 
 ## Start the server
 
