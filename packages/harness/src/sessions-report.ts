@@ -12,6 +12,10 @@ export interface SessionStats {
   firstUnknown: number;
   /** Sessions where the session label differs from the first request's label. */
   changed: number;
+  /** Sessions the first request labeled correctly that the session labeled unknown (accuracy lost). */
+  correctToUnknown: number;
+  /** Sessions the first request labeled wrongly that the session labeled unknown (a wrong label withdrawn). */
+  wrongToUnknown: number;
   /** Times each session evidence code fired. */
   codes: Record<string, number>;
 }
@@ -25,7 +29,7 @@ export interface SessionModeSummary {
 const MODE_ORDER: TrafficMode[] = ['training_crawl', 'search_index', 'user_fetch', 'browser_agent', 'app_link_click', 'search_crawl', 'human_visit', 'script'];
 
 function empty(): SessionStats {
-  return { sessions: 0, correct: 0, unknown: 0, firstCorrect: 0, firstUnknown: 0, changed: 0, codes: {} };
+  return { sessions: 0, correct: 0, unknown: 0, firstCorrect: 0, firstUnknown: 0, changed: 0, correctToUnknown: 0, wrongToUnknown: 0, codes: {} };
 }
 
 export function summarizeSessions(records: SessionRecord[]): SessionModeSummary[] {
@@ -44,6 +48,10 @@ export function summarizeSessions(records: SessionRecord[]): SessionModeSummary[
       if (f.actorType === r.label.actorType) st.firstCorrect++;
       if (f.actorType === 'unknown') st.firstUnknown++;
       if (s.actorType !== f.actorType) st.changed++;
+      if (s.actorType === 'unknown' && f.actorType !== 'unknown') {
+        if (f.actorType === r.label.actorType) st.correctToUnknown++;
+        else st.wrongToUnknown++;
+      }
       for (const c of s.codes) st.codes[c] = (st.codes[c] || 0) + 1;
     }
   }
@@ -62,6 +70,8 @@ function overall(summary: SessionModeSummary[], cfg: SiteConfig): SessionStats {
     t.firstCorrect += s.firstCorrect;
     t.firstUnknown += s.firstUnknown;
     t.changed += s.changed;
+    t.correctToUnknown += s.correctToUnknown;
+    t.wrongToUnknown += s.wrongToUnknown;
     for (const [k, v] of Object.entries(s.codes)) t.codes[k] = (t.codes[k] || 0) + v;
   }
   return t;
@@ -77,13 +87,13 @@ export function renderSessionsMarkdown(records: SessionRecord[], title = 'Sessio
       ? 'Control run: every mode uses one shared pattern (no robots.txt, moderate pace), so timing evidence cannot tell modes apart.'
       : 'Assumed patterns: page count, pace and robots.txt fetching per mode are written by the harness author, not measured from real agents. Compare with the control run.',
     '',
-    'Traffic is simulated. A label is correct when it equals the true actor class; `unknown` counts as not correct and is also shown on its own.',
+    'Traffic is simulated. A label is correct when it equals the true actor class; `unknown` counts as not correct and is also shown on its own. The first page is the first request alone (middleware only, or the combined view of both tiers, which a real site does not store). Correct to unknown is accuracy lost; wrong to unknown is a wrong label withdrawn.',
     ''
   );
   for (const cfg of SITE_CONFIGS) {
     out.push(`## ${cfg === 'middleware_only' ? 'Site with middleware only' : 'Site with middleware and browser sensor'}`, '');
-    out.push('| Mode | Sessions | Page views | First request correct | Session correct | First request unknown | Session unknown | Label changed | Evidence codes fired |');
-    out.push('|---|---|---|---|---|---|---|---|---|');
+    out.push('| Mode | Sessions | Page views | First page correct | Session correct | First page unknown | Session unknown | Label changed | Correct to unknown | Wrong to unknown | Evidence codes fired |');
+    out.push('|---|---|---|---|---|---|---|---|---|---|---|');
     const rows = [...summary.map((m) => ({ name: m.mode as string, pv: m.pageViews, s: m.byConfig[cfg] }))];
     const total = overall(summary, cfg);
     rows.push({ name: 'all modes', pv: summary.reduce((a, m) => a + m.pageViews, 0), s: total });
@@ -92,7 +102,7 @@ export function renderSessionsMarkdown(records: SessionRecord[], title = 'Sessio
         .sort((a, b) => b[1] - a[1])
         .map(([k, v]) => `${k} ${v}`)
         .join(', ');
-      out.push(`| ${name} | ${s.sessions} | ${pv} | ${pct(s.firstCorrect, s.sessions)} | ${pct(s.correct, s.sessions)} | ${pct(s.firstUnknown, s.sessions)} | ${pct(s.unknown, s.sessions)} | ${pct(s.changed, s.sessions)} | ${codes || '-'} |`);
+      out.push(`| ${name} | ${s.sessions} | ${pv} | ${pct(s.firstCorrect, s.sessions)} | ${pct(s.correct, s.sessions)} | ${pct(s.firstUnknown, s.sessions)} | ${pct(s.unknown, s.sessions)} | ${pct(s.changed, s.sessions)} | ${s.correctToUnknown} | ${s.wrongToUnknown} | ${codes || '-'} |`);
     }
     out.push('');
   }
