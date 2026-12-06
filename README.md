@@ -276,8 +276,8 @@ This table describes the code in this repository today.
 - [ ] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
 - [ ] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
 - [ ] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately.
-- [ ] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency.
-- [ ] Early decision-model pilot: run Jev and Laya on test-harness and verified-bot traffic to check its accuracy and calibration before Phase 4.
+- [x] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md): five Apache 2.0 models from 2B to 4.5B, plus the Google Gemini Decisions API.
+- [ ] Early decision-model pilot: run Jev, Laya, the shortlisted open models and the Google Gemini Decisions API (its free tier covers 10,000 requests a day, enough for test-harness traffic) on test-harness and verified-bot traffic to check accuracy and calibration before Phase 4. Free-tier requests may be used by Google for training, so only test-harness traffic goes there, never customer traffic.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
 ### Phase 3: Edge signals and scale
@@ -458,6 +458,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md): monorepo layout and request flow.
+- [Decision models](docs/DECISION_MODELS.md): shortlist of candidate decision models with license, size, latency and calibration.
 - [Configuration](docs/CONFIGURATION.md): environment variables and middleware options.
 - [Self-hosting](docs/SELF_HOSTING.md): Docker and production deployment.
 - [Privacy](docs/PRIVACY.md): data inventory, masking, retention and opt-out.
