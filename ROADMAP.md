@@ -55,3 +55,5 @@ Items from the earlier milestone list that are now part of the README phases: re
 
 - [x] AI search indexers (OAI-SearchBot, Claude-SearchBot, PerplexityBot) are a fifth mode, `search_index` (DEC-013). Their actor label stays `ai_agent`.
 - [x] Version set to 0.1.0 in every package (nothing had been published or tagged). The release workflow publishes on a `v*.*.*` tag, so the first release is tag `v0.1.0`. The two pending changesets were folded into CHANGELOG.md; new changes add changesets as before.
+- [ ] Decision-model runner follow-ups: pin the model revisions and run the open models once Hugging Face Jobs billing is enabled (DEC-019); test the pplx and eshbartur shims on real weights; run each model a second time with the options reversed; evaluate Laya and Jev 27B (needs 80 GB); add the Gemini adapter once the key is saved as a network secret.
+- [ ] Phase 4: wire the default decision model into the dashboard by the DEC-019 rule (best-measured model that fits the detected hardware, trees on CPU, hosted API only with opt-in); fine-tune the best open model on real labeled traffic.
