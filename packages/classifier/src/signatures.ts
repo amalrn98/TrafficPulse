@@ -150,6 +150,16 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.99,
   },
   {
+    // Google documents both strings (mobile and desktop) with `compatible; Google-Agent;` in the
+    // product token list: developers.google.com/crawling/docs/crawlers-fetchers/google-user-triggered-fetchers
+    pattern: /compatible; Google-Agent;/i,
+    identifier: 'Google-Agent',
+    category: 'ai_agent',
+    actorFamily: 'Google',
+    intent: 'rag_inference',
+    confidence: 0.99,
+  },
+  {
     pattern: /meta-webindexer/i,
     identifier: 'Meta-WebIndexer',
     category: 'ai_agent',

@@ -37,7 +37,9 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Record real signed requests from ChatGPT agent and Google-Agent with `harness serve` and keep one as a test vector.
 - [x] Track Web Bot Auth nonces so a signature cannot be replayed within its window (DEC-015, DEC-029). In memory and per instance.
 - [ ] Share the Web Bot Auth nonce table between server instances, if a deployment runs more than one and real agents send nonces.
-- [ ] Bundle a User-Agent rule for Google-Agent once its exact string is confirmed.
+- [x] Bundle a User-Agent rule for Google-Agent (DEC-031).
+- [ ] Make the harness Google `browser_agent` profile send the documented Google-Agent User-Agent (it sends a plain Chrome string today, so the classifier rule is not exercised by the matrix).
+- [ ] Bundle Google's `user-triggered-agents.json` ranges so an unsigned Google-Agent request from the agent's own addresses can be `verified`. The host is blocked in the build sandbox; fetch it from a machine that can reach it.
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
 - [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.
@@ -73,5 +75,5 @@ Items from the earlier milestone list that are now part of the README phases: re
 - [ ] Decision-model runner follow-ups: try Gemini with a different prompt, and with more than the request state once sessions are available; re-run on real-agent harness records.
 - [ ] Phase 4: wire the default decision model into the dashboard behind one interface (trees on CPU, a hosted API only with opt-in, any model through `/v1/systemone`); fine-tune on real labeled traffic.
 - [x] Bundle the OAI-SearchBot and ChatGPT-User ranges so the claim cells can be told from the real agents (DEC-028). The claim cells are still labeled `ai_agent` by the request; only verification status tells them apart.
-- [ ] Decide whether a claim from an address in another list of the same family (a ChatGPT-User User-Agent from a GPTBot range) should stay `verified` or become `unverified` (DEC-028 keeps the family-wide match).
+- [ ] Decide whether a claim from an address in another list of the same family (a ChatGPT-User User-Agent from a GPTBot range) should stay `verified` or become `unverified` (DEC-028 keeps the family-wide match). The same question applies to a Google-Agent User-Agent from a Googlebot address, which is `verified` today (DEC-031).
 - [ ] Re-fetch the Google and Bing lists with the refresh script from an environment that can reach those hosts (blocked in the build sandbox), and bundle Google's other published lists.
