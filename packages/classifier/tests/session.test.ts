@@ -106,3 +106,30 @@ test('session: sessionInteraction reads behavior-only fields', () => {
   // A scripted pointer is observed but is not interaction
   assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 1.3, interactionCount: 8, pointerSpeedCv: 0.05 }), { interacted: false, interactionObserved: true });
 });
+
+test('session: a declared agent label below the minimum is kept when nothing contradicts it (DEC-025)', () => {
+  const claimed = (i: number): Partial<SessionEventInput> => ({ actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.55, ranJs: false });
+  // One request and two page views carry the label and its own confidence
+  const one = classifySession(pageViews(1, 3, claimed));
+  assert.strictEqual(one.actorType, 'ai_agent');
+  assert.strictEqual(one.confidence, 0.55);
+  assert.ok(one.evidence.includes('session:request_label_kept'));
+  assert.strictEqual(classifySession(pageViews(2, 3, claimed)).actorType, 'ai_agent');
+  // Page views that disagree are not kept
+  const mixed = classifySession(pageViews(2, 3, (i) => ({ ...claimed(i), actorType: i === 0 ? 'ai_agent' : 'automation_tool' })));
+  assert.strictEqual(mixed.actorType, 'unknown');
+  // An unknown request is never given a label
+  assert.strictEqual(classifySession(pageViews(1, 3, () => ({ actorType: 'unknown', confidence: 0.3 }))).actorType, 'unknown');
+  // Events that went through evidence scoring already met the threshold, so they are not kept
+  const scored = classifySession(pageViews(1, 3, () => ({ actorType: 'ai_agent', confidence: 0.55, scores: { human_browser: 0.2, ai_agent: 0.4, automation_tool: 0.2, ai_crawler: 0.1, search_crawler: 0.1 } })));
+  assert.strictEqual(scored.actorType, 'unknown');
+  assert.ok(!scored.evidence.includes('session:request_label_kept'));
+});
+
+test('session: crawl evidence that leads to another class stops a kept label', () => {
+  const events = pageViews(14, 2, () => ({ actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.55, ranJs: false }));
+  events.unshift({ timestamp: T0 - 1000, path: '/robots.txt', actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.55, ranJs: false });
+  const r = classifySession(events);
+  assert.strictEqual(r.actorType, 'unknown');
+  assert.ok(!r.evidence.includes('session:request_label_kept'));
+});
