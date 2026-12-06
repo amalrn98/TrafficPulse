@@ -332,3 +332,50 @@ test('Sessions - Requests from one visitor share a session whose label is revise
   assert.ok(overview.sessions.revised >= 1);
   assert.strictEqual(overview.sessions.recentRevisions[0].from, 'human_browser');
 });
+
+test('Review queue - unsure identifiers enter after the volume threshold, and approval adds a known fact', async () => {
+  const { recordForReview, decideReviewItem, REVIEW_MIN_COUNT } = jiti(resolve(__dirname, '../src/lib/review.ts'));
+  await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
+  await prisma.knownFact.deleteMany({ where: { kind: 'user_agent_token', value: 'reviewtestbot' } });
+  const ua = 'ReviewTestBot/2.1 (+https://bots.example.org)';
+  const t0 = Date.now() - 5 * 60 * 1000;
+  let item;
+  for (let i = 0; i < REVIEW_MIN_COUNT; i++) {
+    const { event } = await dbStore.recordEvent({
+      siteId: siteA.id, idempotencyKey: `idem_review_${i}`, timestamp: new Date(t0 + i * 1000).toISOString(), path: `/r/${i}`, method: 'GET',
+      actorType: 'unknown', activityType: 'unknown', verificationStatus: 'unknown', confidence: 0.4,
+      evidence: JSON.stringify(['non_browser_unrecognized_signature', 'ip_datacenter_asn:AS64500']), trafficCategory: 'generic_bot',
+      userAgent: ua, ip: '203.0.113.0', statusCode: 200, isDemo: false, networkType: 'datacenter', asn: 64500,
+    });
+    await recordForReview(event);
+    item = await prisma.reviewItem.findUnique({ where: { siteId_kind_key: { siteId: siteA.id, kind: 'user_agent', key: ua } } });
+    assert.strictEqual(item.status, i + 1 < REVIEW_MIN_COUNT ? 'collecting' : 'pending', `after ${i + 1} requests`);
+  }
+  assert.strictEqual(item.count, REVIEW_MIN_COUNT);
+  assert.strictEqual(item.suggestedValue, 'ReviewTestBot');
+  assert.ok(JSON.parse(item.samples).every((s) => !('ip' in s)), 'samples carry no IP');
+  const asnItem = await prisma.reviewItem.findUnique({ where: { siteId_kind_key: { siteId: siteA.id, kind: 'asn', key: '64500' } } });
+  assert.strictEqual(asnItem.status, 'pending');
+
+  let reloaded = 0;
+  const bad = await decideReviewItem(item.id, { action: 'approve', actorType: 'ai_crawler', actorName: 'ReviewTestBot', factValue: 'NotInTheUA' }, { reloadFacts: async () => { reloaded++; } });
+  assert.strictEqual(bad.ok, false);
+  const ok = await decideReviewItem(item.id, { action: 'approve', actorType: 'ai_crawler', actorName: 'ReviewTestBot' }, { reloadFacts: async () => { reloaded++; } });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.item.status, 'approved');
+  assert.deepStrictEqual(ok.knownFact.kind, 'user_agent_token');
+  assert.strictEqual(reloaded, 1);
+  const fact = await prisma.knownFact.findUnique({ where: { kind_value: { kind: 'user_agent_token', value: 'reviewtestbot' } } });
+  assert.strictEqual(fact.source, 'review_queue');
+  assert.strictEqual(JSON.parse(fact.data).actorType, 'ai_crawler');
+
+  const rejected = await decideReviewItem(asnItem.id, { action: 'reject' }, { reloadFacts: async () => {} });
+  assert.strictEqual(rejected.item.status, 'rejected');
+
+  const summary = (await dbStore.getOverview(siteA.id, false)).review;
+  assert.strictEqual(summary.approved, 1);
+  assert.strictEqual(summary.rejected, 1);
+
+  await prisma.knownFact.deleteMany({ where: { kind: 'user_agent_token', value: 'reviewtestbot' } });
+  await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
+});

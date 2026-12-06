@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { ReviewQueue } from './review-queue';
 import {
   Activity,
   Bot,
@@ -756,6 +757,8 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
+
+            <ReviewQueue siteId={selectedSiteId || undefined} isDemo={isDemoActive} adminKey={adminKey || undefined} />
 
             {/* Split Grid: Top Actors & Quick Stream */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

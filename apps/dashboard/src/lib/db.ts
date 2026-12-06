@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { getSessionOverview } from './sessions';
+import { getReviewSummary } from './review';
 import { TrafficCategory, ActorFamily, TrafficIntent, ActorType, VerificationStatus, ActivityType } from '@trafficpulse/classifier';
 import crypto from 'crypto';
 import { promisify } from 'util';
@@ -472,6 +473,8 @@ export class TrafficPulseDb {
       },
     });
     await prisma.session.deleteMany({ where: { lastSeen: { lt: cutoff } } });
+    // Unreviewed items expire with the traffic; approved and rejected items are kept as labels.
+    await prisma.reviewItem.deleteMany({ where: { lastSeen: { lt: cutoff }, status: { in: ['collecting', 'pending'] } } });
     return { count: res.count };
   }
 
@@ -483,6 +486,7 @@ export class TrafficPulseDb {
       where: { siteId },
     });
     await prisma.session.deleteMany({ where: { siteId } });
+    await prisma.reviewItem.deleteMany({ where: { siteId } });
     return { count: res.count };
   }
 
@@ -615,13 +619,14 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
-    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes, signedRequests, sessions] = await Promise.all([
+    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes, signedRequests, sessions, review] = await Promise.all([
       this.getTrafficMix(where),
       this.getAiReferrals(where),
       this.getAiReferralBreakdown(where),
       this.getAiAgentModes(where),
       this.getSignedRequests(where),
       getSessionOverview(siteId, isDemo, startTime),
+      getReviewSummary(siteId, isDemo),
     ]);
 
     return {
@@ -636,6 +641,7 @@ export class TrafficPulseDb {
       aiAgentModes,
       signedRequests,
       sessions,
+      review,
       isDemo,
     };
   }

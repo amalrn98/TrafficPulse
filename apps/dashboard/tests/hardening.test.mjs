@@ -147,6 +147,32 @@ test('signed agent requests are summed by outcome and by Signature-Agent', () =>
   assert.deepStrictEqual(s.byAgent[0], { agent: 'https://chatgpt.com', verified: 7, failed: 2, unlisted: 0, other: 0 });
 });
 
+test('review queue: only unsure non-browser User-Agents, datacenter unknowns and unsure sessions are candidates', () => {
+  const { reviewCandidates, suggestUaToken, nextStatus, REVIEW_MIN_COUNT, REVIEW_QUEUE_CAP } = jiti(resolve(root, 'src/lib/review.ts'));
+  const bot = { actorType: 'unknown', confidence: 0.4, evidence: JSON.stringify(['non_browser_unrecognized_signature']), userAgent: 'FooBot/1.0', asn: 64500, networkType: 'datacenter', verifiedOrigin: false };
+  assert.deepStrictEqual(reviewCandidates(bot).map((c) => c.kind), ['user_agent', 'asn']);
+  // A browser User-Agent is never queued as an identifier
+  const browser = { ...bot, evidence: JSON.stringify(['standard_browser_ua_tokens']), userAgent: 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36' };
+  assert.deepStrictEqual(reviewCandidates(browser).map((c) => c.kind), ['asn']);
+  // Confident or verified results are not queued
+  assert.deepStrictEqual(reviewCandidates({ ...bot, actorType: 'automation_tool', confidence: 0.8 }), []);
+  assert.deepStrictEqual(reviewCandidates({ ...bot, verifiedOrigin: true }), []);
+  // Sessions need several requests and an unsure label
+  const session = { sessionId: 's1', actorType: 'unknown', confidence: 0.3, eventCount: 3 };
+  assert.ok(reviewCandidates({ ...browser, networkType: 'residential_or_mobile' }, session).some((c) => c.kind === 'session'));
+  assert.deepStrictEqual(reviewCandidates({ ...browser, networkType: 'residential_or_mobile' }, { ...session, eventCount: 2 }), []);
+
+  assert.strictEqual(suggestUaToken('Bytespider/1.0 (+https://x)'), 'Bytespider');
+  assert.strictEqual(suggestUaToken('Mozilla/5.0 (compatible; FooCrawler/2.0; +https://foo)'), 'FooCrawler');
+  assert.strictEqual(suggestUaToken('Mozilla/5.0 (X11) Gecko/20100101 Firefox/120.0'), undefined);
+
+  assert.strictEqual(nextStatus('collecting', REVIEW_MIN_COUNT - 1, 'user_agent', 0), 'collecting');
+  assert.strictEqual(nextStatus('collecting', REVIEW_MIN_COUNT, 'user_agent', 0), 'pending');
+  assert.strictEqual(nextStatus('collecting', REVIEW_MIN_COUNT, 'user_agent', REVIEW_QUEUE_CAP), 'collecting', 'queue full');
+  assert.strictEqual(nextStatus('rejected', 99, 'user_agent', 0), 'rejected');
+  assert.strictEqual(nextStatus('collecting', 1, 'session', 0), 'pending');
+});
+
 test('sessions: key uses stored values only, and labels are revised with history', () => {
   const { sessionKey, reviseSession, MAX_REVISIONS } = jiti(resolve(root, 'src/lib/sessions.ts'));
   const k = sessionKey('site1', '198.51.100.0', 'Mozilla/5.0');
