@@ -405,8 +405,9 @@ const MODE_LABEL: Record<VendorMode, string> = {
   app_link_click: 'Link click from the app',
 };
 
+/** Escapes text for a Markdown table cell: backslashes first, then pipes. */
 function cell(text: string): string {
-  return text.replace(/\|/g, '\\|');
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 /**
