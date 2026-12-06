@@ -6,13 +6,13 @@ import {
   KnownFacts,
   NetworkEvidence,
   RequestMetadata,
-  collectEvidence,
-  describeClientEnvironment,
+  buildDecisionInput,
   detectReferral,
   getDefaultKnownFacts,
-  isBrowserUa,
+  HARD_EVIDENCE_PREFIXES,
   readHeader,
 } from '@trafficpulse/classifier';
+import type { DecisionState } from '@trafficpulse/classifier';
 import type { HarnessRecord, Prediction } from './dataset';
 
 /**
@@ -36,42 +36,8 @@ export const PILOT_SCHEMA = 'trafficpulse.pilot.row/1';
 export type PilotView = 'middleware' | 'sensor' | 'combined';
 export const PILOT_VIEWS: readonly PilotView[] = ['middleware', 'sensor', 'combined'];
 
-/** Evidence ids that come from a vendor's published IP ranges. They are hard evidence, not model input. */
-const HARD_EVIDENCE_PREFIXES = ['ai_vendor_ip', 'search_vendor_ip', 'verified_cidr', 'verified_list', 'matched_rule', 'rdns_verified'];
-
-/** Evidence ids that depend on the network lookup. Used to build the `no_network` feature set. */
-const NETWORK_EVIDENCE_PREFIXES = ['ip_datacenter_network', 'ip_vpn_or_proxy_network', 'ip_residential_or_mobile_network'];
-
-/**
- * Evidence ids and sensor fields that come from behavior signals. The tracker only sends mouse,
- * scroll and WebGL fields when the site turns behavior on (DEC-005), and the harness builds
- * them from the profile: a human cell gets pointer movement and a long dwell, an agent cell
- * gets none. A model that reads them learns the harness, so they form their own feature group.
- */
-const BEHAVIOR_EVIDENCE_PREFIXES = ['human_interaction_biometrics_detected', 'software_rasterizer_detected', 'keyboard_or_touch_interaction', 'pointer_path_scripted', 'click_without_pointer_path'];
-
-/**
- * Referral features. The classifier records a referral without weighting it, because an AI
- * agent can arrive from an AI answer too. The harness has no agent cell with an AI, search or
- * social referrer, so in this data any referral means a person by construction.
- */
-const REFERRAL_EVIDENCE_PREFIXES = ['referred_by_ai_answer'];
-
-const OS_VALUES = ['windows', 'macos', 'linux', 'android', 'ios', 'other'];
-const BROWSER_VALUES = ['chrome', 'edge', 'safari', 'firefox', 'other'];
-const REFERRAL_VALUES = ['ai_answer', 'search', 'social', 'direct', 'other'];
-
-export interface PilotState {
-  user_agent: string;
-  headers: Record<string, string>;
-  /** Default sensor fields, or null when no JavaScript ran. */
-  sensor: { webdriver: boolean; chrome_object: boolean; plugins: boolean; screen_consistent: boolean } | null;
-  /** Evidence ids from the classifier that are not network, behavior, referral or hard evidence. */
-  signals: string[];
-}
-
-/** Headers left out of the state: the Host header names the test site, a Referer is a referral. */
-const STATE_DROP_HEADERS = new Set(['host', 'referer', 'cookie', 'authorization']);
+/** What a decision model that reads text is shown (shared with the server: classifier `buildDecisionInput`). */
+export type PilotState = DecisionState;
 
 export interface PilotRow {
   schema: typeof PILOT_SCHEMA;
@@ -158,10 +124,6 @@ function baselineFor(r: HarnessRecord, view: PilotView): Prediction | undefined 
   return r.predictions.combined;
 }
 
-function flag(v: boolean | undefined): number {
-  return v ? 1 : 0;
-}
-
 /** Builds the rows of one record, one per view the record has. */
 export function pilotRows(r: HarnessRecord): PilotRow[] {
   const rows: PilotRow[] = [];
@@ -171,94 +133,9 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     const withNet = viewMetadata(r, view, true);
     if (!baseline || !withNet) continue;
     const { meta, payload, rawSignals } = withNet;
-    const ua = meta.userAgent;
-    const env = describeClientEnvironment(ua, meta.headers, facts);
-    const evidence = collectEvidence(meta, ua, facts, env);
-
-    const features: Record<string, number> = {};
-    const networkFeatures: string[] = [];
-    const behaviorFeatures: string[] = [];
-    const referralFeatures: string[] = [];
-
-    for (const item of evidence) {
-      if (HARD_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) continue;
-      const name = `ev_${item.id}`;
-      features[name] = 1;
-      if (NETWORK_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) networkFeatures.push(name);
-      if (BEHAVIOR_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) behaviorFeatures.push(name);
-      if (REFERRAL_EVIDENCE_PREFIXES.some((p) => item.id.startsWith(p))) referralFeatures.push(name);
-    }
-
-    const h = (n: string) => readHeader(meta.headers, n);
-    features.ua_is_browser = flag(isBrowserUa(ua));
-    features.ua_mozilla = flag(ua.includes('Mozilla/'));
-    features.hdr_accept_language = flag(!!h('accept-language'));
-    features.hdr_sec_ch_ua = flag(!!h('sec-ch-ua'));
-    features.hdr_sec_fetch = flag(!!h('sec-fetch-site') || !!h('sec-fetch-mode'));
-    features.hdr_accept_wildcard = flag(h('accept') === '*/*');
-    features.hdr_from = flag(!!h('from'));
-    features.hdr_x_requested_with = flag(!!h('x-requested-with'));
-
-    features.env_mobile = flag(env.mobile);
-    features.env_in_app = flag(env.inApp);
-    features.env_mismatches = env.mismatches.length;
-    for (const os of OS_VALUES) features[`env_os_${os}`] = flag((OS_VALUES.includes(env.os) ? env.os : 'other') === os);
-    for (const b of BROWSER_VALUES) features[`env_browser_${b}`] = flag((BROWSER_VALUES.includes(env.browser) ? env.browser : 'other') === b);
-
-    const refType = meta.enrichment?.referral?.type || 'direct';
-    for (const t of REFERRAL_VALUES) {
-      features[`referral_${t}`] = flag(refType === t);
-      referralFeatures.push(`referral_${t}`);
-    }
-
-    const cs = meta.clientSignals;
-    features.runs_js = flag(!!cs);
-    if (cs) {
-      features.cs_webdriver = flag(cs.webdriver);
-      features.cs_chrome_object = flag(cs.hasChromeObject);
-      // From the sent value: the ablation reports plugins as present to switch off the new evidence
-      // check, but the trees used this field before the change too
-      features.cs_plugins = flag(rawSignals?.hasPlugins);
-      features.cs_screen_consistent = flag(cs.screenConsistency);
-      features.cs_software_renderer = flag(!!cs.webglRenderer && /swiftshader|llvmpipe|softpipe/i.test(cs.webglRenderer));
-      features.cs_navigator_consistent = cs.navigatorConsistency === undefined ? 1 : flag(cs.navigatorConsistency);
-      features.cs_languages_present = cs.languagesPresent === undefined ? 1 : flag(cs.languagesPresent);
-      features.cs_window_consistent = cs.windowConsistency === undefined ? 1 : flag(cs.windowConsistency);
-      features.cs_js_timing_ms = Math.min(cs.jsTimingMs || 0, 50);
-      features.cs_pointer_straightness = cs.pointerStraightness || 0;
-      features.cs_pointer_speed_cv = Math.min(cs.pointerSpeedCv || 0, 5);
-      features.cs_click_without_pointer = flag(cs.clickWithoutPointer);
-      features.cs_interaction_count = Math.min(cs.interactionCount || 0, 50);
-      features.cs_mouse_entropy = cs.mouseEntropy || 0;
-      features.cs_scroll_entropy = cs.scrollEntropy || 0;
-      features.cs_dwell_s = Math.min((cs.dwellTimeMs || 0) / 1000, 120);
-      behaviorFeatures.push('cs_software_renderer', 'cs_pointer_straightness', 'cs_pointer_speed_cv', 'cs_click_without_pointer', 'cs_interaction_count', 'cs_mouse_entropy', 'cs_scroll_entropy', 'cs_dwell_s');
-    }
-
-    // Network type is the one lookup result used directly. It is also in the classifier's own
-    // evidence, and the harness assigns it per profile, so results are also reported without it.
-    for (const t of ['datacenter', 'vpn_proxy', 'residential_or_mobile', 'unknown']) {
-      const name = `net_${t}`;
-      features[name] = flag((r.network.networkType || 'unknown') === t);
-      networkFeatures.push(name);
-    }
+    const input = buildDecisionInput(meta, facts, { networkType: r.network.networkType || 'unknown', rawHasPlugins: rawSignals?.hasPlugins });
     void payload;
-
-    const headers: Record<string, string> = {};
-    for (const k of Object.keys(meta.headers || {}).sort()) {
-      const v = readHeader(meta.headers, k);
-      if (v && !STATE_DROP_HEADERS.has(k.toLowerCase())) headers[k.toLowerCase()] = v;
-    }
-    const excluded = new Set([...networkFeatures, ...behaviorFeatures, ...referralFeatures]);
-    const state: PilotState = {
-      user_agent: ua,
-      headers,
-      sensor: cs ? { webdriver: !!cs.webdriver, chrome_object: !!cs.hasChromeObject, plugins: !!cs.hasPlugins, screen_consistent: !!cs.screenConsistency } : null,
-      signals: Object.keys(features)
-        .filter((n) => n.startsWith('ev_') && !excluded.has(n))
-        .map((n) => n.slice(3))
-        .sort(),
-    };
+    const { features, networkFeatures, behaviorFeatures, referralFeatures, state } = input;
 
     const hard = baseline.decidedBy === 'fast_path' || baseline.evidence.some((e) => HARD_EVIDENCE_PREFIXES.some((p) => e.startsWith(p)));
     rows.push({

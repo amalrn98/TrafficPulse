@@ -39,6 +39,14 @@ class MetricsRegistry {
   private ingestRejections: Map<string, number> = new Map();
   private classificationLatency: LatencyHistogram = createHistogram();
   private dbLatency: LatencyHistogram = createHistogram();
+  private decisionLatency: LatencyHistogram = createHistogram();
+  private decisionOutcomes: Map<string, number> = new Map();
+
+  /** Records one decision-model call (Layer 4): its outcome and, when it answered, its latency. */
+  public recordDecisionModel(outcome: 'applied' | 'not_applied' | 'error' | 'timeout', durationMs?: number) {
+    this.decisionOutcomes.set(outcome, (this.decisionOutcomes.get(outcome) || 0) + 1);
+    if (durationMs !== undefined) observeHistogram(this.decisionLatency, durationMs / 1000);
+  }
 
   /**
    * Records an ingestion request.
@@ -121,6 +129,20 @@ class MetricsRegistry {
     lines.push(`trafficpulse_db_duration_seconds_bucket{le="+Inf"} ${this.dbLatency.count}`);
     lines.push(`trafficpulse_db_duration_seconds_sum ${this.dbLatency.sum.toFixed(6)}`);
     lines.push(`trafficpulse_db_duration_seconds_count ${this.dbLatency.count}`);
+
+    lines.push('# HELP trafficpulse_decision_model_total Decision-model calls by outcome');
+    lines.push('# TYPE trafficpulse_decision_model_total counter');
+    for (const [outcome, n] of this.decisionOutcomes) lines.push(`trafficpulse_decision_model_total{outcome="${outcome}"} ${n}`);
+    lines.push('# HELP trafficpulse_decision_model_duration_seconds Decision-model latency in seconds');
+    lines.push('# TYPE trafficpulse_decision_model_duration_seconds histogram');
+    let dmCumulative = 0;
+    for (let i = 0; i < this.decisionLatency.buckets.length; i++) {
+      dmCumulative += this.decisionLatency.bucketCounts[i];
+      lines.push(`trafficpulse_decision_model_duration_seconds_bucket{le="${this.decisionLatency.buckets[i]}"} ${dmCumulative}`);
+    }
+    lines.push(`trafficpulse_decision_model_duration_seconds_bucket{le="+Inf"} ${this.decisionLatency.count}`);
+    lines.push(`trafficpulse_decision_model_duration_seconds_sum ${this.decisionLatency.sum.toFixed(6)}`);
+    lines.push(`trafficpulse_decision_model_duration_seconds_count ${this.decisionLatency.count}`);
 
     return lines.join('\n') + '\n';
   }

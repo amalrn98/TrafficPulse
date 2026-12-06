@@ -1,4 +1,5 @@
-import { TrafficClassifier, readHeader, parseEdgeFromRecord } from '@trafficpulse/classifier';
+import { TrafficClassifier, readHeader, parseEdgeFromRecord, buildDecisionInput, applyModelDecision, ClassificationResult } from '@trafficpulse/classifier';
+import { getDecisionConfig } from './decision';
 import { knownFactsStore } from './known-facts-store';
 import { enrichRequest } from './enrichment';
 import { dbStore } from './db';
@@ -83,18 +84,38 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     // or the Cloudflare Worker sets them; the visitor cannot send an API key).
     edge: keyed ? parseEdgeFromRecord(headerRecord) : undefined,
   });
-  const classification = TrafficClassifier.classify(
-    {
-      userAgent: payload.userAgent,
-      ip: clientIp || undefined,
-      method: payload.method,
-      path: payload.path,
-      headers: headerRecord,
-      clientSignals: payload.clientSignals,
-      enrichment,
-    },
-    facts
-  );
+  const meta = {
+    userAgent: payload.userAgent,
+    ip: clientIp || undefined,
+    method: payload.method,
+    path: payload.path,
+    headers: headerRecord,
+    clientSignals: payload.clientSignals,
+    enrichment,
+  };
+  let classification: ClassificationResult = TrafficClassifier.classify(meta, facts);
+
+  // Layer 4: decision model, off by default and in shadow mode when on (DEC-039). It is asked
+  // only about requests the fast path and hard evidence left open, and never blocks ingestion:
+  // an error or a timeout leaves the evidence-scoring label.
+  const decision = getDecisionConfig();
+  if (decision && classification.decidedBy === 'evidence_scoring') {
+    const input = buildDecisionInput(meta, facts, { networkType: network.networkType });
+    if (!input.hardEvidence) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), decision.timeoutMs);
+      try {
+        const answer = await decision.backend.decide(input, ctl.signal);
+        classification = applyModelDecision(classification, meta, facts, answer, decision.mode, input.hardEvidence);
+        metricsRegistry.recordDecisionModel(classification.modelDecision?.applied ? 'applied' : 'not_applied', answer.latencyMs);
+      } catch (err) {
+        metricsRegistry.recordDecisionModel(ctl.signal.aborted ? 'timeout' : 'error');
+        logger.warn('Decision model failed; the evidence-scoring label stands', { requestId, error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
   metricsRegistry.recordClassificationLatencyMs(performance.now() - classStart);
   const env = classification.clientEnvironment;
 
@@ -148,6 +169,11 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     tlsVersion: enrichment.edge?.tlsVersion,
     alpn: enrichment.edge?.alpn,
     integrationTier: integrationTierFor(keyed, enrichment.edge),
+    modelName: classification.modelDecision?.model,
+    modelTop: classification.modelDecision?.top,
+    modelProbs: classification.modelDecision?.probabilities,
+    modelApplied: classification.modelDecision?.applied,
+    modelCalibrated: classification.modelDecision?.calibrated,
   });
   metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 

@@ -118,6 +118,8 @@ export const REASON_CODES = {
   BROWSER_ENVIRONMENT_INCONSISTENT: 'BROWSER_ENVIRONMENT_INCONSISTENT',
   AI_REFERRAL: 'AI_REFERRAL',
   LOW_EVIDENCE: 'LOW_EVIDENCE',
+  /** A decision model (Layer 4) gave the label. */
+  DECISION_MODEL: 'DECISION_MODEL',
   // Client environment codes (Phase 2)
   HEADLESS_CLIENT_HINT: 'HEADLESS_CLIENT_HINT',
   IN_APP_BROWSER: 'IN_APP_BROWSER',
@@ -207,7 +209,24 @@ export interface RequestEnrichment {
 export type ScoredClass = Exclude<ActorType, 'unknown'>;
 
 /** Which layer produced the label. */
-export type DecisionLayer = 'fast_path' | 'evidence_scoring';
+export type DecisionLayer = 'fast_path' | 'evidence_scoring' | 'decision_model';
+
+/** What the decision model (Layer 4) answered for a request, whether or not it changed the label. */
+export interface ModelDecision {
+  /** Model name from its file or server. */
+  model: string;
+  /** Probability per class, as the model gave it (after calibration when the file has one). */
+  probabilities: Record<string, number>;
+  /** The class with the highest probability. */
+  top: string;
+  /** True when the label was changed to the model's answer. */
+  applied: boolean;
+  /** Why it was not applied, when it was not. */
+  reason?: 'shadow' | 'not_open' | 'below_threshold' | 'unknown_class' | 'kept_label';
+  /** True when the probabilities come from a calibration fitted on held-out data. */
+  calibrated: boolean;
+  latencyMs?: number;
+}
 
 /**
  * Structured epistemic classification result.
@@ -219,7 +238,8 @@ export interface ClassificationResult {
   activityType: ActivityType;
   verificationStatus: VerificationStatus;
   confidence: number; // Heuristic score between 0.0 and 1.0 (not calibrated probability)
-  confidenceType: 'heuristic';
+  /** 'calibrated' only when a decision model with a held-out calibration set the label (DEC-040). */
+  confidenceType: 'heuristic' | 'calibrated';
   evidence: string[];
   reasonCodes: string[];
   classifierVersion: string;
@@ -236,6 +256,8 @@ export interface ClassificationResult {
   // Evidence-scoring details (absent on fallback results built by the middleware)
   /** Layer that decided the label. */
   decidedBy?: DecisionLayer;
+  /** Layer 4 answer, when a decision model ran (DEC-039). */
+  modelDecision?: ModelDecision;
   /** Heuristic per-class scores from evidence scoring (sum to 1). Not calibrated probabilities. */
   scores?: Partial<Record<ScoredClass, number>>;
   /** Vendor id from the vendor registry, when a declared agent was matched (e.g. "openai"). */

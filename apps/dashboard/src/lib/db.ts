@@ -56,6 +56,12 @@ export interface StoredEvent {
   alpn?: string | null;
   /** 1 browser sensor, 2 server integration, 3 server integration with an edge fingerprint. Null on older events. */
   integrationTier?: number | null;
+  /** Decision model (Layer 4) answer, when one ran. */
+  modelName?: string | null;
+  modelTop?: string | null;
+  modelProbs?: Record<string, number> | null;
+  modelApplied?: boolean | null;
+  modelCalibrated?: boolean | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -189,6 +195,7 @@ type EventRow = {
   edgeSource: string | null; ja4: string | null; ja3: string | null; h2Fingerprint: string | null;
   tlsVersion: string | null; alpn: string | null;
   integrationTier: number | null;
+  modelName: string | null; modelTop: string | null; modelProbs: string | null; modelApplied: boolean | null; modelCalibrated: boolean | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -247,6 +254,11 @@ function toStoredEvent(e: EventRow): StoredEvent {
     tlsVersion: e.tlsVersion,
     alpn: e.alpn,
     integrationTier: e.integrationTier,
+    modelName: e.modelName,
+    modelTop: e.modelTop,
+    modelProbs: safeJson<Record<string, number>>(e.modelProbs),
+    modelApplied: e.modelApplied,
+    modelCalibrated: e.modelCalibrated,
   };
 }
 
@@ -579,6 +591,11 @@ export class TrafficPulseDb {
         tlsVersion: event.tlsVersion || null,
         alpn: event.alpn || null,
         integrationTier: event.integrationTier ?? null,
+        modelName: event.modelName ?? null,
+        modelTop: event.modelTop ?? null,
+        modelProbs: event.modelProbs ? JSON.stringify(event.modelProbs) : null,
+        modelApplied: event.modelApplied ?? null,
+        modelCalibrated: event.modelCalibrated ?? null,
       },
       });
     } catch (err: unknown) {

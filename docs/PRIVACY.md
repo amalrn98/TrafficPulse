@@ -143,6 +143,10 @@ To verify a signed agent request (Web Bot Auth), the ingestion server fetches th
 
 The decision-model pilot uses synthetic traffic from the agent test harness. If you run the optional runner against a hosted model, those synthetic rows go to that provider (the Gemini free tier lets Google use them). No visitor data is involved. The runner refuses the review-queue export and any row that is not the harness schema. Real visitor data is never sent to a third party without opt-in.
 
+## Decision Model in the Server
+
+The decision model is off by default (DEC-039). The `tree` backend runs inside the server and sends nothing anywhere. The `systemone` and `gemini` backends send, for each request that evidence scoring decided, the User-Agent, the visitor headers without Host, Referer, Cookie or Authorization, the browser-sensor flags and the classifier's evidence ids. They never send the IP address, path or host. A backend that is not on localhost is refused unless `DECISION_MODEL_SEND_VISITOR_DATA=true`, because that data belongs to your visitors. Do not use the Gemini free tier for real traffic: Google may use free-tier requests. Each event stores the model's name and its probabilities.
+
 ## Review Queue
 
 Review items keep up to 5 sample requests each: time, path, method, User-Agent, label, evidence and network type. They store no IP address. Items that are still collecting or pending are deleted with events under the retention policy. Approved and rejected items are kept after retention, because approved items are the labeled examples used for training. Deleting a site's events also deletes its review items. Exports (`/api/v1/admin/review/export`) contain approved items only and stay on the instance unless an admin moves them.

@@ -254,7 +254,7 @@ This table describes the code in this repository today.
 | Review queue and learning loop | Working | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Built, untested on live accounts | The Cloudflare Worker wrapper, and header recipes for Fastly and Akamai, deliver JA4, JA3, HTTP/2 fingerprint, TLS version and ALPN. Values are format-checked, stored on the event, queued for review when unsure and non-browser or datacenter, and an approved fingerprint becomes a known fact. They carry no scoring weight. Tested on fixtures only, no live CDN account (DEC-033, [docs/EDGE.md](docs/EDGE.md)) |
 | Streaming pipeline and analytics database | Built, untested at load | Optional Redis Streams queue with a worker (`INGEST_MODE=queue`, off by default because queued jobs hold unmasked IPs; the owner has to accept that, DEC-036), session creation serialized per visitor (DEC-034), and an optional ClickHouse copy of stored events (DEC-037). Dashboard reads still use the main database. Tested against a real Redis and a local HTTP stand-in for ClickHouse, not under load and not against a real ClickHouse |
-| Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees and the Gemini Decisions API (zero-shot) with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
+| Decision model (System One) | Built, off by default | Trees (in process), any `/v1/systemone` server or the Gemini Decisions API, asked only about requests evidence scoring decided. Shadow mode records answers without changing labels. No default model yet (DEC-039) |
 
 **Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Google-Agent is recognized by its documented User-Agent and is `unverified` when unsigned and outside a bundled Google range. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and the sensor checks (DEC-021) are built, session judgment has been measured on simulated multi-page visits only, and neither has been measured on real agents, and no sensor check can separate an agent in the person's own browser from that person. Real-agent runs ([docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md)) and edge fingerprints (Phase 3) target the remaining gap.
 
@@ -290,7 +290,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 - [x] Live dashboard updates and integration-tier reporting per site (DEC-038). The tier is recorded on each event at ingestion; events stored before this change show as "no tier recorded".
 
 ### Phase 4: Learning and enterprise readiness
-- [ ] Decision model (System One): measure the Google Gemini Decisions API and a gradient-boosted tree model on the same labeled TrafficPulse traffic, make the best one the default, and keep the interface open for any other model. Fine-tune where the model supports it.
+- [x] Decision model (System One) behind one interface: in-process gradient-boosted trees, any `/v1/systemone` server, or the Gemini Decisions API (remote backends need an explicit opt-in). Off by default and shadow mode first, because neither model beat evidence scoring on the synthetic harness data; the default is chosen once real labeled traffic exists (DEC-039). Fine-tuning is still to do.
 - [ ] Replace heuristic confidence values with the decision model's probabilities once their calibration is measured.
 - [ ] Publish measured accuracy per integration tier.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
@@ -420,7 +420,7 @@ Each classified event carries these fields.
 | `confidence` | `0.00` to `1.00` | Heuristic strength of the evidence |
 | `evidence` | list of strings | The signals that produced the label |
 
-| `decidedBy` | `fast_path`, `evidence_scoring` | Which layer made the decision: a known fact or verified identity, or the weighted evidence |
+| `decidedBy` | `fast_path`, `evidence_scoring`, `decision_model` | Which layer made the decision: a known fact or verified identity, the weighted evidence, or the optional decision model (off by default, DEC-039) |
 | `scores` | object of class to `0.00`-`1.00` | Evidence-scoring output per class, stored with the event. Only set when evidence scoring ran |
 | `referralType` | `ai_answer`, `search`, `social`, `other`, `direct` | Where the visit came from, based on the referrer host and `utm_source` |
 | `referralSource` | string, for example `chatgpt` or `perplexity` | The named source when it is known |

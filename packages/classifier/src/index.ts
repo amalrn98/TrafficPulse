@@ -15,3 +15,5 @@ export * from './session';
 export * from './client-environment';
 export * from './web-bot-auth';
 export * from './edge';
+export * from './decision/features';
+export * from './decision/tree-model';

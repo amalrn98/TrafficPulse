@@ -31,6 +31,14 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `CLICKHOUSE_URL` | String | *None* | HTTP address of ClickHouse. Turns the analytics copy on (DEC-037). |
 | `CLICKHOUSE_DATABASE`, `CLICKHOUSE_TABLE` | String | `trafficpulse`, `events` | Letters, digits and underscores only. |
 | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | String | *None* | Sent as HTTP headers. |
+| `DECISION_MODEL` | `off` / `tree` / `systemone` / `gemini` | `off` | Decision model (Layer 4, DEC-039). Asked only about requests evidence scoring decided. |
+| `DECISION_MODEL_MODE` | `shadow` / `unknown_only` / `open` | `shadow` | `shadow` stores the answer and keeps the label. `unknown_only` lets it label what evidence scoring left `unknown`. `open` lets it change any label not settled by the fast path or hard evidence. |
+| `DECISION_MODEL_PATH` | String | *None* | Tree model file (`trafficpulse.tree-model/1`, from `packages/harness/pilot/export_model.py`). Required for `tree`. |
+| `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | String | *None*, `systemone` | Base URL and name of a server that answers `POST /v1/systemone`. Required for `systemone`. |
+| `GEMINI_API_KEY` | String | *None* | Key for the Gemini Decisions API (`gemini`). Can instead be added by the proxy as a network secret. |
+| `DECISION_MODEL_TIMEOUT_MS` | Number | `50` (tree), `200` (others) | After this the evidence-scoring label stands. |
+| `DECISION_MODEL_SEND_VISITOR_DATA` | Boolean | `false` | Must be `true` for a backend that sends request data off the machine (Gemini, or a `/v1/systemone` server that is not localhost). Owner decision; see DEC-022 and DEC-039. |
+| `DECISION_MODEL_ALLOW_SYNTHETIC` | Boolean | `false` | Lets a tree model trained only on synthetic harness rows change labels. Without it such a model runs in shadow mode. |
 | `RETENTION_DAYS` | Number | `90` | Automatic data retention lifecycle limit in days. Events older than this are purged. |
 | `PORT` | Number | `3000` | HTTP port on which the dashboard server listens. |
 | `NODE_ENV` | String | `development` | Runtime environment (`production`, `development`, or `test`). |
