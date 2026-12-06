@@ -288,7 +288,7 @@ def evaluate_open_models(open_rows, view, models):
             "baseline": summarize(sub, [baseline_prediction(r)[0] for r in sub], [baseline_prediction(r)[1] for r in sub]),
             "p50_ms": lat[len(lat) // 2],
             "p95_ms": lat[int(len(lat) * 0.95)],
-            "hardware": (m["meta"]["hardware"].get("gpu_name") or m["meta"]["hardware"]["kind"]),
+            "hardware": ("hosted API" if "internet" in m["meta"].get("latency", "") else (m["meta"]["hardware"].get("gpu_name") or m["meta"]["hardware"]["kind"])),
             "revision": m["meta"].get("revision"),
         }
     return res
@@ -394,7 +394,7 @@ def render(res, src):
         if not om:
             continue
         w(f"## Open models, zero-shot ({view} view)\n")
-        w("Each model answers one `choice` question per request with the options in a fixed order. No fine-tuning. Latency is client side, one request at a time after warm-up, on the GPU shown; it includes the local HTTP hop and excludes any network. Compared with evidence scoring on the same rows.\n")
+        w("Each model answers one `choice` question per request with the options in a fixed order. No fine-tuning. Latency is client side, one request at a time after warm-up. For a local model it is on the GPU shown and includes the local HTTP hop. For a hosted API it includes the internet round trip from the machine that ran it. Compared with evidence scoring on the same rows.\n")
         w("| Model | Revision | GPU | Events | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |")
         w("| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         first = next(iter(om.values()))
