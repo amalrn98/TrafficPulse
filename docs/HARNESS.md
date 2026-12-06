@@ -139,7 +139,7 @@ The matrix now has 143 cells. 37 control cells (vendor `none`, basis `assumed`) 
 
 ### Sensor checks (Phase 2 item 8)
 
-Serves README question 2 (agents versus people) and question 4 (share that cannot be classified with confidence). Decision: DEC-021. The same traffic was scored twice, with the new fields hidden from the classifier (`HARNESS_WITHOUT_NEW_SENSOR_CHECKS=1`) and with them. Evidence scoring, combined view, 715 simulated and 76 driven events:
+Serves README question 2 (agents versus people) and question 4 (share that cannot be classified with confidence). Decision: DEC-021. The simulated set (715 events) is deterministic, so the same payloads were scored twice, with the new fields hidden from the classifier (`HARNESS_WITHOUT_NEW_SENSOR_CHECKS=1`) and with them. The driven set (76 events) was run twice in a real browser, once per setting, so its payloads are the same cells but not the same events. Evidence scoring, combined view:
 
 | Measure | Before | After |
 | :--- | ---: | ---: |
@@ -147,6 +147,10 @@ Serves README question 2 (agents versus people) and question 4 (share that canno
 | Agent events called human | 60.9% | 50.4% |
 | Events left `unknown` | 1.5% | 5.2% |
 | Human visits and app link clicks correct | 100% | 100% |
+| Accuracy, simulated | 72.1% | 72.1% |
+| Accuracy, driven | 0.0% | 0.0% |
+| Accuracy, mode `browser_agent` | 0.0% | 0.0% |
+| Accuracy, modes `human_visit` and `app_link_click` | 100% | 100% |
 
 By cell group (combined view, label from the classifier):
 
@@ -166,9 +170,9 @@ What this shows, and what it does not:
 - The environment checks changed nothing. A plain headless Chromium driven by Playwright reports `navigatorConsistency`, `languagesPresent` and `windowConsistency` as true, so they only matter for stealth-patched or unusual headless browsers, which the matrix does not contain yet. They are covered by unit tests, not by harness traffic.
 - Agents in the person's own browser are unchanged and cannot be changed by any environment check, since they run on the person's hardware. With behavior off (the default) the pointer checks do not run either.
 - The simulated pointer-shape values for scripted agents (speed variation 0.06 to 0.11) and for people (0.45 to 0.85) are assumed, written by the harness, so the scripted-pointer result is an upper bound and shows only that the code path works. Only speed variation is scored. Path straightness is recorded without weight, because a person's first aimed movement is often nearly straight.
-- The driven scripted cells move a real pointer through Chromium in two straight segments with Playwright. The sensor measured straightness 0.64 (not straight, because of the turn) and speed variation 0.11 to 0.16. `pointer_path_scripted` fired on 8 of 10 events; the other 2 sit just above the 0.15 limit, and two events at 0.15 to 0.16 also passed as human interaction. This is a threshold on one script, not a measured boundary, and it was not tuned. Driven agents are `automation_tool` either way because `webdriver` is set.
+- The driven scripted cells move a real pointer through Chromium in two straight segments with Playwright. The sensor measured straightness 0.64 (not straight, because of the turn) and speed variation 0.11 to 0.16. `pointer_path_scripted` fired on 8 of 10 events. The other 2 had speed variation 0.153, just above the 0.15 limit, and `human_interaction_biometrics_detected` fired for them. This is a threshold on one script, not a measured boundary, and it was not tuned. Driven agents are `automation_tool` either way because `webdriver` is set.
 - Checked by hand in real Chromium (Playwright, not part of the dataset): a mobile tap does not set `clickWithoutPointer`; a desktop click with no earlier pointer move sets it; a click after a real path does not; a page that redefines `navigator.webdriver` with `defineProperty` fails `navigatorConsistency`; an ordinary page passes all three environment checks.
-- False positives not measured: privacy extensions that patch `navigator`, Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, assistive tools, and page zoom (outer versus inner window size is not compared for this reason).
+- False positives not measured: privacy extensions and User-Agent switcher extensions that patch `navigator` (they add own properties), desktop Chrome with the built-in PDF viewer turned off (it may report no plugins; to check), Android WebView and iOS WKWebView (whether the outer window size can be 0 there is not verified, and in-app browsers are the question 3 population), Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, assistive tools, and page zoom (outer versus inner window size is not compared for this reason).
 - Driven browser agents are called `automation_tool` where the true label is `ai_agent` (0% on the driven set before and after). That is a boundary between two non-human classes, listed in ROADMAP.md.
 - The trees at 100% on the driven set are a label leak (the driven set holds only agents), not a result. Tree numbers moved by a few points from the added features and are not claimed.
 - The timing number ranges from 0.5 to 1.4 ms in the driven browser and is the same for every simulated profile, so it separates nobody here.

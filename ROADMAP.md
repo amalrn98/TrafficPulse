@@ -44,7 +44,7 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Replace the assumed pointer-shape values for simulated people and scripted agents with measurements from real traffic. Add a real recorded or hand-driven human session to the harness.
 - [ ] Decide whether `jsTimingMs` carries weight once real-agent data exists. It is recorded only and sent by default (DEC-021). Path straightness is also recorded only.
 - [ ] Driven browser agents are called `automation_tool` rather than `ai_agent` (0% on the driven set). Decide how the two non-human classes differ before changing weights.
-- [ ] Measure false positives of the sensor checks: privacy extensions that patch `navigator`, Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, and assistive tools.
+- [ ] Measure false positives of the sensor checks: privacy and User-Agent switcher extensions that patch `navigator`, desktop Chrome with the PDF viewer off (empty plugins?), Android WebView and iOS WKWebView (outer window size 0?), Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, and assistive tools.
 - [ ] Add a `data-enable-environment="false"` switch if a site wants no environment checks at all (not requested; DEC-021 sets them on by default).
 
 ## Backlog (not yet assigned to a phase)
