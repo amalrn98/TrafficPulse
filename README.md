@@ -10,7 +10,7 @@
   <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
 </p>
 
-> **Project status: early stage.** This README describes where TrafficPulse is going and states plainly what works today. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is currently a rule-based first version. The dynamic, layered classifier described below is the next body of work. See [Current State](#current-state) and [Roadmap](#roadmap).
+> **Project status: early stage.** This README states plainly what works today and where TrafficPulse is going. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is layered: known facts and verified identities first, then weighted evidence scoring, then session judgment, with Web Bot Auth, a review queue and an agent test harness. The decision model is a pilot report only and no model runs in the product. CDN connectors and the streaming pipeline are not started. See [Current State](#current-state) and [Roadmap](#roadmap).
 
 ---
 
