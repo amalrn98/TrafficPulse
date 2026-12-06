@@ -255,7 +255,46 @@ def reliability(conf, correct, bins=5):
     return out
 
 
-def run(rows_all):
+def load_predictions(paths):
+    """{model: {"meta": ..., "preds": {(runId, visitId, view): (class, confidence, latency_ms)}}}"""
+    out = {}
+    for path in paths:
+        meta, preds = None, {}
+        with open(path) as f:
+            for line in f:
+                d = json.loads(line)
+                if d["type"] == "meta":
+                    meta = d
+                else:
+                    top = max(d["probs"], key=d["probs"].get)
+                    preds[(d["runId"], d["visitId"], d["view"])] = (top, d["probs"][top], d["latency_ms"])
+        name = meta["model"] + ("" if not meta else (" (reversed options)" if meta["order"][0] != "human_browser" else ""))
+        out[name] = {"meta": meta, "preds": preds}
+    return out
+
+
+def evaluate_open_models(open_rows, view, models):
+    """Each model on the rows it answered, next to the current classifier on the same rows."""
+    res = {}
+    for name, m in models.items():
+        idx = [i for i, r in enumerate(open_rows) if (r["runId"], r["visitId"], r["view"]) in m["preds"]]
+        if not idx:
+            continue
+        sub = [open_rows[i] for i in idx]
+        got = [m["preds"][(r["runId"], r["visitId"], r["view"])] for r in sub]
+        lat = sorted(g[2] for g in got)
+        res[name] = {
+            "model": summarize(sub, [g[0] for g in got], [g[1] for g in got]),
+            "baseline": summarize(sub, [baseline_prediction(r)[0] for r in sub], [baseline_prediction(r)[1] for r in sub]),
+            "p50_ms": lat[len(lat) // 2],
+            "p95_ms": lat[int(len(lat) * 0.95)],
+            "hardware": (m["meta"]["hardware"].get("gpu_name") or m["meta"]["hardware"]["kind"]),
+            "revision": m["meta"].get("revision"),
+        }
+    return res
+
+
+def run(rows_all, models=None):
     result = {"views": {}, "excluded_hard": {}}
     for view in VIEWS:
         rows = [r for r in rows_all if r["view"] == view]
@@ -268,6 +307,8 @@ def run(rows_all):
         base_conf = [baseline_prediction(r)[1] for r in open_rows]
         v = {"classes": classes, "sets": {}}
         v["baseline"] = summarize(open_rows, base_preds, base_conf)
+        if models:
+            v["open_models"] = evaluate_open_models(open_rows, view, models)
         for fs in FEATURE_SETS:
             names = feature_names(open_rows, fs)
             cv = cross_validate(open_rows, names, classes)
@@ -348,6 +389,21 @@ def render(res, src):
             for rb in e["reliability_gbt"]:
                 w(f"| {rb['range']} | {rb['events']} | {rb['mean_confidence']:.2f} | {pct(rb['accuracy'])} |")
             w("")
+    for view, v in res["views"].items():
+        om = v.get("open_models")
+        if not om:
+            continue
+        w(f"## Open models, zero-shot ({view} view)\n")
+        w("Each model answers one `choice` question per request with the options in a fixed order. No fine-tuning. Latency is client side, one request at a time after warm-up, on the GPU shown; it includes the local HTTP hop and excludes any network. Compared with evidence scoring on the same rows.\n")
+        w("| Model | Revision | GPU | Events | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |")
+        w("| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        first = next(iter(om.values()))
+        b = first["baseline"]
+        w(f"| Evidence scoring (same rows) | n/a | n/a | {b['events']} | {pct(b['accuracy'])} | {pct(b['macro_f1'])} | {b['ece']:.3f} | {pct(b['agent_called_human'])} | {pct(b['human_called_nonhuman'])} | n/a | n/a |")
+        for name, e in om.items():
+            m = e["model"]
+            w(f"| {name} | {(e['revision'] or 'n/a')[:10]} | {e['hardware']} | {m['events']} | {pct(m['accuracy'])} | {pct(m['macro_f1'])} | {m['ece']:.3f} | {pct(m['agent_called_human'])} | {pct(m['human_called_nonhuman'])} | {e['p50_ms']:.0f} ms | {e['p95_ms']:.0f} ms |")
+        w("")
     lat = res.get("latency")
     if lat:
         w("## Latency (single row, gbt, combined view, base features)\n")
@@ -365,8 +421,9 @@ def main():
     ap.add_argument("--rows", default="data/pilot/rows.jsonl")
     ap.add_argument("--out", default="data/pilot/report.md")
     ap.add_argument("--json", default="data/pilot/results.json")
+    ap.add_argument("--predictions", nargs="*", default=[], help="prediction files written by run_model.py")
     a = ap.parse_args()
-    res = run(load(a.rows))
+    res = run(load(a.rows), load_predictions(a.predictions) if a.predictions else None)
     with open(a.json, "w") as f:
         json.dump(res, f, indent=1)
     with open(a.out, "w") as f:

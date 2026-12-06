@@ -1,0 +1,57 @@
+{
+  "note": "Every entry needs a pinned revision (commit sha) before it can run. Fill them with resolve_revisions.py where Hugging Face is reachable. Open models ship their own code and run with trust_remote_code, so they run in a Hugging Face Job, never on a machine with customer data or credentials.",
+  "models": [
+    {
+      "id": "adjudex-4b-v7",
+      "repo": "newsbang/adjudex-4b-v7",
+      "revision": null,
+      "license": "Apache-2.0",
+      "min_vram_gb": 24,
+      "install": ["pip install -r {dir}/requirements.txt"],
+      "serve": "cd {dir}/source/src && AUTOJEV_CHECKPOINT={dir} AUTOJEV_HOST=127.0.0.1 PORT={port} python -m autojev.server",
+      "source": "model card: bundled /v1/systemone server (Perplexity Decider v1.1 source)"
+    },
+    {
+      "id": "ive-4b",
+      "repo": "illuin/IVE-4B",
+      "revision": null,
+      "license": "Apache-2.0",
+      "min_vram_gb": 24,
+      "install": ["pip install torch --index-url https://download.pytorch.org/whl/cu128", "pip install -e '{dir}/source[fast,server]'"],
+      "serve": "python -m decision_model.server --model {dir} --port {port}",
+      "source": "model card"
+    },
+    {
+      "id": "stealth-sheep-2b",
+      "repo": "yabel/stealth-sheep-2b-release",
+      "revision": null,
+      "license": "Apache-2.0",
+      "min_vram_gb": 24,
+      "install": ["pip install -r {dir}/requirements.txt fastapi uvicorn"],
+      "serve": "cd {dir} && python stealth_sheep_server.py --model . --device cuda:0 --batch-size 8 --verify full --name stealth-sheep-2b --host 127.0.0.1 --port {port}",
+      "source": "model card"
+    },
+    {
+      "id": "pplx-decider-flash-v1.2",
+      "repo": "perplexity-ai/pplx-decider-flash-v1.2",
+      "revision": null,
+      "license": "Apache-2.0",
+      "min_vram_gb": 24,
+      "install": ["pip install -r {dir}/requirements.txt"],
+      "serve": "python {pilot}/shims/shim_server.py --kind pplx --dir {dir} --port {port}",
+      "source": "model card shows the Decider python API only, so a shim serves /v1/systemone",
+      "untested": true
+    },
+    {
+      "id": "eshbartur",
+      "repo": "plantwaterer/eshbartur",
+      "revision": null,
+      "license": "Apache-2.0",
+      "min_vram_gb": 24,
+      "install": ["pip install uv", "cd {dir} && bash install.sh"],
+      "serve": "cd {dir} && uv run --frozen python {pilot}/shims/shim_server.py --kind eshbartur --dir {dir} --port {port}",
+      "source": "model card shows an in-process Engine only, so a shim serves /v1/systemone",
+      "untested": true
+    }
+  ]
+}
