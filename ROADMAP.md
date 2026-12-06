@@ -44,7 +44,11 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
 - [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.
 - [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
-- [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline. The tooling and runbook exist (docs/REAL_AGENT_RUNS.md), including a temporary Render service (DEC-030, prepared, not deployed); the runs need the owner's agent accounts and a public URL.
+- [ ] Record real-agent harness data and rerun the pilot per provenance. Partly done: Run 1 (6 December 2026, 39 visits on a temporary Render service, DEC-030) is recorded and summarized in docs/REAL_AGENT_RUNS.md. It has no confirmed vendor-agent visit, so the pilot still only checks the pipeline. Still needed: ChatGPT agent, Gemini, Comet and Copilot runs with the agent confirmed, and a person on a home PC.
+- [ ] Add a known Tor exit list as network evidence. A likely Tor Browser visit in Run 1 was `human_browser`.
+- [ ] Check whether AS200651 and similar small providers belong on the hosting list (a Run 1 visit from it was treated as not hosting; unverified).
+- [ ] Remote-desktop services (BrowserStack, Browserling) put a person on a datacenter network; without pointer movement they stay `unknown`. Decide whether that is the wanted answer or whether known remote-desktop networks get their own evidence.
+- [ ] No agent in Run 1 sent Web Bot Auth headers. Signature verification remains untested on real traffic (see the signed-request item above).
 - [x] Add a stealth-patched browser option to the harness browser driver (DEC-032), marked `driven_browser`, to measure the environment checks on a patched headless browser. It cannot go through `serve`, which marks everything `real_agent`.
 - [x] Vendor-`none` Linux cloud agent cell added (DEC-027).
 - [ ] Revisit DEC-022 (real-agent rows stay local) before the Phase 4 run of a hosted model on real labeled traffic.
