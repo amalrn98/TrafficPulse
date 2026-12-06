@@ -42,7 +42,7 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
 - [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.
 - [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
-- [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline. The tooling and runbook exist (docs/REAL_AGENT_RUNS.md); the runs have to be made on a machine with a public URL.
+- [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline. The tooling and runbook exist (docs/REAL_AGENT_RUNS.md), including a temporary Render service (DEC-030, prepared, not deployed); the runs need the owner's agent accounts and a public URL.
 - [ ] Add a stealth-patched browser option to the harness browser driver, marked `driven_browser`, to measure the environment checks on a patched headless browser. It cannot go through `serve`, which marks everything `real_agent`.
 - [x] Vendor-`none` Linux cloud agent cell added (DEC-027).
 - [ ] Revisit DEC-022 (real-agent rows stay local) before the Phase 4 run of a hosted model on real labeled traffic.

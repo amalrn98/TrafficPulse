@@ -51,6 +51,8 @@ serve:
   --port N --host H            Default 8787 on 127.0.0.1
   --public-url <url>           Base URL agents will use (tunnel or test domain)
   --trust-forwarded-for        Read the client IP from X-Forwarded-For (behind your own proxy)
+  --forwarded-hops N           With --trust-forwarded-for: proxies of your own in front of the site (default 1: the rightmost entry; with fewer entries the connection's own address is used)
+  --records-endpoint           Serve the records file at GET /_records to a caller that sends the token in HARNESS_RECORDS_TOKEN as a bearer token (at least 24 characters). Off by default
   --asn-db <file>              iptoasn.com table for network type
   --no-rdns                    Skip reverse-DNS checks
   --out <file.jsonl>           Default data/harness/<runId>-real.jsonl
@@ -186,6 +188,15 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'serve': {
+      const hopsFlag = str(flags['forwarded-hops']);
+      if (hopsFlag !== undefined && !/^[1-9]\d{0,2}$/.test(hopsFlag)) {
+        log('--forwarded-hops must be a whole number of at least 1.');
+        return 2;
+      }
+      if (flags['records-endpoint'] === true && (process.env.HARNESS_RECORDS_TOKEN || '').length < 24) {
+        log('--records-endpoint needs the HARNESS_RECORDS_TOKEN environment variable, at least 24 characters.');
+        return 2;
+      }
       const runId = str(flags['run-id']) || newRunId();
       const out = resolve(str(flags.out) || `data/harness/${runId}-real.jsonl`);
       const server = await serveForAgents({
@@ -195,6 +206,8 @@ async function main(): Promise<number> {
         outPath: out,
         publicUrl: str(flags['public-url']),
         trustForwardedFor: flags['trust-forwarded-for'] === true,
+        forwardedHops: hopsFlag ? Number(hopsFlag) : undefined,
+        recordsToken: flags['records-endpoint'] === true ? process.env.HARNESS_RECORDS_TOKEN : undefined,
         asnDbPath: str(flags['asn-db']),
         rdns: flags['no-rdns'] !== true,
         webBotAuth: flags['no-web-bot-auth'] !== true,

@@ -23,6 +23,8 @@ Every record says where its traffic came from. Only `real_agent` records show wh
 | `driven_browser` | Real Chromium driven by Playwright with the profile; real sensor | Synthetic |
 | `real_agent` | A real agent or crawler opened the cell URL | Real lookups (ASN table, reverse DNS); the address itself is not stored |
 
+Real-agent runs can be served from a temporary Render service; `serve` has `--forwarded-hops` and `--records-endpoint` for it (DEC-030, [REAL_AGENT_RUNS.md](REAL_AGENT_RUNS.md)).
+
 Synthetic network facts: the harness cannot send traffic from a vendor's network, so it assigns an address and the lookups the ingestion server would have produced. Cells marked `vendor_published` get an address inside the vendor's bundled range, so vendor-range verification really runs. A cell names the published list it uses (`rangeList`, for example OAI-SearchBot or ChatGPT-User) and gets an address from a range only that list contains, where one exists (DEC-028). Other addresses come from the documentation blocks 203.0.113.0/24 (datacenter) and 198.51.100.0/24 (residential), so a synthetic record cannot be mistaken for a real visitor.
 
 The browser driver does not drive cells whose true label is a person, unless `--browser-human-cells` is given. A scripted browser is not a person, and labeling it human would teach the decision model the wrong thing. Those cells use the simulated driver.

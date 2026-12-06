@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { AddressInfo } from 'node:net';
 import { createTrafficPulseMiddleware } from '@trafficpulse/middleware/express';
 import { pickForwardedHeaders } from '@trafficpulse/classifier';
@@ -41,6 +42,17 @@ export interface TestSiteOptions {
   host?: string;
   /** Trust X-Forwarded-For (only behind a tunnel or proxy you run). */
   trustForwardedFor?: boolean;
+  /**
+   * With trustForwardedFor: how many proxies of your own sit in front of the site. The client
+   * address is the entry that many places from the right (1 = rightmost). Entries to its left
+   * are client-controlled and never used. A header with fewer entries is ignored and the connection's own address is used.
+   */
+  forwardedHops?: number;
+  /**
+   * Serves the records file at GET /_records to a caller that sends `Authorization: Bearer <token>`.
+   * Off unless both are set. The token must be at least 24 characters. Nothing is written to the log.
+   */
+  records?: { token: string; file: string };
   /** Called when a visit's observations change. */
   onObservation?: (visit: VisitObservations) => void;
 }
@@ -141,6 +153,8 @@ export class TestSite {
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url || '/', 'http://site.invalid');
 
+    if (url.pathname === '/_records' && this.opts.records) return void this.serveRecords(req, res);
+
     if (url.pathname === '/api/v1/events') {
       if (req.method === 'OPTIONS') return void res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST, OPTIONS' }).end();
       if (req.method !== 'POST') return void res.writeHead(405).end();
@@ -170,9 +184,40 @@ export class TestSite {
       return void res.end();
     }
 
+    this.pinForwardedFor(req);
     await new Promise<void>((resolve) => this.middleware!(req, res, resolve));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(page(parsed));
+  }
+
+  /** Keeps only the client address from X-Forwarded-For, chosen by the number of trusted proxies. */
+  private pinForwardedFor(req: http.IncomingMessage): void {
+    if (!this.opts.trustForwardedFor) return;
+    const raw = req.headers['x-forwarded-for'];
+    if (typeof raw !== 'string') return;
+    const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+    const hops = Math.max(1, Math.floor(this.opts.forwardedHops ?? 1));
+    // Too few entries: blank the header, so the middleware uses the connection's own address.
+    req.headers['x-forwarded-for'] = parts.length >= hops ? parts[parts.length - hops] : '';
+  }
+
+  private serveRecords(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const cfg = this.opts.records!;
+    const header = String(req.headers.authorization || '');
+    const given = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const a = createHash('sha256').update(given).digest();
+    const b = createHash('sha256').update(cfg.token).digest();
+    if (req.method !== 'GET' || cfg.token.length < 24 || !timingSafeEqual(a, b)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+      return;
+    }
+    let body = '';
+    try {
+      body = readFileSync(cfg.file, 'utf8');
+    } catch {
+      body = '';
+    }
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' }).end(body);
   }
 
   private record(body: string, transportHeaders: Record<string, string>): void {

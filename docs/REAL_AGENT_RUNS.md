@@ -12,6 +12,40 @@ Expect a few dozen events per run. That is enough to read what each agent sends.
   - Add `--trust-forwarded-for` so each visit gets the visitor's address and not the tunnel's. Only do this behind a proxy you control.
 - The IP-to-ASN table, for network type: download `https://iptoasn.com/data/ip2asn-combined.tsv.gz` to `packages/harness/data/asn/ip2asn-combined.tsv.gz`. Without it every network type is `unknown`.
 
+## Option: a temporary test site on Render
+
+You can host the test site on Render instead of a tunnel from your machine (DEC-030). Nothing is created until you decide to run the agents. Keep it temporary: pull the records, then delete the service.
+
+What to know first:
+
+- A free web service spins down after 15 minutes without traffic and loses its local files when it does. It has no persistent disk and no SSH. Pull the records (below) after every run, and expect to lose any not pulled before an idle spin-down. A paid instance stays up; check Render's current price before choosing one. A persistent disk needs a paid plan.
+- The repository is public, so Render needs no GitHub access to build it.
+- Render holds the raw requests of your test visits while the service exists, and its own logs record requests. Use it for your own devices and agents only.
+
+Steps (the build and start commands were run from a fresh clone with the table stubbed out):
+
+1. Choose a random run id and a records token. Keep both private; the run id is what names the pages.
+   ```bash
+   RUN=r$(date +%Y%m%d)-$(openssl rand -hex 6)
+   TOKEN=$(openssl rand -hex 24)
+   ```
+2. Create a web service from this repository. Set the environment variables `NODE_VERSION` to `22` and `HARNESS_RECORDS_TOKEN` to the token (as a secret, never in the repository). Build command, which builds only what `serve` needs and downloads the ASN table:
+   ```bash
+   npm ci && npm run build -w packages/classifier -w packages/middleware -w packages/harness && mkdir -p packages/harness/data/asn && curl -sSL https://iptoasn.com/data/ip2asn-combined.tsv.gz -o packages/harness/data/asn/ip2asn-combined.tsv.gz
+   ```
+   Start command (replace the name and the run id):
+   ```bash
+   node packages/harness/dist/harness/src/cli.js serve --host 0.0.0.0 --port $PORT --public-url https://<name>.onrender.com --trust-forwarded-for --forwarded-hops 1 --records-endpoint --run-id <run id> --asn-db packages/harness/data/asn/ip2asn-combined.tsv.gz --out /tmp/real.jsonl
+   ```
+3. Check the client address first. Open one cell URL from your own phone or laptop, wait about 15 seconds (a visit is written 10 seconds after the last tier arrives), pull the records (step 6) and run `inspect` on them. The network type and AS number must be those of your own connection. If they are Render's or Cloudflare's, raise `--forwarded-hops` by one in the start command and try again. Do not start an agent run until this matches. Remove these test visits by visit id (see "Read the results").
+4. Make the links file on your machine. Run `serve` locally with the same `--run-id` and the same `--public-url`, then stop it. It writes `data/harness/<run id>-links.html`. Open that file and give each agent its URL.
+5. Before each run, open the site yourself. A free service that has spun down answers with a loading page for about a minute, and answers `/robots.txt` with "Disallow: /" itself, so an agent that arrives then sees Render's page and not the harness. Wait until a cell URL loads.
+6. Pull the records after each run, from your machine:
+   ```bash
+   curl -sS -H "Authorization: Bearer $TOKEN" https://<name>.onrender.com/_records -o data/harness/real-1.jsonl
+   ```
+7. When all runs are done and pulled, delete the service. That removes the records on Render.
+
 ## Start the server
 
 ```bash
@@ -21,7 +55,7 @@ npm run harness -- serve --port 8787 --public-url https://<your-public-host> --t
 
 It prints where it wrote the links file (`data/harness/<runId>-links.html`). Open that file on your machine. It groups the URLs by run and gives the instruction for each. The file is never served: the public site has no page that lists the cell URLs, because a crawler that followed them would add visits with the wrong label.
 
-`/robots.txt` on the test site allows everything, so agents that honor robots.txt will not refuse the pages.
+`/robots.txt` on the test site allows everything while it runs, so agents that honor robots.txt will not refuse the pages. A free Render service that has spun down answers it with "Disallow: /" itself.
 
 ## The runs
 
