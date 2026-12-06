@@ -246,6 +246,78 @@ paths:
         '403': { description: Role too low or site not in the token's sites. }
         '404': { description: Unknown site. }
 
+  /api/v1/admin/alerts:
+    get:
+      summary: List alert rules
+      description: Admin role. Rules with state, last value, last error and the webhook origin (never the full URL). DEC-044, docs/ALERTS.md.
+      security:
+        - BearerAuth: []
+      responses:
+        '200': { description: "`{ rules: [...] }`" }
+        '403': { description: Not an admin. }
+    post:
+      summary: Create an alert rule
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, threshold, url]
+              properties:
+                name: { type: string }
+                kind: { type: string, enum: [count, share, spike] }
+                threshold: { type: number }
+                url: { type: string, description: Webhook URL. https in production; no private or local hosts. }
+                format: { type: string, enum: [json, slack] }
+                siteId: { type: string, nullable: true }
+                filter:
+                  type: object
+                  description: Any of actorType, trafficCategory, verificationStatus, signatureStatus, vendorId, agentMode, networkType.
+                  additionalProperties: { type: string }
+                windowMin: { type: integer, minimum: 5, maximum: 1440 }
+                minEvents: { type: integer, minimum: 1 }
+                cooldownMin: { type: integer, minimum: 0 }
+                enabled: { type: boolean }
+      responses:
+        '201': { description: "`{ success, rule }`" }
+        '400': { description: Invalid rule or webhook URL. }
+    patch:
+      summary: Change an alert rule
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: "`{ success, rule }`" }
+        '400': { description: Invalid change. }
+        '404': { description: Unknown rule. }
+    delete:
+      summary: Delete an alert rule
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Deleted. }
+        '404': { description: Unknown rule. }
+
+  /api/v1/admin/alerts/test:
+    post:
+      summary: Send a test alert message
+      description: Admin role. Sends a message with status test and the rule's current value.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Sent. }
+        '400': { description: The webhook URL is no longer allowed by the current settings. }
+        '404': { description: Unknown rule. }
+        '502': { description: The webhook did not accept the message. }
+
   /api/v1/admin/known-facts:
     get:
       summary: List known facts

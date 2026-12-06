@@ -294,7 +294,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 - [x] Calibrated probabilities: the exporter fits and measures a calibration with whole groups held out, and `DECISION_MODEL_CONFIDENCE=model` replaces heuristic confidence with it (`confidenceType: calibrated`). Off by default: on the synthetic harness data the calibrated tree model does little better than the majority class, so confidence stays heuristic until real labeled traffic shows otherwise (DEC-040).
 - [x] Accuracy per integration tier: `harness accuracy` reports it per provenance and true class with cell-level confidence intervals, and [docs/ACCURACY.md](docs/ACCURACY.md) publishes it. The published numbers come from simulated harness traffic and are labeled as such; figures for real traffic wait for confirmed real-agent runs (DEC-041). Tier 3 is not measured yet.
 - [x] SSO / RBAC: viewer, analyst and admin roles; site-scoped API tokens; SSO through an identity-aware proxy that forwards a signed JWT; an audit log of admin-API changes (DEC-042).
-- [ ] Data exports to warehouses, alerting.
+- [x] Data exports to warehouses: an NDJSON or CSV download and an hourly upload to S3-compatible storage that BigQuery, Snowflake and others load (DEC-043, [docs/EXPORTS.md](docs/EXPORTS.md)). Alerting: count, share and spike rules sent to webhooks or Slack, with counts only (DEC-044, [docs/ALERTS.md](docs/ALERTS.md)). Neither has been tested against a real provider yet.
 
 [ROADMAP.md](ROADMAP.md) lists the foundation work already completed and a backlog of items outside these phases.
 

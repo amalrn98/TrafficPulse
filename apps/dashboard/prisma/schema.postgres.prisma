@@ -229,3 +229,28 @@ model ExportCursor {
   exportedUntil DateTime
   updatedAt     DateTime @updatedAt
 }
+
+/// Alert rules (DEC-044). Messages carry counts only, never visitor data.
+model AlertRule {
+  id             String    @id @default(cuid())
+  name           String
+  siteId         String?   // null: all sites
+  kind           String    // 'count' | 'share' | 'spike'
+  filter         String?   // JSON object of event field -> value
+  windowMin      Int
+  threshold      Float
+  minEvents      Int       @default(20)
+  cooldownMin    Int       @default(60)
+  url            String    // webhook URL; its path can hold a secret, so the API never returns it
+  format         String    @default("json") // 'json' | 'slack'
+  enabled        Boolean   @default(true)
+  state          String    @default("ok") // 'ok' | 'firing'
+  lastValue      Float?
+  lastCount      Int?
+  lastCheckedAt  DateTime?
+  lastNotifiedAt DateTime?
+  lastError      String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
