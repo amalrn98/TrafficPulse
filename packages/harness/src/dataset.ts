@@ -57,6 +57,14 @@ export interface TierView {
   transportHeaders?: Record<string, string>;
 }
 
+export interface BrowserRecord {
+  variant: 'plain' | 'stealth';
+  /** Names of the patches applied (stealth only). */
+  patches?: string[];
+  chromium: string;
+  headless: boolean;
+}
+
 export interface HarnessRecord {
   schema: typeof DATASET_SCHEMA;
   runId: string;
@@ -64,6 +72,8 @@ export interface HarnessRecord {
   visitId: string;
   recordedAt: string;
   provenance: Provenance;
+  /** Driven-browser rows only: which browser ran and whether it was patched. Stealth rows are kept apart from plain ones. */
+  browser?: BrowserRecord;
   label: GroundTruth;
   network: {
     /** Present only for synthetic addresses. Real addresses are never stored. */
@@ -100,6 +110,7 @@ export function buildRecord(args: {
   visit: VisitObservations;
   label: GroundTruth;
   provenance: Provenance;
+  browser?: BrowserRecord;
   net: NetworkFacts;
   facts?: KnownFacts;
 }): HarnessRecord {
@@ -148,6 +159,7 @@ export function buildRecord(args: {
     visitId: visit.visitId,
     recordedAt: new Date().toISOString(),
     provenance,
+    ...(args.browser ? { browser: args.browser } : {}),
     label,
     network: {
       ip: net.ipSynthetic ? net.ip : undefined,

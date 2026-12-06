@@ -11,6 +11,7 @@ export * from './run';
 export * from './serve';
 export * from './drivers/simulated';
 export * from './drivers/browser';
+export * from './drivers/stealth';
 export * from './pilot';
 export * from './sessions';
 export * from './sessions-report';

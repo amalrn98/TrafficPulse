@@ -55,6 +55,14 @@ Filters: `--vendor openai,anthropic` (`none` selects the controls), `--mode`, `-
 
 To send the middleware payloads through a running TrafficPulse server as well (for example the production-build smoke test), add `--forward-url http://localhost:3123 --forward-site-id <siteId> --forward-api-key <key>`. Use a dedicated test site: the events are test traffic. The server does its own enrichment, so without an ASN table its network evidence differs from the harness record.
 
+### Stealth-patched browser (DEC-032)
+
+```bash
+npm run harness -- run --driver browser --browser-stealth --out data/harness/stealth.jsonl
+```
+
+Drives the same Chromium with the patches a stealth kit applies, for cells that are not people (a person does not patch their browser). Rows keep provenance `driven_browser` and carry `browser: { variant: 'stealth', patches, chromium, headless }`; plain driven rows carry `variant: 'plain'`. The report counts them as `driven_browser+stealth`, and the pilot rows carry `browserVariant` so scoring can split them. Keep stealth rows out of accuracy figures for the plain set. `--stealth-patches a,b` applies only some of the patches (`webdriver`, `chrome_object`, `plugins`, `languages`, `window_metrics`, `webgl_renderer`, `client_hints`, `native_tostring`). The patch script is in `src/drivers/stealth.ts`; it uses no stealth package.
+
 ### Real agents
 
 ```bash
@@ -253,3 +261,21 @@ What it shows:
 - **A vendor-less cloud agent on Linux is not recognized.** Its request is `unknown` and its session is `automation_tool` or `unknown`, not `ai_agent`, as for the Windows and macOS cloud cells.
 - **Overall:** first-request accuracy falls from 76.2% to 73.6% on the same data, and session accuracy from 76.2% to 73.6% (middleware only) and 74.5% (sensor site), with the new cells in. The weights are unchanged.
 - **The pilot does not see the claim cells.** It leaves out rows the fast path settles, and a declared User-Agent is settled by the fast path. On the 148-cell run (740 events, base features, trees only, local) evidence scoring is 71.5% and gradient-boosted trees 47.0%, whole groups held out. Not comparable with the older table (the data, the cells and the classifier version differ). The two undeclared-crawler cells share a User-Agent, so the pilot holds them out as one group.
+
+### Patched browser measurement (DEC-032)
+
+Same 148 cells, one event each, Chromium 158 headless, 36 driven non-human cells (35 agent browsers and one script). Combined view, classifier 3.4.6-evidence. A browser agent is labeled `ai_agent`, so no row below is correct; the table shows what the classifier calls them.
+
+| Browser | `automation_tool` | `unknown` | `human_browser` |
+| :--- | ---: | ---: | ---: |
+| Plain | 36 | 0 | 0 |
+| `webdriver` and `client_hints` only | 36 | 0 | 0 |
+| All patches except `native_tostring` | 11 | 25 | 0 |
+| All patches | 1 | 14 | 21 |
+
+- **None of the three DEC-021 checks fires on a plain browser.** `navigatorConsistency`, `languagesPresent` and `windowConsistency` are true in every plain row. They matter only when a patch is visible.
+- **What labels a plain driven browser is `webdriver` and the client hints.** Headless Chromium sends a `HeadlessChrome` brand in `Sec-CH-UA`, which no page script can change. Patching only the JavaScript signals changes nothing (36 of 36 stay `automation_tool`, run before `client_hints` existed); a kit has to override the hints through the browser protocol too.
+- **The navigator check works when the patch is not covered.** Without the `toString` cover-up the check fires in all 36 rows and the label moves from `automation_tool` to `unknown` in 25 of them. With the cover-up it is true again, and 21 of 35 agent browsers are called `human_browser`. A kit that covers its overrides defeats the check. This is the measured limit of environment checks, as DEC-021 expected.
+- **Questions 2 and 4:** a patched browser on a datacenter or residential address with pointer behavior off looks like a person to this classifier. Agents in the person's own browser were already out of reach. Real kits differ from this patch set, so these counts are a floor for what a kit can do, not an estimate of real-agent traffic.
+- The simulated figures are unchanged (73.6% requests, 73.6% and 74.5% sessions).
+

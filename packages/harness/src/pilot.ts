@@ -82,6 +82,8 @@ export interface PilotRow {
   cellId: string;
   visitId: string;
   provenance: string;
+  /** Driven-browser rows: plain or stealth. Absent for other provenances. */
+  browserVariant?: string;
   label: { actorType: string; mode: string; platform: string; vendor: string };
   /** The classifier's answer for this view. */
   baseline: {
@@ -267,6 +269,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
       cellId: r.cellId,
       visitId: r.visitId,
       provenance: r.provenance,
+      ...(r.browser ? { browserVariant: r.browser.variant } : {}),
       label: { actorType: r.label.actorType, mode: r.label.mode, platform: r.label.platform, vendor: r.label.vendor },
       baseline: {
         actorType: baseline.actorType,

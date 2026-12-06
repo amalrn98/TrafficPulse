@@ -71,7 +71,7 @@ Each URL redirects to a fresh visit, so every page view is recorded on its own. 
 
 The cells in each group were chosen so that the label is true for a real visit. Cells whose label claims a search, social or AI-answer referrer, and cells for people on a default install with behavior off, are left out. An agent opened on a bare URL sends no referrer, and the test site always turns behavior on.
 
-A stealth-patched Playwright run is not part of these runs. Records from `serve` are marked `real_agent`, and a driven browser is not a real agent. It is a follow-up for the browser driver (ROADMAP.md).
+A stealth-patched Playwright run is not part of these runs. Records from `serve` are marked `real_agent`, and a driven browser is not a real agent. The browser driver has its own option, `run --driver browser --browser-stealth` (DEC-032, docs/HARNESS.md), which marks rows `driven_browser` with `browser.variant: 'stealth'`.
 
 ## Read the results
 

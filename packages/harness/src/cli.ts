@@ -12,6 +12,7 @@ import { renderLinksHtml } from './real-runs';
 import { runSessions } from './sessions';
 import { renderSessionComparison, renderSessionsMarkdown } from './sessions-report';
 import { TrafficMode } from './types';
+import { STEALTH_PATCH_NAMES, StealthPatch } from './drivers/stealth';
 
 const USAGE = `Usage: trafficpulse-harness <command> [options]
 
@@ -36,6 +37,8 @@ run:
   --out <file.jsonl>           Default data/harness/<runId>.jsonl
   --report <file.md>           Also write a coverage report
   --browser-human-cells        Drive human-labeled cells with the browser too
+  --stealth-patches a,b        With --browser-stealth: only these patches (default all: webdriver, chrome_object, plugins, languages, window_metrics, webgl_renderer, client_hints, native_tostring)
+  --browser-stealth            With --driver browser: patch the browser like a stealth kit (cells that are not people). Rows are marked browser.variant stealth
   --forward-url <url> --forward-site-id <id> --forward-api-key <key>
                                Also send each middleware payload to a TrafficPulse server
 sessions:
@@ -110,6 +113,19 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'run': {
+      if (flags['browser-stealth'] === true && str(flags.driver) !== 'browser') {
+        log('--browser-stealth needs --driver browser.');
+        return 2;
+      }
+      let stealthPatches: StealthPatch[] | undefined;
+      if (str(flags['stealth-patches'])) {
+        stealthPatches = str(flags['stealth-patches'])!.split(',').map((x) => x.trim()) as StealthPatch[];
+        const bad = stealthPatches.filter((n) => !(STEALTH_PATCH_NAMES as readonly string[]).includes(n));
+        if (flags['browser-stealth'] !== true || bad.length) {
+          log(bad.length ? `Unknown stealth patch: ${bad.join(', ')}` : '--stealth-patches needs --browser-stealth.');
+          return 2;
+        }
+      }
       const runId = newRunId();
       const out = resolve(str(flags.out) || `data/harness/${runId}.jsonl`);
       const forward =
@@ -123,6 +139,8 @@ async function main(): Promise<number> {
         repeat: Number(str(flags.repeat) || 1),
         outPath: out,
         browserForHumanCells: flags['browser-human-cells'] === true,
+        stealth: flags['browser-stealth'] === true,
+        stealthPatches,
         trackerScriptPath: str(flags.tracker),
         forward,
         log,
