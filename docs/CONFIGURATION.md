@@ -17,7 +17,7 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `INGEST_SITE_RPS` | Number | `300` | Sustained ingestion rate ceiling per site (requests per second). |
 | `INGEST_SITE_BURST` | Number | `1200` | Burst allowance for the per-site ingestion ceiling. |
 | `POSTGRES_PASSWORD` | String | *Required for docker compose* | Password for the bundled PostgreSQL service. `docker-compose.yml` builds `DATABASE_URL` from it. |
-| `REDIS_URL` | String | *None* | Redis connection string. Used for distributed rate limiting, the shared Web Bot Auth nonce table and the ingest queue. |
+| `REDIS_URL` | String | *None* | Redis connection string (Redis 6.2 or later: the nonce store uses `SET ... PXAT` and the queue uses `XPENDING ... IDLE`). Used for distributed rate limiting, the shared Web Bot Auth nonce table and the ingest queue. |
 | `INGEST_MODE` | `inline` / `queue` | `inline` | `queue` sends accepted events to a Redis Stream and answers `202`; needs `REDIS_URL`. The job holds the unmasked IP while queued (DEC-036). |
 | `INGEST_WORKER` | Boolean | `false` | Starts the queue worker in this server process. |
 | `INGEST_QUEUE_MAX_LENGTH` | Number | `100000` | At this many queued jobs the route processes events inline. |

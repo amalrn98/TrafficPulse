@@ -7,7 +7,7 @@ import createJiti from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const jiti = createJiti(__dirname);
-const { ClickHouseSink, createTableSql, rowFromEvent, sinkFromEnv } = jiti(resolve(__dirname, '../src/lib/clickhouse.ts'));
+const { ClickHouseSink, createTableSql, rowFromEvent, sinkFromEnv, chTime } = jiti(resolve(__dirname, '../src/lib/clickhouse.ts'));
 
 function row(i) {
   return rowFromEvent(
@@ -85,4 +85,22 @@ test('the table TTL follows the retention days, names are validated, and it is o
 test('the row has no raw IP or header fields', () => {
   const keys = Object.keys(row(1));
   assert.ok(!keys.some((k) => /^(ip|user_agent|headers|referer)$/.test(k)));
+});
+
+test('timestamps use the format ClickHouse parses by default', () => {
+  assert.strictEqual(chTime(new Date('2026-01-01T00:00:00.123Z')), '2026-01-01 00:00:00.123');
+  assert.strictEqual(row(1).ts, '2026-01-01 00:00:00.000');
+});
+
+test('the TTL is set on every start and a site can be deleted', async () => {
+  const { srv, seen, url } = await server((_s, res) => res.end('Ok.'));
+  const sink = new ClickHouseSink({ url, retentionDays: 20, batchSize: 1 });
+  sink.add(row(1));
+  await sink.flush();
+  assert.ok(seen.some((r) => r.url.includes('MODIFY TTL') && r.url.includes('INTERVAL 20 DAY')));
+  sink.add({ ...row(2), site_id: 'gone' });
+  await sink.deleteSite('gone');
+  assert.ok(seen.some((r) => r.url.includes("DELETE WHERE site_id = 'gone'")));
+  await assert.rejects(() => sink.deleteSite("x' OR 1=1 --"));
+  srv.closeAllConnections?.(); srv.close();
 });

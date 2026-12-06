@@ -73,7 +73,7 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).
 - [x] Redis-backed rate limiting (existing) and deduplication through idempotency keys, for multi-instance deployments.
 - [ ] Load-test the ingest queue and worker, and test the ClickHouse sink against a real ClickHouse (DEC-036, DEC-037).
-- [ ] Move dashboard reads to ClickHouse when the event volume needs it, and delete a site's rows there when its data is deleted.
+- [ ] Move dashboard reads to ClickHouse when the event volume needs it,.
 - [ ] Queue mode privacy: decide with the owner whether raw IPs in Redis are acceptable, or hash or truncate the address before queueing and give up the network checks that need it (DEC-036).
 - [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
 - [ ] Multi-region deployment guide with read replicas.

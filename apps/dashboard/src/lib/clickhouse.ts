@@ -177,6 +177,10 @@ export class ClickHouseSink {
       if (!this.tableReady) {
         await this.post(`CREATE DATABASE IF NOT EXISTS ${this.database}`, '');
         await this.post(createTableSql(this.database, this.table, this.cfg.retentionDays), '');
+        // CREATE TABLE IF NOT EXISTS leaves an old TTL in place, so set it every start.
+        if (this.cfg.retentionDays > 0) {
+          await this.post(`ALTER TABLE ${this.database}.${this.table} MODIFY TTL toDateTime(ts) + INTERVAL ${Math.floor(this.cfg.retentionDays)} DAY`, '');
+        }
         this.tableReady = true;
       }
       const batch = this.buffer.slice(0, this.cfg.batchSize);
@@ -196,9 +200,25 @@ export class ClickHouseSink {
     }
   }
 
+  /**
+   * Deletes a site's rows (used when the site's data is deleted). Rows still in the
+   * buffer for that site are dropped too. Throws when ClickHouse refuses, so the caller can say so.
+   */
+  async deleteSite(siteId: string): Promise<void> {
+    this.buffer = this.buffer.filter((r) => r.site_id !== siteId);
+    // Site ids are letters, digits, underscore, dash and dot; anything else is refused instead of escaped.
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(siteId)) throw new Error('clickhouse: unsupported site id');
+    await this.post(`ALTER TABLE ${this.database}.${this.table} DELETE WHERE site_id = '${siteId}' SETTINGS mutations_sync = 1`, '');
+  }
+
   get buffered(): number {
     return this.buffer.length;
   }
+}
+
+/** ClickHouse's default parser wants 'YYYY-MM-DD HH:MM:SS.mmm', not an ISO string with T and Z. */
+export function chTime(d: Date): string {
+  return d.toISOString().replace('T', ' ').replace('Z', '');
 }
 
 export function rowFromEvent(
@@ -209,7 +229,7 @@ export function rowFromEvent(
   return {
     event_id: event.id,
     site_id: event.siteId,
-    ts: Number.isNaN(ts.getTime()) ? new Date().toISOString() : ts.toISOString(),
+    ts: chTime(Number.isNaN(ts.getTime()) ? new Date() : ts),
     path: event.path,
     method: event.method || '',
     actor_type: p.actorType,

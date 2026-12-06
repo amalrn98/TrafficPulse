@@ -57,6 +57,13 @@ For high-throughput deployments (>= 1,000 requests / sec):
 0 2 * * * curl -X POST http://localhost:3000/api/v1/admin/retention/prune -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 
+## Queue Mode and ClickHouse (optional)
+
+Both are off by default. Redis 6.2 or later is required for the shared nonce table and the queue.
+
+- **Queue**: set `REDIS_URL`, `INGEST_MODE=queue` and `INGEST_WORKER=true` on at least one server process. A process with `INGEST_WORKER=true` reads jobs; processes without it only add them. Run extra workers by starting more processes with the same Redis. Jobs wait in Redis with the visitor's unmasked IP, so protect Redis (password, `rediss://`, private network) and read the queue section of [PRIVACY.md](PRIVACY.md) first. Failed jobs end in the `tp:ingest:dead` stream.
+- **ClickHouse**: set `CLICKHOUSE_URL` (and user and password). The table and its retention TTL are created and updated at startup. Dashboard reads still use the main database.
+
 ## Kubernetes Deployment
 
 Pre-configured Kubernetes manifests are provided in `deploy/kubernetes/trafficpulse.yaml` (it creates the `trafficpulse` namespace).

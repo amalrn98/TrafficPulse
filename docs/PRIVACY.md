@@ -149,9 +149,9 @@ Review items keep up to 5 sample requests each: time, path, method, User-Agent, 
 
 ## Queue Mode and the Analytics Copy
 
-With `INGEST_MODE=queue`, an accepted event waits in Redis before it is processed, and the waiting job holds the visitor's unmasked IP address (the network checks need it). The address is masked before anything is stored in the database. The queue is off by default; turning it on is an owner decision (DEC-036). Use `rediss://`, a password, and no disk persistence if you do not want raw addresses to reach disk. Jobs are deleted after processing, and the dead-letter stream holds no IP, headers or User-Agent.
+With `INGEST_MODE=queue`, an accepted event waits in Redis before it is processed, and the waiting job holds the visitor's unmasked IP address (the network checks need it), the User-Agent and the allowlisted visitor headers (accept, client hints, fetch metadata, signature headers and so on; never cookies or Authorization). The address is masked before anything is stored in the database. The queue is off by default; turning it on is an owner decision (DEC-036). Use `rediss://`, a password, and no disk persistence if you do not want raw addresses to reach disk. Jobs are deleted after processing, and the dead-letter stream holds no IP, headers or User-Agent.
 
-With `CLICKHOUSE_URL`, a copy of each event goes to ClickHouse with the masked IP, no User-Agent, referer, headers or evidence. Its table expires rows after `RETENTION_DAYS`. Deleting a site's data from the main database does not delete the copy (ROADMAP).
+With `CLICKHOUSE_URL`, a copy of each event goes to ClickHouse with the masked IP, no User-Agent, referer, headers or evidence. Its table expires rows after `RETENTION_DAYS`. Deleting a site's data also deletes its rows there.
 
 ## What TrafficPulse Does NOT Do
 

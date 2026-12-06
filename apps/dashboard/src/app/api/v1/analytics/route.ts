@@ -1,3 +1,4 @@
+import { getClickHouseSink } from '@/lib/clickhouse';
 import { NextRequest, NextResponse } from 'next/server';
 import { dbStore } from '@/lib/db';
 import { verifyAdminAuth } from '@/lib/auth';
@@ -147,7 +148,19 @@ export async function DELETE(req: NextRequest) {
     }
 
     const res = await dbStore.deleteSiteEvents(siteId);
-    return NextResponse.json({ success: true, deletedEvents: res.count });
+    // The optional ClickHouse copy must go too, or the deletion would be incomplete.
+    let analyticsCopyDeleted: boolean | undefined;
+    const sink = getClickHouseSink();
+    if (sink) {
+      try {
+        await sink.deleteSite(siteId);
+        analyticsCopyDeleted = true;
+      } catch (err) {
+        analyticsCopyDeleted = false;
+        console.error('ClickHouse deletion error:', err instanceof Error ? err.message : String(err));
+      }
+    }
+    return NextResponse.json({ success: analyticsCopyDeleted !== false, deletedEvents: res.count, analyticsCopyDeleted }, { status: analyticsCopyDeleted === false ? 502 : 200 });
   } catch (err: unknown) {
     console.error('Data deletion error:', err instanceof Error ? err.message : String(err));
     return NextResponse.json(

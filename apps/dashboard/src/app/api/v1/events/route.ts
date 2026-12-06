@@ -7,6 +7,7 @@ import { processEvent, IngestJob } from '@/lib/pipeline';
 import { getQueue } from '@/lib/queue';
 import { logger } from '@/lib/logger';
 import { metricsRegistry } from '@/lib/metrics';
+import { pickForwardedHeaders, readHeader } from '@trafficpulse/classifier';
 import { randomUUID } from 'crypto';
 import { isIP } from 'net';
 
@@ -234,7 +235,10 @@ export async function POST(req: NextRequest) {
     const queue = getQueue();
     if (queue) {
       try {
-        const queued = await queue.enqueue(job);
+        // Only the allowlisted headers go into Redis (never cookies or Authorization). The
+        // classifier reads nothing else, so the label is the same as in inline mode.
+        const queuedHeaders = headerRecord ? pickForwardedHeaders((n) => readHeader(headerRecord, n)) : undefined;
+        const queued = await queue.enqueue({ ...job, headerRecord: queuedHeaders });
         return NextResponse.json(
           { success: true, queued: true, idempotencyKey: queued.idempotencyKey },
           { status: 202, headers: corsHeaders }
