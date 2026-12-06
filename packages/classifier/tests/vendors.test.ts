@@ -116,3 +116,20 @@ test('Google-Agent: both documented User-Agent strings are declared browser agen
   const chrome = TrafficClassifier.classify({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', ip: '203.0.113.5' });
   assert.notStrictEqual(chrome.botIdentifier, 'Google-Agent');
 });
+
+test('Google-Agent: signature result decides the status, a failed signature is not hidden by the rule match', () => {
+  const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent) Chrome/131.0.0.0 Safari/537.36';
+  const sig = (status: 'verified' | 'invalid' | 'replayed') => TrafficClassifier.classify({ userAgent, ip: '203.0.113.5', enrichment: { signature: { agent: 'https://agent.bot.goog', keyid: 'k', status } } });
+  const ok = sig('verified');
+  assert.strictEqual(ok.verificationStatus, 'verified');
+  assert.ok(ok.reasonCodes.includes('SIGNED_AGENT_VERIFIED'));
+  for (const status of ['invalid', 'replayed'] as const) {
+    const r = sig(status);
+    assert.strictEqual(r.verificationStatus, 'unverified', status);
+    assert.ok(r.reasonCodes.includes('SIGNED_AGENT_FAILED'), status);
+    assert.ok(r.evidence.includes(`web_bot_auth_${status}:https://agent.bot.goog`), status);
+  }
+  // Range verification is family wide (DEC-028): a Googlebot address verifies this User-Agent too
+  const ranged = TrafficClassifier.classify({ userAgent, ip: '2001:4860:4801:10::5' });
+  assert.strictEqual(ranged.verificationStatus, 'verified');
+});
