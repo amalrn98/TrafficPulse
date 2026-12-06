@@ -231,9 +231,10 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
   const [top, second] = ranked;
   const decisive = scores[top] >= LABEL_THRESHOLD && scores[top] - scores[second] >= LABEL_MARGIN;
   // A request label below the 0.60 minimum (a declared agent that is not verified, 0.55) was already
-  // accepted by the fast path. The session keeps it when every page view carries that same label, it still
-  // leads with the margin, and session evidence does not point elsewhere. Its confidence stays the request's.
-  const kept = decisive ? undefined : keptRequestLabel(contributing, top, scores[top] - scores[second]);
+  // accepted by the fast path. The session keeps it when every page view carries that same label and it
+  // still leads the session scores by the margin. Session evidence may have fired; it just did not move
+  // the top class off the label. The confidence is the lower of the requests' and the session's own score.
+  const kept = decisive ? undefined : keptRequestLabel(contributing, top, scores[top], scores[top] - scores[second]);
 
   const evidence = [
     ...codes.map((c) => `session:${c}`),
@@ -255,14 +256,14 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
 /**
  * The label every page view carries, when that label is below the session minimum only because the
  * request's own confidence is. Returns nothing when the views disagree, when any has scores (evidence
- * scoring already applied the threshold to those), or when the session scores lead elsewhere.
+ * scoring already applied the threshold to those), or when the label is not the top session class by the margin.
  */
-function keptRequestLabel(events: readonly SessionEventInput[], top: ScoredClass, margin: number): { actorType: ActorType; confidence: number } | undefined {
+function keptRequestLabel(events: readonly SessionEventInput[], top: ScoredClass, topScore: number, margin: number): { actorType: ActorType; confidence: number } | undefined {
   if (!events.length || margin < LABEL_MARGIN) return undefined;
   const label = events[0].actorType;
   if (label === 'unknown' || label !== top) return undefined;
   if (!events.every((e) => e.actorType === label && !(e.scores && SCORED_CLASSES.some((c) => (e.scores![c] || 0) > 0)))) return undefined;
-  return { actorType: label, confidence: round(Math.min(...events.map((e) => e.confidence), SESSION_CONFIDENCE_CAP)) };
+  return { actorType: label, confidence: round(Math.min(...events.map((e) => e.confidence), topScore, SESSION_CONFIDENCE_CAP)) };
 }
 
 function round(n: number): number {
