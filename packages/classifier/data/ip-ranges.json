@@ -426,7 +426,7 @@
       ],
       "sourceUrl": "https://openai.com/gptbot.json",
       "fetchedAt": "2026-12-06",
-      "notes": "Official list from https://openai.com/gptbot.json (creationTime 2026-09-22). Replaced hand-written ranges that included non-OpenAI Microsoft/Azure space.",
+      "notes": "Official lists: GPTBot (https://openai.com/gptbot.json), OAI-SearchBot (https://openai.com/searchbot.json) and ChatGPT-User (https://openai.com/chatgpt-user.json). `cidrs` is the union of the three lists in `lists` (DEC-028). The Microsoft/Azure ranges that an earlier hand-written list included are not in these files.",
       "lists": {
         "GPTBot": {
           "sourceUrl": "https://openai.com/gptbot.json",
@@ -1296,7 +1296,7 @@
       ],
       "sourceUrl": "https://www.perplexity.ai/perplexitybot.json",
       "fetchedAt": "2026-12-06",
-      "notes": "DECISION: Perplexity source URL is best-effort. Human verification required (see docs/DECISIONS.md DEC-007). NOTE: not re-verified in the 2026-11 audit.",
+      "notes": "Official lists: PerplexityBot (https://www.perplexity.ai/perplexitybot.json) and Perplexity-User (https://www.perplexity.ai/perplexity-user.json). `cidrs` is the union of the two lists in `lists` (DEC-028). The two best-effort ranges that were here before were not in these files and were removed.",
       "lists": {
         "PerplexityBot": {
           "sourceUrl": "https://www.perplexity.ai/perplexitybot.json",

@@ -53,3 +53,16 @@ test('range lists: a claim from the same family but an address outside every lis
   assert.strictEqual(r.verificationStatus, 'unverified');
   assert.ok(!r.evidence.some((e) => e.startsWith('verified_list:')));
 });
+
+test('range lists: a claim from an address in another list of the same family still verifies, and the evidence names that list', () => {
+  // DEC-028: verification is family wide. The mismatch is visible in the evidence, not in the status.
+  const { ip } = addressOnlyIn('OpenAI', 'GPTBot');
+  const r = TrafficClassifier.classify({
+    userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot',
+    ip,
+  });
+  assert.strictEqual(r.botIdentifier, 'ChatGPT-User');
+  assert.strictEqual(r.verificationStatus, 'verified');
+  assert.ok(r.evidence.includes('verified_list:GPTBot'));
+  assert.ok(!r.evidence.includes('verified_list:ChatGPT-User'));
+});

@@ -103,7 +103,9 @@ async function main() {
       const cidrs = data ? extractCidrs(data) : [];
       if (cidrs.length === 0) continue;
       // A list's previous size, or the vendor's old single list when the lists do not exist yet.
-      const prev = vendor.lists?.[src.name]?.cidrs?.length ?? (multi && !vendor.lists ? 0 : vendor.cidrs?.length || 0);
+      // A list with no earlier version has no size to shrink from. A vendor that so far had one file
+      // (and no `lists`) uses that file's size for its first list only.
+      const prev = vendor.lists ? vendor.lists[src.name]?.cidrs?.length || 0 : multi && src !== sources[0] ? 0 : vendor.cidrs?.length || 0;
       validateCidrs(`${vendorName}/${src.name}`, cidrs, prev);
       results.push({ src, cidrs });
     }

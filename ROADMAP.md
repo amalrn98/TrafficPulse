@@ -73,4 +73,4 @@ Items from the earlier milestone list that are now part of the README phases: re
 - [ ] Phase 4: wire the default decision model into the dashboard behind one interface (trees on CPU, a hosted API only with opt-in, any model through `/v1/systemone`); fine-tune on real labeled traffic.
 - [x] Bundle the OAI-SearchBot and ChatGPT-User ranges so the claim cells can be told from the real agents (DEC-028). The claim cells are still labeled `ai_agent` by the request; only verification status tells them apart.
 - [ ] Decide whether a claim from an address in another list of the same family (a ChatGPT-User User-Agent from a GPTBot range) should stay `verified` or become `unverified` (DEC-028 keeps the family-wide match).
-- [ ] Re-fetch the Google, Bing and Anthropic lists with the refresh script from an environment that can reach those hosts (blocked in the build sandbox), and bundle Google's other published lists.
+- [ ] Re-fetch the Google and Bing lists with the refresh script from an environment that can reach those hosts (blocked in the build sandbox), and bundle Google's other published lists.
