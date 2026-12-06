@@ -36,6 +36,8 @@ export interface Prediction {
   actorType: string;
   actorName?: string;
   actorFamily: string;
+  /** Mode of a declared agent (for example search_index). */
+  agentMode?: string;
   verificationStatus: string;
   confidence: number;
   decidedBy?: string;
@@ -190,6 +192,7 @@ function summarize(c: ClassificationResult, referralType: string, referralSource
     actorType: c.actorType,
     actorName: c.actorName,
     actorFamily: c.actorFamily,
+    agentMode: c.agentMode,
     verificationStatus: c.verificationStatus,
     confidence: c.confidence,
     decidedBy: c.decidedBy,

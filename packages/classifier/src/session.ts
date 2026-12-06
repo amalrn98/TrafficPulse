@@ -30,6 +30,8 @@ export interface SessionEventInput {
    * a person who was never measured. Missing means observed.
    */
   interactionObserved?: boolean;
+  /** Mode of the declared agent that made the request (for example `search_index`), when it was one. */
+  agentMode?: string | null;
 }
 
 /**
@@ -107,6 +109,9 @@ const WEIGHTS: Record<SessionEvidenceCode, Partial<Record<ScoredClass, number>>>
 };
 
 const FLOOR = 0.01;
+
+/** Crawl evidence that also supports ai_agent for a session of declared search indexer requests. */
+const INDEXER_CRAWL_CODES: readonly SessionEvidenceCode[] = ['robots_txt', 'wide_crawl'];
 
 export function describeSession(events: readonly SessionEventInput[]): SessionFeatures {
   const sorted = [...events].sort((a, b) => a.timestamp - b.timestamp);
@@ -215,8 +220,12 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
     for (const c of SCORED_CLASSES) logit[c] += Math.log(d[c]) / Math.max(contributing.length, 1);
   }
   const codes = sessionEvidence(features, opts);
+  // Search indexers are labeled ai_agent (DEC-013), but they fetch robots.txt and crawl wide like any crawler,
+  // so for a session made only of declared indexer requests that evidence supports ai_agent too (DEC-026)
+  const indexer = contributing.length > 0 && contributing.every((e) => e.agentMode === 'search_index');
   for (const code of codes) {
-    for (const [c, w] of Object.entries(WEIGHTS[code]) as Array<[ScoredClass, number]>) logit[c] += w;
+    const weights = indexer && INDEXER_CRAWL_CODES.includes(code) ? { ...WEIGHTS[code], ai_agent: WEIGHTS[code].ai_crawler } : WEIGHTS[code];
+    for (const [c, w] of Object.entries(weights) as Array<[ScoredClass, number]>) logit[c] += w;
   }
 
   const max = Math.max(...SCORED_CLASSES.map((c) => logit[c]));
