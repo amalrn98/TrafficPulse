@@ -90,7 +90,7 @@ export const asnHolder = g.__tpAsn ?? new AsnHolder();
 export const rdnsVerifier =
   g.__tpRdns ?? new RdnsVerifier({ timeoutMs: Number(process.env.RDNS_TIMEOUT_MS || 300) });
 export const webBotAuthVerifier =
-  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000) });
+  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000), nonceCapacity: Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000) });
 if (process.env.NODE_ENV !== 'production') {
   g.__tpAsn = asnHolder;
   g.__tpRdns = rdnsVerifier;
@@ -116,7 +116,7 @@ export async function enrichRequest(args: {
    * requested. Only these can carry a Web Bot Auth signature; headers of the browser
    * sensor's own request belong to the sensor, not the visitor.
    */
-  signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number };
+  signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number; eventId?: string };
   facts: KnownFacts;
 }): Promise<EnrichmentResult> {
   const { facts } = args;

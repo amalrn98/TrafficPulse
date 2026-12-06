@@ -200,7 +200,7 @@ export class TrafficClassifier {
 
     // A signature that names an agent but fails verification
     const sig = meta.enrichment?.signature;
-    if (sig && (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired')) {
+    if (sig && (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired' || sig.status === 'replayed')) {
       evidence.push(`web_bot_auth_${sig.status}:${sig.agent || ''}`);
       reasonCodes.push(REASON_CODES.SIGNED_AGENT_FAILED);
       if (verificationStatus === 'claimed') {

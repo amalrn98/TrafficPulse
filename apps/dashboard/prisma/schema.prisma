@@ -66,7 +66,7 @@ model Event {
   agentMode          String?  // 'training_crawl' | 'search_index' | 'user_fetch' | 'browser_agent'
   // Phase 2 Web Bot Auth: outcome of the signature check, when the request was signed
   signatureAgent     String?  // Signature-Agent origin, e.g. 'https://chatgpt.com'
-  signatureStatus    String?  // 'verified' | 'invalid' | 'expired' | 'unknown_key' | 'unlisted_agent' | 'malformed' | 'unsupported' | 'error'
+  signatureStatus    String?  // 'verified' | 'invalid' | 'expired' | 'unknown_key' | 'replayed' | 'unlisted_agent' | 'malformed' | 'unsupported' | 'error'
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)

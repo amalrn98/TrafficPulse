@@ -263,7 +263,7 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
   const sig = meta.enrichment?.signature;
   if (sig) {
     const detail = sig.agent ? `${sig.status}:${sig.agent}` : sig.status;
-    if (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired') {
+    if (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired' || sig.status === 'replayed') {
       // Claims a known agent's signature that does not check out: a forgery or a replay.
       items.push({ id: 'signed_agent_failed', reasonCode: REASON_CODES.SIGNED_AGENT_FAILED, weights: WEIGHTS.signedAgentFailed, detail, actorName: 'Forged-Agent-Signature' });
     } else if (sig.status === 'unlisted_agent') {
