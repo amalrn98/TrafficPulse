@@ -236,7 +236,8 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
     if (cs.windowConsistency === false) {
       items.push({ id: 'inconsistent_window_metrics', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.inconsistentWindow });
     }
-    if (cs.hasPlugins === false && /Chrome\//.test(ua) && !/Edg\/|OPR\/|Mobile|Android/.test(ua)) {
+    // Android Chrome has no plugins and sends a Linux desktop UA in desktop mode: skip it when the hints say Android
+    if (cs.hasPlugins === false && /Chrome\//.test(ua) && !/Edg\/|OPR\/|Mobile|Android/.test(ua) && environment.hintOs !== 'android') {
       items.push({ id: 'desktop_chrome_without_plugins', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.desktopChromeNoPlugins, actorFamily: 'HeadlessBrowser' });
     }
     if (hasScriptedPointer(cs)) {

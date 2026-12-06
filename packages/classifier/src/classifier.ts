@@ -1,7 +1,7 @@
 import { BotRule } from './signatures';
 import { KnownFacts, getDefaultKnownFacts } from './facts/known-facts';
 import { ApprovedIdentifierFact } from './facts/types';
-import { collectEvidence, EvidenceItem, hasHumanInteraction } from './scoring/evidence';
+import { collectEvidence, EvidenceItem, hasHumanInteraction, hasScriptedPointer } from './scoring/evidence';
 import { combineEvidence, strongestFor } from './scoring/combine';
 import { ClientEnvironment, describeClientEnvironment } from './client-environment';
 import { vendorAgentForIdentifier } from './facts/vendors';
@@ -19,7 +19,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.4.0-evidence';
+export const CLASSIFIER_VERSION = '3.4.1-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {
@@ -217,7 +217,7 @@ export class TrafficClassifier {
     }
 
     const isHumanIdentity = identity.actorType === 'human_browser';
-    if (!isHumanIdentity && !verifiedOrigin && cs && ((cs.mouseEntropy || 0) > 1.2 || hasHumanInteraction(cs))) {
+    if (!isHumanIdentity && !verifiedOrigin && cs && !hasScriptedPointer(cs) && ((cs.mouseEntropy || 0) > 1.2 || hasHumanInteraction(cs))) {
       // A bot identity with human interaction signals: one of the two is false.
       evidence.push('conflicting_human_biometrics_on_bot_ua');
       reasonCodes.push(REASON_CODES.CONFLICTING_SIGNALS);

@@ -169,3 +169,27 @@ test('Tracker - Sends the visitor referrer and utm_source, not the beacon page',
     delete (global as any).location;
   }
 });
+
+test('Tracker - teardown removes capture listeners, and the click check runs in the capture phase', () => {
+  const attached: Array<{ type: string; handler: unknown; capture: boolean }> = [];
+  const captureOf = (o: unknown) => (typeof o === 'boolean' ? o : !!(o as any)?.capture);
+  const target = {
+    addEventListener: (type: string, handler: unknown, o?: unknown) => { attached.push({ type, handler, capture: captureOf(o) }); },
+    removeEventListener: (type: string, handler: unknown, o?: unknown) => {
+      const i = attached.findIndex((a) => a.type === type && a.handler === handler && a.capture === captureOf(o));
+      if (i >= 0) attached.splice(i, 1);
+    },
+  };
+  (global as any).window = { ...target, navigator: { userAgent: 'Mozilla/5.0 TestBrowser/1.0' }, localStorage: { getItem: () => null } };
+  (global as any).document = { addEventListener: () => {}, removeEventListener: () => {} };
+  try {
+    const tracker = new TrafficPulseTracker({ siteId: 'site_capture_01', autoTrack: false, respectDnt: false, enableBehavior: true });
+    assert.ok(attached.some((a) => a.type === 'pointermove' && a.capture));
+    assert.ok(attached.some((a) => a.type === 'click' && a.capture));
+    tracker.teardown();
+    assert.deepStrictEqual(attached, []);
+  } finally {
+    delete (global as any).window;
+    delete (global as any).document;
+  }
+});

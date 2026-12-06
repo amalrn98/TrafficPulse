@@ -295,7 +295,7 @@ def evaluate_open_models(open_rows, view, models):
 
 
 def run(rows_all, models=None):
-    result = {"views": {}, "excluded_hard": {}}
+    result = {"views": {}, "excluded_hard": {}, "provenances": sorted({r.get("provenance") or "unknown" for r in rows_all})}
     for view in VIEWS:
         rows = [r for r in rows_all if r["view"] == view]
         if not rows:
@@ -355,7 +355,11 @@ def render(res, src):
     w = L.append
     w("# Decision-model pilot report\n")
     w(f"Input: `{src}`. Leave-one-group-out: each fold holds out one vendor, one human platform or one script cell.\n")
-    w("Data is simulated and driven-browser traffic with synthetic network facts (DEC-011). Read every number as a check of the pipeline, not as accuracy on real traffic.\n")
+    provs = sorted(res.get("provenances") or [])
+    if "real_agent" in provs:
+        w(f"Provenance in this input: {', '.join(provs)}. Real-agent rows are few; simulated and driven-browser rows use synthetic network facts (DEC-011). Read the provenance breakdown before any total.\n")
+    else:
+        w(f"Provenance in this input: {', '.join(provs) or 'unknown'}. No real-agent rows: data is synthetic, with synthetic network facts (DEC-011). Read every number as a check of the pipeline, not as accuracy on real traffic.\n")
     for view, v in res["views"].items():
         b = v["baseline"]
         w(f"## View: {view}\n")
