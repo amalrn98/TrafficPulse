@@ -258,7 +258,7 @@ This table describes the code in this repository today.
 | Review queue and learning loop | Working | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
-| Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
+| Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees and the Gemini Decisions API (zero-shot) with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
 
 **Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and edge fingerprints (Phase 3) target the remaining gap.
 
