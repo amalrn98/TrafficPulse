@@ -409,7 +409,7 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.95,
   },
   {
-    pattern: /go-http-client|axios|node-fetch|got\//i,
+    pattern: /go-http-client|axios|node-fetch|got\/|undici|^node(\/[\d.]+)?$/i,
     identifier: 'Script-HTTP-Client',
     category: 'generic_bot',
     actorFamily: 'DeveloperTool',

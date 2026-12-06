@@ -31,7 +31,7 @@ export interface NetworkInfo {
 
 /** AS names that indicate servers rather than home or mobile users. */
 const HOSTING_NAME_PATTERN =
-  /\b(hosting|host|cloud|server|servers|datacenter|data center|data-center|colo|colocation|vps|dedicated|compute|cdn)\b/i;
+  /\b(hosting|host|cloud|clouds|server|servers|datacenter|data center|data-center|colo|colocation|vps|dedicated|compute|cdn\d*)\b/i;
 
 export class AsnDatabase {
   private constructor(

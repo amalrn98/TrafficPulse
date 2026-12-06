@@ -68,6 +68,40 @@ Labels of the 39 visits: 32 `unknown`, 4 `human_browser`, 2 `automation_tool`, 1
 
 Not tested: ChatGPT agent, Gemini, Comet and Copilot runs with a confirmed agent, a range-verified agent visit, a signed request, and a person on a home PC. The data is too small and too uncertain in its labels to change weights or profiles; no profile was moved to `observed`.
 
+## Run 2 (6 December 2026)
+
+The owner had ChatGPT drive two cloud browser and fetch services (TinyFish and Firecrawl) against the Render test site, with the visits forwarded to a dashboard (`--forward-url`) that ran the full pipeline and the Gemini Decisions API in shadow mode (DEC-022 opt-in for this test deployment only). ChatGPT recorded the visit ID of each visit it made, so 36 visits have a confirmed tool and mode. Rows stay off the repository; these are aggregates.
+
+Confirmed visits (labels from the orchestrator's log):
+
+| Tool and mode | Network | Page script ran | Visits | Evidence scoring: automation | Gemini (shadow): automation |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| TinyFish browser | AWS (AS16509) | yes | 18 | 18 | 1 |
+| Firecrawl browser | Residential proxy (Cox AS22773, Comcast AS7922) | yes | 6 | 6 | 6 |
+| Firecrawl scrape | Residential proxy (Cox AS22773) | no | 6 | 0 (all `human_browser`) | 6 |
+| TinyFish fetch | AWS (AS16509) | no | 6 | 0 (all `unknown`) | 0 (all `human_browser`) |
+| **Total** | | | **36** | **24** | **13** |
+
+A rule of "automation when either says so" would have caught 30 of 36. Neither caught TinyFish fetch: a Chrome User-Agent from AWS that never runs the page script.
+
+Visits without a confirmed label (45, after removing the owner's own link previews and a smoke test):
+
+- 29 follow the same timing and network pattern as the confirmed visits (two cloud-browser visits through Cox, then two Cox fetches and two AWS fetches) and are most likely the same two tools. Evidence scoring and Gemini gave them the same answers as the confirmed rows.
+- 5 visits ran the page script on the ChatGPT browser-agent link (4 from Datacamp/CDN77 AS60068, 1 Firefox from Huawei Cloud AS136907), although ChatGPT reported its own browser as unavailable. 2 more Firefox visits from Huawei Cloud came on the fetch link. The 4 Datacamp visits were `automation_tool`; the 3 Firefox visits were `human_browser`, from a network that was not on the hosting list. The source is not known.
+- 4 visits on the ChatGPT user-fetch link came from rotating residential networks, although ChatGPT reported an access error. 3 more no-script fetches came from other networks (Cogent and two small ISPs).
+- 2 visits with the User-Agent `node` from Google Cloud were `unknown`.
+
+What the run showed:
+
+- When the page script runs, evidence scoring flagged every Chrome-based automated browser (24 of 24 confirmed, 36 of 36 including the attributed rows), on datacenter and residential networks alike.
+- Without the page script, a residential proxy makes a fetcher look like a person to evidence scoring. Gemini caught those (6 of 6) but called every AWS visit human, including the 18 TinyFish browsers. The two make different mistakes; neither is better overall on this run.
+- Neither ever answered `ai_agent`: these tools send no vendor token and no signature.
+- Firefox-based automation is not caught by the sensor checks, which target Chromium.
+
+Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) added to the hosting list; the network-name check also matches "clouds" and "cdn" followed by digits; the bare `node` and `undici` User-Agents are script HTTP clients. No weight or threshold changed. Not changed, and listed in ROADMAP.md: a check for a page view with no sensor beacon on a site that has the sensor, a narrow Gemini rule for no-script residential traffic, Firefox automation checks and rotating-proxy detection.
+
+Cost: about 2.30 USD of TinyFish credit and 313 Firecrawl credits, on free or trial plans.
+
 ## Start the server
 
 ```bash

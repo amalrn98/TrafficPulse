@@ -280,3 +280,11 @@ test('IP verification: addresses in vendors\' published lists verify', () => {
 test('IP verification: IPv4-mapped IPv6 is matched as IPv4', () => {
   assert.strictEqual(TrafficClassifier.classify({ userAgent: 'GPTBot/1.1', ip: '::ffff:74.7.227.10' }).verificationStatus, 'verified');
 });
+
+test('Script HTTP clients: the bare "node" and undici User-Agents are automation', () => {
+  for (const userAgent of ['node', 'undici', 'Node/20.11.1']) {
+    const r = TrafficClassifier.classify({ userAgent });
+    assert.strictEqual(r.actorType, 'automation_tool', userAgent);
+  }
+  assert.notStrictEqual(TrafficClassifier.classify({ userAgent: 'Mozilla/5.0 nodejs-docs-viewer' }).actorType, 'automation_tool');
+});

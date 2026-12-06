@@ -52,7 +52,8 @@ after(async () => {
   process.env.ADMIN_API_KEY = saved.key;
   access.setSso(undefined);
   await prisma.apiToken.deleteMany({ where: { name: { startsWith: 'access-test' } } });
-  await prisma.auditLog.deleteMany({ where: { OR: [{ actor: 'admin_key' }, { actor: { startsWith: 'sso:' } }, { actor: { startsWith: 'token:' } }] } });
+  // Only this file's entries: test files run in parallel and others read their own audit rows.
+  await prisma.auditLog.deleteMany({ where: { action: { startsWith: 'token.' } } });
   await prisma.site.deleteMany({ where: { id: { in: [siteA.id, siteB.id] } } });
 });
 
