@@ -28,6 +28,7 @@ export interface SessionAttachResult {
   actorType: ActorType;
   confidence: number;
   revised: boolean;
+  eventCount: number;
 }
 
 export function sessionKey(siteId: string, maskedIp: string | null | undefined, userAgent: string): string {
@@ -147,7 +148,7 @@ export async function attachToSession(event: {
       revisionCount: session.revisionCount + (revised ? 1 : 0),
     },
   });
-  return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised };
+  return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised, eventCount };
 }
 
 export interface SessionOverview {

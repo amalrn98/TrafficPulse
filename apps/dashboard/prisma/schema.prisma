@@ -18,6 +18,7 @@ model Site {
   createdAt      DateTime @default(now())
   events         Event[]
   sessions       Session[]
+  reviewItems    ReviewItem[]
 
   @@index([isDemo])
   @@index([isRevoked])
@@ -114,6 +115,37 @@ model Session {
   @@index([siteId, key, lastSeen])
   @@index([siteId, isDemo, lastSeen])
   @@index([lastSeen])
+}
+
+/// Review queue (README "Review queue and learning loop"): identifiers and sessions the
+/// classifier could not settle, waiting for a person to label them. Identifiers count as
+/// candidates ("collecting") until they pass a volume threshold, then become "pending".
+model ReviewItem {
+  id               String    @id @default(cuid())
+  siteId           String
+  site             Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  kind             String    // 'user_agent' | 'asn' | 'session'
+  key              String    // User-Agent text (untrusted, shown as data), AS number or session id
+  status           String    @default("collecting") // 'collecting' | 'pending' | 'approved' | 'rejected'
+  count            Int       @default(1)
+  firstSeen        DateTime
+  lastSeen         DateTime
+  currentLabel     String    // classifier's label at the last sighting
+  confidence       Float     @default(0.0)
+  suggestedValue   String?   // suggested known-fact value, e.g. the User-Agent product token
+  samples          String?   // JSON array of up to 5 request snapshots (no IP)
+  labelActorType   String?
+  labelActorName   String?
+  labelActorFamily String?
+  labelIntent      String?
+  knownFactId      String?   // the known fact created on approval
+  note             String?
+  reviewedAt       DateTime?
+  isDemo           Boolean   @default(false)
+
+  @@unique([siteId, kind, key])
+  @@index([siteId, status, lastSeen])
+  @@index([status, lastSeen])
 }
 
 /// Known facts the classifier checks first (Layer 1). Stored here so they can be added

@@ -7,6 +7,7 @@ import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
 import { extractClientIp, maskIpAddress } from '@/lib/ip-utils';
 import { attachToSession, SessionAttachResult } from '@/lib/sessions';
+import { recordForReview } from '@/lib/review';
 import { logger } from '@/lib/logger';
 import { metricsRegistry } from '@/lib/metrics';
 import { randomUUID } from 'crypto';
@@ -310,6 +311,12 @@ export async function POST(req: NextRequest) {
         session = await attachToSession(event);
       } catch (err) {
         logger.warn('Session update failed', { requestId, error: err instanceof Error ? err.message : String(err) });
+      }
+      // Review queue: count unsure identifiers and sessions. Never fails ingestion.
+      try {
+        await recordForReview(event, session);
+      } catch (err) {
+        logger.warn('Review queue update failed', { requestId, error: err instanceof Error ? err.message : String(err) });
       }
     }
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
