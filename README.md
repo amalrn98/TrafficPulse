@@ -292,7 +292,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 ### Phase 4: Learning and enterprise readiness
 - [x] Decision model (System One) behind one interface: in-process gradient-boosted trees, any `/v1/systemone` server, or the Gemini Decisions API (remote backends need an explicit opt-in). Off by default and shadow mode first, because neither model beat evidence scoring on the synthetic harness data; the default is chosen once real labeled traffic exists (DEC-039). Fine-tuning is still to do.
 - [x] Calibrated probabilities: the exporter fits and measures a calibration with whole groups held out, and `DECISION_MODEL_CONFIDENCE=model` replaces heuristic confidence with it (`confidenceType: calibrated`). Off by default: on the synthetic harness data the calibrated tree model does little better than the majority class, so confidence stays heuristic until real labeled traffic shows otherwise (DEC-040).
-- [ ] Publish measured accuracy per integration tier.
+- [x] Accuracy per integration tier: `harness accuracy` reports it per provenance and true class with cell-level confidence intervals, and [docs/ACCURACY.md](docs/ACCURACY.md) publishes it. The published numbers come from simulated harness traffic and are labeled as such; figures for real traffic wait for confirmed real-agent runs (DEC-041). Tier 3 is not measured yet.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
 
 [ROADMAP.md](ROADMAP.md) lists the foundation work already completed and a backlog of items outside these phases.
@@ -455,7 +455,7 @@ npm test
 
 Each package also has its own suite, for example `npm run test --workspace=@trafficpulse/classifier`.
 
-The classifier includes unit tests for scoring, referral detection, reverse DNS and the ASN table, and a regression suite of 19 labeled fixtures in `packages/classifier/tests/evaluation.test.ts`. These fixtures were written alongside the classifier to lock in intended behavior. **They are not an accuracy benchmark.** No accuracy figures will be published until the classifier is measured against labeled real-world traffic (Phase 4). See [docs/EVALUATION.md](docs/EVALUATION.md).
+The classifier includes unit tests for scoring, referral detection, reverse DNS and the ASN table, and a regression suite of 19 labeled fixtures in `packages/classifier/tests/evaluation.test.ts`. These fixtures were written alongside the classifier to lock in intended behavior. **They are not an accuracy benchmark.** Harness measurements per integration tier are in [docs/ACCURACY.md](docs/ACCURACY.md); they come from simulated traffic and say so. No accuracy on real-world traffic is claimed until the classifier is measured against labeled real traffic. See [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ---
 
@@ -469,6 +469,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 - [Threat model](docs/THREAT_MODEL.md): trust boundaries and mitigations.
 - [Performance](docs/PERFORMANCE.md): latency budgets and load testing.
 - [Evaluation](docs/EVALUATION.md): regression suite and confidence limits.
+- [Accuracy per integration tier](docs/ACCURACY.md): harness measurements, synthetic.
 - [AI vendor coverage](docs/VENDORS.md): every major AI vendor with its five modes, generated from the vendor registry.
 - [Edge connectors](docs/EDGE.md): TLS and HTTP/2 fingerprints from Cloudflare, Fastly and Akamai.
 - [Agent test harness](docs/HARNESS.md): labeled traffic for the vendor x mode x platform matrix, and what each tier sees.
