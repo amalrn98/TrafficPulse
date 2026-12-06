@@ -1,0 +1,107 @@
+# Agent Test Harness
+
+The harness (`packages/harness`, not published) produces labeled traffic for the vendor x mode x platform matrix described in the README section "How AI traffic reaches a site". It records what each integration tier sees and stores every event with its true label, in a JSONL format the decision-model pilot and the evaluation read.
+
+## How it works
+
+1. **The matrix.** `src/vendors.ts` describes how each AI vendor reaches a site, per mode: training crawl, fetch for a user's question, agent driving a browser, and a person clicking a link in the AI app. `src/matrix.ts` expands it into cells, one per vendor x mode x platform (x in-app variant), and adds control cells: search crawlers, people visiting directly or from search and social, and scripts. A mode a vendor has no profile for is listed as a gap with the reason, so the report shows it instead of leaving it out.
+2. **The test site.** `src/site.ts` is a small web server with both tiers installed: the real Express middleware from `@trafficpulse/middleware` (tier 2) and the real browser sensor `trafficpulse.js` (tier 1). Both post to the site's own `/api/v1/events`, which records the payloads exactly as the ingestion API would receive them. Tier 3 (CDN connectors) does not exist yet.
+3. **The label is in the URL.** Every page is `/h/<runId>/<cellId>/<visitId>/`. The entry URL without a visit id redirects to a fresh one. So a real agent that is given a cell's URL produces a labeled visit with no other setup.
+4. **Drivers** send traffic for each cell:
+   - `simulated` (default): replays the cell's profile with plain HTTP requests that carry exactly the profile's headers, and, for clients that run JavaScript, posts the sensor payload the profile describes.
+   - `browser`: drives a real Chromium through Playwright with the cell's User-Agent, language, referrer and `X-Requested-With`. The real sensor runs. Client hints and fetch metadata are what Chromium really sends.
+   - `serve`: runs the site for real agents and crawlers and records whatever visits the cell URLs.
+5. **Records.** Each visit becomes one record with the label, the payload each tier sent, and the classifier's answer for each tier alone and for both together.
+
+## Provenance
+
+Every record says where its traffic came from. Only `real_agent` records show what vendors really send.
+
+| Provenance | Traffic | Network facts |
+| :--- | :--- | :--- |
+| `simulated` | Profile replayed with plain HTTP; sensor payload built from the profile | Synthetic |
+| `driven_browser` | Real Chromium driven by Playwright with the profile; real sensor | Synthetic |
+| `real_agent` | A real agent or crawler opened the cell URL | Real lookups (ASN table, reverse DNS); the address itself is not stored |
+
+Synthetic network facts: the harness cannot send traffic from a vendor's network, so it assigns an address and the lookups the ingestion server would have produced. Cells marked `vendor_published` get an address inside the vendor's bundled range, so vendor-range verification really runs. Other addresses come from the documentation blocks 203.0.113.0/24 (datacenter) and 198.51.100.0/24 (residential), so a synthetic record cannot be mistaken for a real visitor.
+
+The browser driver does not drive cells whose true label is a person, unless `--browser-human-cells` is given. A scripted browser is not a person, and labeling it human would teach the decision model the wrong thing. Those cells use the simulated driver.
+
+Each profile also has a `basis`: `documented` (the vendor publishes it), `observed` (confirmed by a `real_agent` run) or `assumed` (our best description until a real run confirms or corrects it). Update a profile to `observed` once a real run matches it, and correct it when a run does not.
+
+## Running it
+
+Build first (`npm run build` at the root), then from `packages/harness`:
+
+```bash
+npm run harness -- matrix
+```
+
+```bash
+npm run harness -- run --repeat 3 --report data/harness/report.md
+```
+
+```bash
+npm run harness -- run --driver browser --mode browser_agent,script
+```
+
+```bash
+npm run harness -- report data/harness/<runId>.jsonl --out data/harness/report.md
+```
+
+Filters: `--vendor openai,anthropic` (`none` selects the controls), `--mode`, `--platform`. Output defaults to `data/harness/<runId>.jsonl`, which is ignored by git.
+
+To send the middleware payloads through a running TrafficPulse server as well (for example the production-build smoke test), add `--forward-url http://localhost:3123 --forward-site-id <siteId> --forward-api-key <key>`. Use a dedicated test site: the events are test traffic. The server does its own enrichment, so without an ASN table its network evidence differs from the harness record.
+
+### Real agents
+
+```bash
+npm run harness -- serve --port 8787 --public-url https://<your-tunnel-or-test-domain>
+```
+
+The command prints one URL per cell. Give each agent the URL of its own cell: ask a ChatGPT agent to open the `openai.browser_agent.linux` URL, open the `openai.app_link_click.ios.ios_webview` URL from a link in the ChatGPT iOS app, point a crawler at a training-crawl URL, and so on. Records are written with provenance `real_agent`.
+
+- Behind a tunnel or proxy you run, add `--trust-forwarded-for`, otherwise every visit has the proxy's address.
+- Add `--asn-db data/asn/ip2asn-combined.tsv.gz` for network type. Without it, network type is `unknown`.
+- Reverse DNS is checked for declared crawlers that support it; `--no-rdns` skips it.
+- Real addresses are used for the lookups and then dropped. Records keep the network facts, never the address.
+
+## Dataset format
+
+One JSON object per line, `schema: "trafficpulse.harness.event/1"`:
+
+| Field | Content |
+| :--- | :--- |
+| `runId`, `cellId`, `visitId`, `recordedAt` | Identifiers |
+| `provenance` | `simulated`, `driven_browser` or `real_agent` |
+| `label` | True label: `vendor`, `family`, `mode`, `platform`, `actorType`, `referralType`, `referralSource`, `inApp` (app and how the link opened), `agentHost` (cloud or local), `runsJs`, `basis`, `sourceUrl` |
+| `network` | `networkType`, `asn`, `rdns`, `ipSynthetic`, and `ip` only when synthetic |
+| `tiers.middleware` | The middleware's payload (User-Agent, forwarded visitor headers, referrer, `utmSource`), or `null` |
+| `tiers.browser_sensor` | The sensor's payload (client signals) and the beacon's own browser headers, or `null` when no JavaScript ran |
+| `predictions.middleware`, `.browser_sensor`, `.combined` | The classifier's answer for each tier alone and both together: actor type and name, family, verification, confidence, deciding layer, per-class scores, reason codes, evidence, referral type and source |
+| `classifierVersion` | Classifier version that produced the predictions |
+
+The decision-model pilot uses `label` as the target and `tiers` plus `network` as input. It should report results separately per provenance, and treat `simulated` and `driven_browser` results as checks of the pipeline, not as accuracy on real traffic.
+
+## What the first runs show
+
+Simulated run of all 102 cells with classifier 3.0.0-evidence (`npm run harness -- run`):
+
+| Mode | Middleware correct | Sensor seen | Both correct | Referral correct |
+| :--- | ---: | ---: | ---: | ---: |
+| Training crawl | 100% | 0% | - | - |
+| Fetch for a user | 100% | 0% | - | - |
+| Browser agent | 0% | 100% | 0% | - |
+| Link click from an AI app | 98% | 100% | 100% | 79% |
+| Search crawl | 100% | 0% | - | - |
+| Human visit | 100% | 100% | 100% | 100% |
+| Script | 100% | 25% | 100% | - |
+
+These are the profiles as we describe them, not real traffic. What they point to:
+
+- **Non-JS modes are invisible to the sensor.** Training crawls and user fetches are seen only by the middleware, as expected.
+- **Browser agents are not recognized.** Agents in the person's own browser (Claude in Chrome, Comet, Copilot in Edge) are labeled human. Cloud agents are labeled `automation_tool` or `unknown`. Session judgment, signed-request verification (ChatGPT agent signs its requests) and more sensor checks are the planned answers (Phase 2 items 4, 5 and 8).
+- **iOS in-app WebView is not recognized as a browser** by the middleware (no `Safari/` token), so it is `unknown`. In-app detection (Phase 2 item 2) covers this.
+- **Missing referral facts:** `android-app://com.google.android.apps.bard` and `doubao.com` are not known AI referrers. Vendor coverage (Phase 2 item 3) adds them.
+- **In-app links without a referrer or `utm_source`** (Perplexity in a WebView, Le Chat and Perplexity on iOS) look like direct visits. The Android WebView sends the app package in `X-Requested-With`, which item 2 can use; iOS has no such marker.
+- **Headless Chromium names itself in client hints.** With the browser driver, `sec-ch-ua` contains `"HeadlessChrome"` even when the User-Agent is overridden, and its version can differ from the version in the User-Agent. Both are consistency checks for Phase 2 item 8.

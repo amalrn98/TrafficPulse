@@ -38,5 +38,6 @@ coverage/
 
 # Downloaded data (ASN table, model weights)
 data/asn/
+data/harness/
 apps/dashboard/data/asn/
 models/cache/

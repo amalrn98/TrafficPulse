@@ -1,0 +1,200 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { matchIpToCidrs, VERIFIED_NETWORKS } from '@trafficpulse/classifier';
+import { buildMatrix } from '../src/matrix';
+import { VENDORS } from '../src/vendors';
+import { AI_MODES, CLIENT_PLATFORMS } from '../src/types';
+import { addressInVendorRange, simulateNetwork } from '../src/network';
+import { harnessPath, parseHarnessPath, TestSite } from '../src/site';
+import { loadTrackerScript, runHarness } from '../src/run';
+import { readRecords } from '../src/dataset';
+import { renderMarkdown, summarize } from '../src/report';
+import { serveForAgents } from '../src/serve';
+import { rawGet } from '../src/requests';
+
+test('matrix: every vendor has a cell or a gap for each of the four AI modes', () => {
+  const { cells, gaps } = buildMatrix();
+  for (const v of VENDORS) {
+    for (const mode of AI_MODES) {
+      const hasCell = cells.some((c) => c.label.vendor === v.id && c.label.mode === mode);
+      const hasGap = gaps.some((g) => g.vendor === v.id && g.mode === mode);
+      assert.ok(hasCell !== hasGap, `${v.id} ${mode}: expected exactly one of cell or gap`);
+    }
+  }
+});
+
+test('matrix: ids are unique and URL-safe, labels follow the mode', () => {
+  const { cells } = buildMatrix();
+  assert.strictEqual(new Set(cells.map((c) => c.id)).size, cells.length);
+  const expected: Record<string, string> = {
+    training_crawl: 'ai_crawler',
+    user_fetch: 'ai_agent',
+    browser_agent: 'ai_agent',
+    app_link_click: 'human_browser',
+    search_crawl: 'search_crawler',
+    human_visit: 'human_browser',
+    script: 'automation_tool',
+  };
+  for (const c of cells) {
+    assert.match(c.id, /^[a-z0-9._-]+$/);
+    assert.strictEqual(c.label.actorType, expected[c.label.mode], c.id);
+    assert.strictEqual(c.label.runsJs, c.label.platform !== 'server', c.id);
+    if (c.label.mode === 'app_link_click') assert.strictEqual(c.label.referralType, 'ai_answer');
+  }
+});
+
+test('matrix: link clicks and human visits cover all five client platforms', () => {
+  const { cells } = buildMatrix();
+  for (const mode of ['app_link_click', 'human_visit'] as const) {
+    const platforms = new Set(cells.filter((c) => c.label.mode === mode).map((c) => c.label.platform));
+    for (const p of CLIENT_PLATFORMS) assert.ok(platforms.has(p), `${mode} on ${p}`);
+  }
+  // In-app variants exist for both mobile platforms
+  assert.ok(cells.some((c) => c.label.inApp?.linkOpen === 'android_webview'));
+  assert.ok(cells.some((c) => c.label.inApp?.linkOpen === 'ios_webview'));
+});
+
+test('matrix: filters select vendors, modes and platforms', () => {
+  const { cells, gaps } = buildMatrix({ vendors: ['openai'], modes: ['app_link_click'], platforms: ['android'] });
+  assert.ok(cells.length >= 2);
+  assert.ok(cells.every((c) => c.label.vendor === 'openai' && c.label.mode === 'app_link_click' && c.label.platform === 'android'));
+  assert.strictEqual(gaps.length, 0);
+});
+
+test('network: vendor addresses fall inside the vendor ranges; others use documentation blocks', () => {
+  for (const family of ['OpenAI', 'Anthropic', 'Google', 'Microsoft', 'Perplexity']) {
+    const ip = addressInVendorRange(family, 7);
+    assert.ok(ip, family);
+    const cidrs = Object.values(VERIFIED_NETWORKS).filter((n) => n.actorFamily === family).flatMap((n) => n.cidrs);
+    assert.ok(matchIpToCidrs(ip!, cidrs).matches, `${family} ${ip}`);
+  }
+  const { cells } = buildMatrix();
+  const dc = simulateNetwork(cells.find((c) => c.ipSource === 'datacenter')!, 3);
+  assert.ok(dc.ip.startsWith('203.0.113.'));
+  assert.strictEqual(dc.network.networkType, 'datacenter');
+  const home = simulateNetwork(cells.find((c) => c.ipSource === 'residential')!, 3);
+  assert.ok(home.ip.startsWith('198.51.100.'));
+});
+
+test('site: paths name the run, cell and visit', () => {
+  assert.deepStrictEqual(parseHarnessPath('/h/run1/openai.user_fetch.server/v-abc123/'), { runId: 'run1', cellId: 'openai.user_fetch.server', visitId: 'v-abc123' });
+  assert.deepStrictEqual(parseHarnessPath('/h/run1/openai.user_fetch.server/?x=1'), { runId: 'run1', cellId: 'openai.user_fetch.server', visitId: undefined });
+  assert.strictEqual(parseHarnessPath('/h/run1/../etc/'), null);
+  assert.strictEqual(parseHarnessPath('/other'), null);
+  assert.strictEqual(harnessPath('r', 'c.d', 'v-1'), '/h/r/c.d/v-1/');
+});
+
+test('site: the entry URL redirects to a fresh visit and is not recorded', async () => {
+  const site = new TestSite({ runId: 'runx', trackerScript: '/* sensor */' });
+  await site.start();
+  try {
+    const res = await fetch(`${site.origin}/h/runx/human.human_visit.linux.direct/`, { redirect: 'manual' });
+    assert.strictEqual(res.status, 302);
+    assert.match(res.headers.get('location') || '', /^\/h\/runx\/human\.human_visit\.linux\.direct\/v-[0-9a-f]+\/$/);
+    const other = await fetch(`${site.origin}/h/another-run/x/v-1/`);
+    assert.strictEqual(other.status, 404);
+    assert.strictEqual(site.visits.size, 0);
+  } finally {
+    await site.stop();
+  }
+});
+
+test('run: simulated driver records each tier and classifies every view', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const out = join(dir, 'events.jsonl');
+  try {
+    const result = await runHarness({
+      filter: { vendors: ['openai', 'none'], modes: ['training_crawl', 'app_link_click', 'script'] },
+      outPath: out,
+      runId: 'testrun',
+    });
+    const records = readRecords(out);
+    assert.strictEqual(records.length, result.records.length);
+    assert.ok(records.length >= 5);
+
+    const gptbot = records.find((r) => r.cellId === 'openai.training_crawl.server')!;
+    assert.strictEqual(gptbot.provenance, 'simulated');
+    assert.ok(gptbot.tiers.middleware, 'middleware saw the crawler');
+    assert.strictEqual(gptbot.tiers.browser_sensor, null, 'no JS, so no sensor');
+    assert.strictEqual(gptbot.predictions.middleware?.actorType, 'ai_crawler');
+    assert.strictEqual(gptbot.predictions.middleware?.verificationStatus, 'verified');
+    assert.strictEqual(gptbot.network.ipSynthetic, true);
+    assert.strictEqual(gptbot.tiers.middleware!.payload.clientIp, undefined, 'raw transport IP is not stored');
+
+    const click = records.find((r) => r.cellId === 'openai.app_link_click.windows')!;
+    assert.ok(click.tiers.middleware && click.tiers.browser_sensor);
+    assert.strictEqual(click.tiers.middleware!.payload.utmSource, 'chatgpt.com');
+    assert.strictEqual(click.predictions.combined?.actorType, 'human_browser');
+    assert.strictEqual(click.predictions.middleware?.referralType, 'ai_answer');
+    assert.strictEqual(click.predictions.middleware?.referralSource, 'chatgpt');
+    // The beacon's own browser headers are kept for the sensor view
+    assert.ok(click.tiers.browser_sensor!.transportHeaders?.['sec-ch-ua']);
+
+    const curl = records.find((r) => r.cellId === 'script.script.server.curl')!;
+    assert.strictEqual(curl.predictions.middleware?.actorType, 'automation_tool');
+
+    const md = renderMarkdown(summarize(records, result.gaps));
+    assert.match(md, /## By mode/);
+    assert.match(md, /No `real_agent` events/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('report: per-mode counts and referral accuracy', async () => {
+  const result = await runHarness({ filter: { vendors: ['none'], modes: ['human_visit'], platforms: ['ios'] }, runId: 'rep' });
+  const s = summarize(result.records);
+  assert.strictEqual(s.events, 3);
+  const m = s.modes.find((x) => x.mode === 'human_visit')!;
+  assert.strictEqual(m.views.middleware.seen, 3);
+  assert.strictEqual(m.views.browser_sensor.seen, 3);
+  assert.strictEqual(m.referralExpected, 3);
+  assert.strictEqual(m.referralCorrect, 3);
+});
+
+test('serve: real-agent visits are labeled from the URL and never store the address', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const out = join(dir, 'real.jsonl');
+  const server = await serveForAgents({ port: 0, runId: 'realrun', outPath: out, rdns: false, settleMs: 200, filter: { vendors: ['openai'] } });
+  try {
+    const target = server.urls.find((u) => u.cell.id === 'openai.user_fetch.server')!;
+    assert.ok(target.url.endsWith('/h/realrun/openai.user_fetch.server/'));
+    // A crawler-style client: follows the redirect, runs no JavaScript.
+    const res = await fetch(target.url, { headers: { 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot' } });
+    assert.strictEqual(res.status, 200);
+    await new Promise((r) => setTimeout(r, 600));
+  } finally {
+    await server.stop();
+  }
+  const records = readRecords(out);
+  rmSync(dir, { recursive: true, force: true });
+  assert.strictEqual(records.length, 1);
+  const r = records[0];
+  assert.strictEqual(r.provenance, 'real_agent');
+  assert.strictEqual(r.label.mode, 'user_fetch');
+  assert.strictEqual(r.network.ip, undefined);
+  assert.strictEqual(r.network.ipSynthetic, false);
+  assert.strictEqual(r.predictions.middleware?.actorType, 'ai_agent');
+  assert.strictEqual(r.tiers.browser_sensor, null);
+});
+
+test('sensor script is found in the repository', () => {
+  assert.match(loadTrackerScript(), /api\/v1\/events/);
+});
+
+test('rawGet sends only the given headers', async () => {
+  const site = new TestSite({ runId: 'raw', trackerScript: '' });
+  await site.start();
+  try {
+    const status = await rawGet(`${site.origin}/h/raw/script.script.server.curl/v-1/`, 'curl/8.7.1', { accept: '*/*' });
+    assert.strictEqual(status, 200);
+    await site.waitFor('script.script.server.curl', 'v-1', ['middleware'], 2000);
+    const mw = site.visits.get('script.script.server.curl/v-1')!.middleware!;
+    assert.deepStrictEqual(mw.payload.visitorHeaders, { accept: '*/*' });
+  } finally {
+    await site.stop();
+  }
+});

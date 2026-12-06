@@ -1,0 +1,29 @@
+{
+  "name": "@trafficpulse/harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent test harness: produces labeled traffic for the vendor x mode x platform matrix and records what each integration tier sees",
+  "main": "./dist/harness/src/index.js",
+  "types": "./dist/harness/src/index.d.ts",
+  "bin": {
+    "trafficpulse-harness": "./dist/harness/src/cli.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test dist/harness/tests/*.test.js",
+    "harness": "node dist/harness/src/cli.js"
+  },
+  "dependencies": {
+    "@trafficpulse/classifier": "*",
+    "@trafficpulse/middleware": "*"
+  },
+  "author": "Amal Nair",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^20.18.0",
+    "typescript": "^5.4.5"
+  }
+}

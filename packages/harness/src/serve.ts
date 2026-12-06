@@ -1,0 +1,113 @@
+import { TrafficClassifier } from '@trafficpulse/classifier';
+import { AsnDatabase, RdnsVerifier, describeNetwork } from '@trafficpulse/classifier/server';
+import { buildMatrix, MatrixFilter } from './matrix';
+import { TestSite, VisitObservations, harnessPath } from './site';
+import { HarnessRecord, appendRecords, buildRecord } from './dataset';
+import { loadTrackerScript, newRunId } from './run';
+import { HarnessCell } from './types';
+
+export interface ServeOptions {
+  port: number;
+  host?: string;
+  runId?: string;
+  outPath: string;
+  /** Public base URL the agents will use (a tunnel or a test domain). */
+  publicUrl?: string;
+  /** Trust X-Forwarded-For. Only behind a proxy or tunnel you control. */
+  trustForwardedFor?: boolean;
+  /** iptoasn.com table for network type. Without it, network type is unknown. */
+  asnDbPath?: string;
+  /** Check reverse DNS for declared crawlers. Default true. */
+  rdns?: boolean;
+  /** How long to wait for the sensor after the page request. Default 10 s. */
+  settleMs?: number;
+  filter?: MatrixFilter;
+  trackerScriptPath?: string;
+  log?: (line: string) => void;
+  onRecord?: (record: HarnessRecord) => void;
+}
+
+/**
+ * Runs the test site for real agents. Give an agent a cell's URL (for example, ask a
+ * ChatGPT agent to open it, or point a crawler at it); its visit is recorded with the
+ * cell's label and provenance `real_agent`. Real IP addresses are used for the lookups
+ * and then dropped: records keep the network facts, never the address.
+ */
+export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSite; runId: string; urls: Array<{ cell: HarnessCell; url: string }>; stop: () => Promise<void> }> {
+  const log = opts.log || (() => {});
+  const runId = opts.runId || newRunId();
+  const { cells } = buildMatrix(opts.filter);
+  const byId = new Map(cells.map((c) => [c.id, c]));
+  const asnDb = opts.asnDbPath ? AsnDatabase.loadFile(opts.asnDbPath) : null;
+  if (opts.asnDbPath && !asnDb) log(`Could not read the ASN table at ${opts.asnDbPath}; network type will be unknown.`);
+  const verifier = opts.rdns === false ? null : new RdnsVerifier();
+  const settleMs = opts.settleMs ?? 10_000;
+  const timers = new Map<string, NodeJS.Timeout>();
+  const done = new Set<string>();
+
+  const finalize = async (visit: VisitObservations) => {
+    const key = `${visit.cellId}/${visit.visitId}`;
+    if (done.has(key)) return;
+    done.add(key);
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    const cell = byId.get(visit.cellId);
+    if (!cell) return;
+
+    const ip = visit.middleware?.payload.clientIp as string | undefined;
+    const network = describeNetwork(ip, asnDb);
+    let rdns;
+    if (verifier && ip && visit.middleware) {
+      const first = TrafficClassifier.classify({ userAgent: visit.middleware.payload.userAgent || '', ip });
+      if (first.botIdentifier) {
+        const r = await verifier.verify(ip, first.botIdentifier);
+        rdns = { status: r.status, hostname: r.hostname, reason: r.reason };
+      }
+    }
+    const record = buildRecord({
+      visit,
+      label: cell.label,
+      provenance: 'real_agent',
+      net: { ip, ipSynthetic: false, network: { networkType: network.networkType, asn: network.asn, org: network.org, basis: network.basis }, rdns },
+    });
+    appendRecords(opts.outPath, [record]);
+    opts.onRecord?.(record);
+    log(`Recorded ${visit.cellId} ${visit.visitId}: ${record.predictions.combined?.actorType || record.predictions.middleware?.actorType || record.predictions.browser_sensor?.actorType}`);
+  };
+
+  const site = new TestSite({
+    runId,
+    trackerScript: loadTrackerScript(opts.trackerScriptPath),
+    port: opts.port,
+    host: opts.host,
+    trustForwardedFor: opts.trustForwardedFor,
+    onObservation: (visit) => {
+      const key = `${visit.cellId}/${visit.visitId}`;
+      if (done.has(key)) return;
+      if (visit.middleware && visit.browser_sensor) {
+        void finalize(visit);
+      } else if (!timers.has(key)) {
+        // Wait for the other tier; clients that run no JavaScript never send the sensor beacon.
+        timers.set(key, setTimeout(() => void finalize(site.visits.get(key) || visit), settleMs));
+      }
+    },
+  });
+  await site.start();
+
+  const base = (opts.publicUrl || site.origin).replace(/\/$/, '');
+  const urls = cells.map((cell) => ({ cell, url: base + harnessPath(runId, cell.id) }));
+
+  return {
+    site,
+    runId,
+    urls,
+    stop: async () => {
+      for (const [key, t] of timers) {
+        clearTimeout(t);
+        const v = site.visits.get(key);
+        if (v) await finalize(v);
+      }
+      await site.stop();
+    },
+  };
+}

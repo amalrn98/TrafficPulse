@@ -77,3 +77,9 @@ Production ingestion API (`POST /api/v1/events`):
 - Idempotency deduplication preventing replayed telemetry from inflating statistics.
 - Automated data retention pruning (default 90 days).
 
+
+### 5. Agent Test Harness (`packages/harness`, private)
+Produces labeled traffic for the vendor x mode x platform matrix. Not published and not part of the runtime:
+- Expands vendor profiles into matrix cells and runs them against a test site that has the real middleware and browser sensor installed.
+- Takes each visit's label from the page URL, so real agents can be recorded by giving them a cell's URL.
+- Writes one JSONL record per visit with the label, the payload each tier sent, and the classifier's answer per tier. See [HARNESS.md](HARNESS.md).

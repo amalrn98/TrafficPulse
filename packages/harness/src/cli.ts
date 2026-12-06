@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { buildMatrix, MatrixFilter } from './matrix';
+import { runHarness, newRunId, DriverName } from './run';
+import { serveForAgents } from './serve';
+import { readRecords } from './dataset';
+import { renderMarkdown, summarize } from './report';
+import { TrafficMode } from './types';
+
+const USAGE = `Usage: trafficpulse-harness <command> [options]
+
+Commands:
+  matrix                 List the matrix cells and gaps.
+  run                    Run the matrix against a local test site and write labeled events.
+  report <dataset>       Write a coverage report for a JSONL dataset.
+  serve                  Run the test site for real agents and record their visits.
+
+Filters (matrix, run, serve):
+  --vendor a,b           Only these vendors (openai, anthropic, ..., none for controls)
+  --mode a,b             Only these modes (training_crawl, user_fetch, browser_agent,
+                         app_link_click, search_crawl, human_visit, script)
+  --platform a,b         Only these platforms (android, ios, windows, macos, linux, server)
+
+run:
+  --driver simulated|browser   Default simulated. browser needs Playwright.
+  --repeat N                   Events per cell (default 1)
+  --out <file.jsonl>           Default data/harness/<runId>.jsonl
+  --report <file.md>           Also write a coverage report
+  --browser-human-cells        Drive human-labeled cells with the browser too
+  --forward-url <url> --forward-site-id <id> --forward-api-key <key>
+                               Also send each middleware payload to a TrafficPulse server
+serve:
+  --port N --host H            Default 8787 on 127.0.0.1
+  --public-url <url>           Base URL agents will use (tunnel or test domain)
+  --trust-forwarded-for        Read the client IP from X-Forwarded-For (behind your own proxy)
+  --asn-db <file>              iptoasn.com table for network type
+  --no-rdns                    Skip reverse-DNS checks
+  --out <file.jsonl>           Default data/harness/<runId>-real.jsonl
+`;
+
+function parseArgs(argv: string[]): { cmd: string; positional: string[]; flags: Record<string, string | boolean> } {
+  const [cmd = '', ...rest] = argv;
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a.startsWith('--')) {
+      const name = a.slice(2);
+      const next = rest[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        flags[name] = next;
+        i++;
+      } else {
+        flags[name] = true;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { cmd, positional, flags };
+}
+
+function list(v: string | boolean | undefined): string[] | undefined {
+  return typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+}
+
+function filterFrom(flags: Record<string, string | boolean>): MatrixFilter {
+  return { vendors: list(flags.vendor), modes: list(flags.mode) as TrafficMode[] | undefined, platforms: list(flags.platform) };
+}
+
+function str(v: string | boolean | undefined): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+function writeText(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+async function main(): Promise<number> {
+  const { cmd, positional, flags } = parseArgs(process.argv.slice(2));
+  const log = (line: string) => process.stderr.write(line + '\n');
+
+  switch (cmd) {
+    case 'matrix': {
+      const { cells, gaps } = buildMatrix(filterFrom(flags));
+      for (const c of cells) process.stdout.write(`${c.id}\t${c.label.actorType}\t${c.label.basis}\n`);
+      log(`${cells.length} cells, ${gaps.length} gaps`);
+      for (const g of gaps) log(`gap: ${g.vendor} ${g.mode}: ${g.reason}`);
+      return 0;
+    }
+    case 'run': {
+      const runId = newRunId();
+      const out = resolve(str(flags.out) || `data/harness/${runId}.jsonl`);
+      const forward =
+        str(flags['forward-url']) && str(flags['forward-site-id']) && str(flags['forward-api-key'])
+          ? { url: str(flags['forward-url'])!, siteId: str(flags['forward-site-id'])!, apiKey: str(flags['forward-api-key'])! }
+          : undefined;
+      const result = await runHarness({
+        runId,
+        driver: (str(flags.driver) as DriverName) || 'simulated',
+        filter: filterFrom(flags),
+        repeat: Number(str(flags.repeat) || 1),
+        outPath: out,
+        browserForHumanCells: flags['browser-human-cells'] === true,
+        trackerScriptPath: str(flags.tracker),
+        forward,
+        log,
+      });
+      log(`Run ${result.runId}: ${result.records.length} events from ${result.cells.length} cells written to ${out}`);
+      if (forward) log(`Forwarded ${result.forwarded} middleware payloads to ${forward.url}`);
+      const report = str(flags.report);
+      if (report) {
+        writeText(resolve(report), renderMarkdown(summarize(result.records, result.gaps), `Agent test harness report (${result.runId})`));
+        log(`Report written to ${resolve(report)}`);
+      }
+      return 0;
+    }
+    case 'report': {
+      const file = positional[0];
+      if (!file) {
+        log(USAGE);
+        return 2;
+      }
+      const records = readRecords(resolve(file));
+      const { gaps } = buildMatrix();
+      const md = renderMarkdown(summarize(records, gaps));
+      const out = str(flags.out);
+      if (out) writeText(resolve(out), md);
+      else process.stdout.write(md + '\n');
+      return 0;
+    }
+    case 'serve': {
+      const runId = str(flags['run-id']) || newRunId();
+      const out = resolve(str(flags.out) || `data/harness/${runId}-real.jsonl`);
+      const server = await serveForAgents({
+        port: Number(str(flags.port) || 8787),
+        host: str(flags.host),
+        runId,
+        outPath: out,
+        publicUrl: str(flags['public-url']),
+        trustForwardedFor: flags['trust-forwarded-for'] === true,
+        asnDbPath: str(flags['asn-db']),
+        rdns: flags['no-rdns'] !== true,
+        filter: filterFrom(flags),
+        trackerScriptPath: str(flags.tracker),
+        log,
+      });
+      log(`Test site for run ${server.runId} at ${server.site.origin}. Records go to ${out}.`);
+      log('Give each agent the URL of the cell it belongs to:');
+      for (const u of server.urls) process.stdout.write(`${u.cell.id}\t${u.url}\n`);
+      await new Promise<void>((resolveStop) => {
+        process.once('SIGINT', resolveStop);
+        process.once('SIGTERM', resolveStop);
+      });
+      await server.stop();
+      return 0;
+    }
+    default:
+      log(USAGE);
+      return cmd ? 2 : 0;
+  }
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err) => {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+);
