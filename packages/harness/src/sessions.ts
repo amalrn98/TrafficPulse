@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { ClientTelemetrySignals, KnownFacts, SessionEventInput, SessionResult, classifySession, hasScriptedPointer } from '@trafficpulse/classifier';
+import { ClientTelemetrySignals, KnownFacts, SessionEventInput, SessionResult, classifySession, sessionInteraction } from '@trafficpulse/classifier';
 import { buildMatrix, MatrixFilter } from './matrix';
 import { simulateNetwork } from './network';
 import { TestSite } from './site';
@@ -161,8 +161,8 @@ function toInput(p: Prediction, path: string, timestamp: number, ranJs: boolean,
     confidence: p.confidence,
     scores: p.scores as SessionEventInput['scores'],
     ranJs,
-    // Same rule as toSessionInput in the dashboard
-    interacted: ranJs && !!signals && Number(signals.interactionCount || 0) > 2 && !hasScriptedPointer(signals as ClientTelemetrySignals),
+    // The same shared rule the dashboard uses (toSessionInput)
+    ...sessionInteraction(ranJs ? (signals as ClientTelemetrySignals | undefined) : undefined),
   };
 }
 

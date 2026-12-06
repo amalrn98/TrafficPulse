@@ -333,6 +333,19 @@ test('Sessions - Requests from one visitor share a session whose label is revise
   assert.strictEqual(overview.sessions.recentRevisions[0].from, 'human_browser');
 });
 
+test('Sessions - toSessionInput marks interaction observed only when behavior fields were stored (DEC-024)', () => {
+  const { toSessionInput } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  const row = (hints) => ({ timestamp: new Date(), path: '/', actorType: 'human_browser', verificationStatus: 'inferred', confidence: 0.7, scores: null, clientHints: hints ? JSON.stringify(hints) : null });
+  const off = toSessionInput(row({ interactionCount: 0, dwellTimeMs: 3000 }));
+  assert.strictEqual(off.ranJs, true);
+  assert.strictEqual(off.interactionObserved, false);
+  assert.strictEqual(off.interacted, false);
+  const on = toSessionInput(row({ mouseEntropy: 1.8, scrollEntropy: 1, interactionCount: 9, pointerSpeedCv: 0.6 }));
+  assert.strictEqual(on.interactionObserved, true);
+  assert.strictEqual(on.interacted, true);
+  assert.strictEqual(toSessionInput(row(null)).ranJs, false);
+});
+
 test('Review queue - unsure identifiers enter after the volume threshold, and approval adds a known fact', async () => {
   const { recordForReview, decideReviewItem, REVIEW_MIN_COUNT } = jiti(resolve(__dirname, '../src/lib/review.ts'));
   await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });

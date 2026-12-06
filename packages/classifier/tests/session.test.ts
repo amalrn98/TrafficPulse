@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { classifySession, describeSession, SessionEventInput, SESSION_CONFIDENCE_CAP } from '../src/session';
+import { classifySession, describeSession, sessionInteraction, SessionEventInput, SESSION_CONFIDENCE_CAP } from '../src/session';
 
 const T0 = Date.UTC(2026, 11, 1, 12, 0, 0);
 const humanScores = { human_browser: 0.72, ai_agent: 0.12, automation_tool: 0.08, ai_crawler: 0.04, search_crawler: 0.04 };
@@ -81,4 +81,28 @@ test('session: no sensor on the site means missing JavaScript is not evidence', 
   const r = classifySession(events, { siteHasSensor: false });
   assert.strictEqual(r.actorType, 'human_browser');
   assert.ok(!r.evidence.includes('session:no_js_with_sensor'));
+});
+
+test('session: js_without_interaction needs interaction to be measurable (DEC-024)', () => {
+  const run = (extra: Partial<SessionEventInput>) => classifySession(pageViews(4, 30, () => ({ ranJs: true, interacted: false, ...extra })), { siteHasSensor: true });
+  // Behavior on, nobody interacted: the rule fires
+  assert.ok(run({ interactionObserved: true }).evidence.includes('session:js_without_interaction'));
+  // Missing flag means observed, as before
+  assert.ok(run({}).evidence.includes('session:js_without_interaction'));
+  // Behavior off: interaction was never measured, so a person is not marked idle
+  const off = run({ interactionObserved: false });
+  assert.ok(!off.evidence.includes('session:js_without_interaction'));
+  assert.strictEqual(off.features.observedJsPageViews, 0);
+});
+
+test('session: sessionInteraction reads behavior-only fields', () => {
+  assert.deepStrictEqual(sessionInteraction(undefined), { interacted: false, interactionObserved: false });
+  // Behavior off: the sensor still sends interactionCount 0 and no entropy fields
+  assert.deepStrictEqual(sessionInteraction({ interactionCount: 0, dwellTimeMs: 4000 }), { interacted: false, interactionObserved: false });
+  // Behavior on, no movement: observed, not interacted
+  assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 0, scrollEntropy: 0, interactionCount: 0 }), { interacted: false, interactionObserved: true });
+  // Behavior on, varied movement: interacted
+  assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 1.8, scrollEntropy: 1, interactionCount: 8, pointerSpeedCv: 0.6 }), { interacted: true, interactionObserved: true });
+  // A scripted pointer is observed but is not interaction
+  assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 1.3, interactionCount: 8, pointerSpeedCv: 0.05 }), { interacted: false, interactionObserved: true });
 });
