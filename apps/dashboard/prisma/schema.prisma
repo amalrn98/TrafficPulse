@@ -222,3 +222,10 @@ model AuditLog {
   @@index([at])
   @@index([action, at])
 }
+
+/// How far the object-storage export has written each site (DEC-043).
+model ExportCursor {
+  siteId        String   @id
+  exportedUntil DateTime
+  updatedAt     DateTime @updatedAt
+}

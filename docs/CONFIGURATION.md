@@ -10,6 +10,14 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `ADMIN_API_KEY` | String | *Required in prod* | Break-glass admin secret: role admin on every site. Create role-limited tokens with `POST /api/v1/admin/tokens` for daily use (DEC-042). |
 | `SSO_JWKS_URL` | String | *None* | JWKS URL of the identity provider or proxy (for example `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`). Turns SSO on together with the next two. Must be https in production. |
 | `SSO_ISSUER`, `SSO_AUDIENCE` | String | *None* | Expected `iss` and `aud` claims of the forwarded JWT. |
+| `EXPORT_MAX_ROWS` | Number | `1000000` | Most rows per `GET /api/v1/export/events` request (DEC-043). |
+| `EXPORT_WORKER` | Boolean | `false` | Run the hourly object-storage export in this process. Set it on one process only. Needs the `EXPORT_S3_*` settings ([EXPORTS.md](EXPORTS.md)). |
+| `EXPORT_S3_ENDPOINT`, `EXPORT_S3_BUCKET` | String | *None* | S3-compatible endpoint (S3, R2, GCS, MinIO) and bucket. Requests are path-style and must use https in production unless `EXPORT_S3_ALLOW_HTTP=true`. |
+| `EXPORT_S3_REGION` | String | `us-east-1` | Signing region (`auto` for R2). |
+| `EXPORT_S3_ACCESS_KEY_ID`, `EXPORT_S3_SECRET_ACCESS_KEY` | String | *None* | Key with write access to the bucket and prefix. |
+| `EXPORT_S3_PREFIX` | String | `trafficpulse/` | Key prefix. Letters, digits and `_ . / = -` only. |
+| `EXPORT_INTERVAL_MIN`, `EXPORT_LAG_MIN` | Number | `15`, `10` | How often the worker runs, and how old an hour must be before it is written. Events stored later than that are not exported. |
+| `EXPORT_START` | ISO time | 24 hours before start | Where a site with no export cursor starts (or its creation hour, if later). |
 | `SSO_JWT_HEADER` | String | `cf-access-jwt-assertion` | Header that carries the JWT. Use `authorization` for a proxy that sends `Authorization: Bearer <id token>` (oauth2-proxy with `--pass-authorization-header`). |
 | `SSO_ROLE_MAP` | String | *None* | Comma-separated rules: `email:a@corp.com=admin`, `domain:corp.com=viewer`, `group:tp-analysts=analyst`. The highest matching role wins. |
 | `SSO_DEFAULT_ROLE` | `viewer` / `analyst` / `admin` | *None* | Role for a signed-in user who matches no rule. Unset means no access. |

@@ -5,6 +5,12 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  if (process.env.EXPORT_WORKER === 'true') {
+    // Warehouse export to object storage (DEC-043). Run it in one process only.
+    const { s3FromEnv, startExportWorker } = await import('./lib/export');
+    const cfg = s3FromEnv();
+    if (cfg) startExportWorker(cfg);
+  }
   if (process.env.INGEST_WORKER !== 'true') return;
   const { getQueue } = await import('./lib/queue');
   const { processEvent } = await import('./lib/pipeline');
