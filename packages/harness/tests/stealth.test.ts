@@ -68,7 +68,12 @@ test('stealth script: patch selection and unknown names', () => {
 });
 
 test('stealth option: only cells that are not people are patched; records say which browser ran', async (t) => {
-  const driver = await openBrowserDriver({ stealth: true });
+  let driver: Awaited<ReturnType<typeof openBrowserDriver>> = null;
+  try {
+    driver = await openBrowserDriver({ stealth: true });
+  } catch (e) {
+    return t.skip(`No browser available: ${(e as Error).message.split('\n')[0]}`);
+  }
   if (!driver) return t.skip('Playwright is not installed');
   try {
     const { cells } = buildMatrix({});

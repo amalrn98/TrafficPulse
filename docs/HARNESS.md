@@ -264,18 +264,18 @@ What it shows:
 
 ### Patched browser measurement (DEC-032)
 
-Same 148 cells, one event each, Chromium 158 headless, 36 driven non-human cells (35 agent browsers and one script). Combined view, classifier 3.4.6-evidence. A browser agent is labeled `ai_agent`, so no row below is correct; the table shows what the classifier calls them.
+Same 148 cells, one event each, Chromium 158 in headless mode (the full browser binary, not the separate headless shell), 36 driven non-human cells (35 agent browsers and one script). The table counts the 35 agent browsers. Combined view, classifier 3.4.6-evidence. The 35 agent browsers are labeled `ai_agent` and the script is labeled `automation_tool`. Only the script row is ever correct (1 of 36 in every run), so the table shows what the classifier calls the agent browsers; the script stays `automation_tool` in every run.
 
 | Browser | `automation_tool` | `unknown` | `human_browser` |
 | :--- | ---: | ---: | ---: |
-| Plain | 36 | 0 | 0 |
-| `webdriver` and `client_hints` only | 36 | 0 | 0 |
-| All patches except `native_tostring` | 11 | 25 | 0 |
-| All patches | 1 | 14 | 21 |
+| Plain | 35 | 0 | 0 |
+| `webdriver` and `client_hints` only | 35 | 0 | 0 |
+| All patches except `native_tostring` | 10 | 25 | 0 |
+| All patches | 0 | 14 | 21 |
 
-- **None of the three DEC-021 checks fires on a plain browser.** `navigatorConsistency`, `languagesPresent` and `windowConsistency` are true in every plain row. They matter only when a patch is visible.
+- **None of the three DEC-021 checks fires on a plain browser.** `navigatorConsistency`, `languagesPresent` and `windowConsistency` are true in every plain row. They matter only when a patch is visible. Two other sensor signals do fire on plain rows and the patches remove them: `desktop_chrome_without_plugins` (23 plain rows; `hasPlugins` is false on all 36, and the check applies to desktop platforms) and `software_rasterizer_detected` (35 rows, the SwiftShader renderer, sent because the harness site has behavior signals on).
 - **What labels a plain driven browser is `webdriver` and the client hints.** Headless Chromium sends a `HeadlessChrome` brand in `Sec-CH-UA`, which no page script can change. Patching only the JavaScript signals changes nothing (36 of 36 stay `automation_tool`, run before `client_hints` existed); a kit has to override the hints through the browser protocol too.
-- **The navigator check works when the patch is not covered.** Without the `toString` cover-up the check fires in all 36 rows and the label moves from `automation_tool` to `unknown` in 25 of them. With the cover-up it is true again, and 21 of 35 agent browsers are called `human_browser`. A kit that covers its overrides defeats the check. This is the measured limit of environment checks, as DEC-021 expected.
-- **Questions 2 and 4:** a patched browser on a datacenter or residential address with pointer behavior off looks like a person to this classifier. Agents in the person's own browser were already out of reach. Real kits differ from this patch set, so these counts are a floor for what a kit can do, not an estimate of real-agent traffic.
+- **The navigator check works when the patch is not covered.** Without the `toString` cover-up the check fires in all 36 rows and the label moves from `automation_tool` to `unknown` in 25 of them. With the cover-up it is true again, and 21 of the 35 agent browsers are called `human_browser` and 14 `unknown`. A kit that covers its overrides defeats the check. This is the measured limit of environment checks, as DEC-021 expected.
+- **Questions 2 and 4:** all 21 `human_browser` rows come from residential or mobile addresses (the matrix gives a browser agent such an address in some cells); the 6 rows on datacenter addresses are `unknown`, and so are 8 on residential ones. Behavior signals were on for every row (the harness site enables them), and these browsers did not move the pointer, so the classifier called an agent human with no interaction at all. The simulated residential agents in the matrix are the cause of that mix; whether real agents on residential addresses look like this is untested. Real kits differ from this patch set, so these counts show what a patched browser can reach, not an estimate for real-agent traffic.
 - The simulated figures are unchanged (73.6% requests, 73.6% and 74.5% sessions).
 
