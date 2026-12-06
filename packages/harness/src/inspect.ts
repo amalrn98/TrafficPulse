@@ -31,7 +31,7 @@ export function inspectRecords(records: HarnessRecord[]): string {
   for (const r of records) {
     out.push(`${r.cellId}  visit ${r.visitId}  provenance ${r.provenance}  classifier ${r.classifierVersion}`);
     out.push(`  label: ${r.label.actorType}/${r.label.mode}/${r.label.platform}${r.label.vendor && r.label.vendor !== 'none' ? `/${r.label.vendor}` : ''}`);
-    out.push(`  network: ${r.network.networkType}${r.network.asn ? ` AS${r.network.asn}` : ''}${r.network.rdns ? ` rdns:${r.network.rdns.status}` : ''}${r.network.signature ? ` signature:${r.network.signature.status}${r.network.signature.agent ? `:${r.network.signature.agent}` : ''}` : ''}`);
+    out.push(`  network: ${r.network.networkType}${r.network.asn ? ` AS${r.network.asn}` : ''}${r.network.basis ? ` basis:${r.network.basis}` : ''}${r.network.forwarding ? ` xff_entries:${r.network.forwarding.forwardedForEntries} signature_headers:${r.network.forwarding.signatureHeaders}` : ''}${r.network.rdns ? ` rdns:${r.network.rdns.status}` : ''}${r.network.signature ? ` signature:${r.network.signature.status}${r.network.signature.agent ? `:${r.network.signature.agent}` : ''}` : ''}`);
     for (const view of ['middleware', 'browser_sensor', 'combined'] as const) {
       const p = r.predictions[view];
       if (!p) continue;

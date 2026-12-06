@@ -15,7 +15,7 @@ import {
   readHeader,
 } from '@trafficpulse/classifier';
 import { GroundTruth } from './types';
-import { Tier, VisitObservations } from './site';
+import { ForwardingFacts, Tier, VisitObservations } from './site';
 
 export const DATASET_SCHEMA = 'trafficpulse.harness.event/1';
 
@@ -81,6 +81,10 @@ export interface HarnessRecord {
     ipSynthetic: boolean;
     networkType: string;
     asn?: number;
+    /** Why the network type was decided (for example asn_not_hosting), or why it is unknown (invalid_ip, no_asn_data, not_routed). */
+    basis?: string;
+    /** Counts and flags about the request's forwarding headers (real-agent runs only). */
+    forwarding?: ForwardingFacts;
     rdns?: RdnsEvidence;
     /** Web Bot Auth result (real-agent runs only). */
     signature?: { status: string; agent?: string };
@@ -166,6 +170,8 @@ export function buildRecord(args: {
       ipSynthetic: net.ipSynthetic,
       networkType: net.network.networkType,
       asn: net.network.asn,
+      basis: net.network.basis,
+      forwarding: visit.forwarding,
       rdns: net.rdns,
       signature: net.signature ? { status: net.signature.status, agent: net.signature.agent } : undefined,
     },
