@@ -1,5 +1,6 @@
 import { LABEL_MARGIN, LABEL_THRESHOLD, SCORED_CLASSES } from './scoring/combine';
-import { ActorType, ScoredClass, VerificationStatus } from './types';
+import { hasScriptedPointer } from './scoring/evidence';
+import { ActorType, ClientTelemetrySignals, ScoredClass, VerificationStatus } from './types';
 
 /**
  * Layer 3: session judgment. Looks at the requests of one visitor over time and gives
@@ -23,6 +24,26 @@ export interface SessionEventInput {
   ranJs: boolean;
   /** Keyboard, pointer or scroll events were counted on this page (sensor only). */
   interacted?: boolean;
+  /**
+   * Interaction could be measured on this page. The sensor counts it only when the site turned
+   * behavior signals on (DEC-005); with behavior off it cannot tell a person who did nothing from
+   * a person who was never measured. Missing means observed.
+   */
+  interactionObserved?: boolean;
+}
+
+/**
+ * Reads what the session layer needs from a sensor event's signals. One rule for the dashboard and the
+ * harness. Interaction is measurable when a behavior-only field (mouse or scroll entropy) was sent. A
+ * scripted pointer path is not counted as interaction, as in request scoring.
+ */
+export function sessionInteraction(signals: ClientTelemetrySignals | undefined): { interacted: boolean; interactionObserved: boolean } {
+  if (!signals) return { interacted: false, interactionObserved: false };
+  const observed = typeof signals.mouseEntropy === 'number' || typeof signals.scrollEntropy === 'number';
+  return {
+    interacted: Number(signals.interactionCount || 0) > 2 && !hasScriptedPointer(signals),
+    interactionObserved: observed,
+  };
 }
 
 export interface SessionOptions {
@@ -46,6 +67,8 @@ export interface SessionFeatures {
   distinctPaths: number;
   jsPageViews: number;
   interactedPageViews: number;
+  /** Page views with JavaScript where interaction could be measured. */
+  observedJsPageViews: number;
   robotsTxt: boolean;
   /** Median gap between page views, in seconds. */
   medianGapSec?: number;
@@ -87,7 +110,7 @@ const FLOOR = 0.01;
 
 export function describeSession(events: readonly SessionEventInput[]): SessionFeatures {
   const sorted = [...events].sort((a, b) => a.timestamp - b.timestamp);
-  const views: Array<{ path: string; start: number; js: boolean; interacted: boolean }> = [];
+  const views: Array<{ path: string; start: number; js: boolean; interacted: boolean; observed: boolean }> = [];
   const lastByPath = new Map<string, (typeof views)[number]>();
   let robotsTxt = false;
   for (const e of sorted) {
@@ -99,9 +122,10 @@ export function describeSession(events: readonly SessionEventInput[]): SessionFe
     if (prev && e.timestamp - prev.start <= PAGE_VIEW_MS) {
       prev.js = prev.js || e.ranJs;
       prev.interacted = prev.interacted || !!e.interacted;
+      prev.observed = prev.observed || (e.ranJs && e.interactionObserved !== false);
       continue;
     }
-    const view = { path: e.path, start: e.timestamp, js: e.ranJs, interacted: !!e.interacted };
+    const view = { path: e.path, start: e.timestamp, js: e.ranJs, interacted: !!e.interacted, observed: e.ranJs && e.interactionObserved !== false };
     views.push(view);
     lastByPath.set(e.path, view);
   }
@@ -114,6 +138,7 @@ export function describeSession(events: readonly SessionEventInput[]): SessionFe
     distinctPaths: new Set(views.map((v) => v.path)).size,
     jsPageViews: views.filter((v) => v.js).length,
     interactedPageViews: views.filter((v) => v.interacted).length,
+    observedJsPageViews: views.filter((v) => v.js && v.observed).length,
     robotsTxt,
     durationSec: sorted.length ? (sorted[sorted.length - 1].timestamp - sorted[0].timestamp) / 1000 : 0,
   };
@@ -134,7 +159,8 @@ function sessionEvidence(f: SessionFeatures, opts: SessionOptions): SessionEvide
   if (f.pageViews >= 5 && f.medianGapSec !== undefined && f.medianGapSec < 1.5) out.push('fast_page_rate');
   if (opts.siteHasSensor && f.pageViews >= 3 && f.jsPageViews === 0) out.push('no_js_with_sensor');
   if (f.interactedPageViews >= 2) out.push('interaction_across_pages');
-  if (f.jsPageViews >= 3 && f.interactedPageViews === 0) out.push('js_without_interaction');
+  // Needs interaction to be measurable: with behavior signals off every visitor looks idle
+  if (f.observedJsPageViews >= 3 && f.interactedPageViews === 0) out.push('js_without_interaction');
   if (f.pageViews >= 10 && f.jsPageViews === 0 && f.distinctPaths / f.pageViews >= 0.9) out.push('wide_crawl');
   return out;
 }
