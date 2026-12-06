@@ -44,6 +44,8 @@ export interface StoredEvent {
   inAppName?: string | null;
   vendorId?: string | null;
   agentMode?: string | null;
+  signatureAgent?: string | null;
+  signatureStatus?: string | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -112,6 +114,41 @@ export function summarizeAiAgentModes(rows: Array<{ agentMode: string | null; ve
     .sort((a, b) => rank(a.mode) - rank(b.mode));
 }
 
+export interface SignedRequestSummary {
+  /** Requests that carried a Web Bot Auth signature. */
+  total: number;
+  verified: number;
+  /** Signature named a known agent but did not check out (invalid, expired, unknown key). */
+  failed: number;
+  /** Signed by an agent that is not in the known facts (not fetched). */
+  unlisted: number;
+  /** Unusable headers, or the directory could not be fetched. */
+  other: number;
+  byAgent: Array<{ agent: string; verified: number; failed: number; unlisted: number; other: number }>;
+}
+
+const FAILED_SIGNATURE = new Set(['invalid', 'expired', 'unknown_key']);
+
+/** Folds (agent, status) counts into totals and one row per Signature-Agent. */
+export function summarizeSignedRequests(rows: Array<{ signatureAgent: string | null; signatureStatus: string | null; count: number }>): SignedRequestSummary {
+  const out: SignedRequestSummary = { total: 0, verified: 0, failed: 0, unlisted: 0, other: 0, byAgent: [] };
+  const agents = new Map<string, SignedRequestSummary['byAgent'][number]>();
+  for (const r of rows) {
+    if (!r.signatureStatus) continue;
+    const key: 'verified' | 'failed' | 'unlisted' | 'other' =
+      r.signatureStatus === 'verified' ? 'verified' : FAILED_SIGNATURE.has(r.signatureStatus) ? 'failed' : r.signatureStatus === 'unlisted_agent' ? 'unlisted' : 'other';
+    out.total += r.count;
+    out[key] += r.count;
+    const name = r.signatureAgent || 'unknown';
+    const a = agents.get(name) || { agent: name, verified: 0, failed: 0, unlisted: 0, other: 0 };
+    a[key] += r.count;
+    agents.set(name, a);
+  }
+  const total = (a: SignedRequestSummary['byAgent'][number]) => a.verified + a.failed + a.unlisted + a.other;
+  out.byAgent = [...agents.values()].sort((a, b) => total(b) - total(a)).slice(0, 10);
+  return out;
+}
+
 /** Maps a stored actorType and referralType to one dashboard bucket. */
 export function trafficMixBucket(actorType: string, referralType?: string | null): TrafficMixBucket {
   switch (actorType) {
@@ -138,6 +175,7 @@ type EventRow = {
   clientOs: string | null; clientBrowser: string | null; clientMobile: boolean | null;
   inAppBrowser: boolean; inAppName: string | null;
   vendorId: string | null; agentMode: string | null;
+  signatureAgent: string | null; signatureStatus: string | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -187,6 +225,8 @@ function toStoredEvent(e: EventRow): StoredEvent {
     inAppName: e.inAppName,
     vendorId: e.vendorId,
     agentMode: e.agentMode,
+    signatureAgent: e.signatureAgent,
+    signatureStatus: e.signatureStatus,
   };
 }
 
@@ -507,6 +547,8 @@ export class TrafficPulseDb {
         inAppName: event.inAppName || null,
         vendorId: event.vendorId || null,
         agentMode: event.agentMode || null,
+        signatureAgent: event.signatureAgent || null,
+        signatureStatus: event.signatureStatus || null,
       },
       });
     } catch (err: unknown) {
@@ -573,11 +615,12 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
-    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes, sessions] = await Promise.all([
+    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes, signedRequests, sessions] = await Promise.all([
       this.getTrafficMix(where),
       this.getAiReferrals(where),
       this.getAiReferralBreakdown(where),
       this.getAiAgentModes(where),
+      this.getSignedRequests(where),
       getSessionOverview(siteId, isDemo, startTime),
     ]);
 
@@ -591,6 +634,7 @@ export class TrafficPulseDb {
       aiReferralsByPlatform: aiReferralBreakdown.byPlatform,
       aiReferralsByApp: aiReferralBreakdown.byApp,
       aiAgentModes,
+      signedRequests,
       sessions,
       isDemo,
     };
@@ -648,6 +692,16 @@ export class TrafficPulseDb {
       _count: { id: true },
     });
     return summarizeAiAgentModes(grouped.map((g) => ({ agentMode: g.agentMode, vendorId: g.vendorId, count: g._count.id })));
+  }
+
+  /** Web Bot Auth outcomes by Signature-Agent. */
+  public async getSignedRequests(where: Record<string, unknown>): Promise<SignedRequestSummary> {
+    const grouped = await prisma.event.groupBy({
+      by: ['signatureAgent', 'signatureStatus'],
+      where: { ...where, signatureStatus: { not: null } },
+      _count: { id: true },
+    });
+    return summarizeSignedRequests(grouped.map((g) => ({ signatureAgent: g.signatureAgent, signatureStatus: g.signatureStatus, count: g._count.id })));
   }
 
   /**

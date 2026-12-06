@@ -10,7 +10,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | OpenAI | US | yes | GPTBot | OAI-SearchBot | ChatGPT-User | ChatGPT agent | ChatGPT |
 | Anthropic | US | yes | ClaudeBot | Claude-SearchBot | Claude-User | Claude in Chrome | Claude |
-| Google | US | yes | Google-Extended | - | Google-CloudVertexBot | Project Mariner | Gemini |
+| Google | US | yes | Google-Extended | - | Google-CloudVertexBot | Google-Agent | Gemini |
 | Microsoft | US | yes | - | - | - | Copilot in Edge | Copilot |
 | Perplexity | US | yes | - | PerplexityBot | Perplexity-User | Comet | Perplexity |
 | Meta | US | no | Meta-ExternalAgent | Meta-WebIndexer | Meta-ExternalFetcher | - | Meta AI |
@@ -35,7 +35,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | Training crawl | GPTBot | User-Agent `GPTBot` | ip_ranges | documented | Source: https://platform.openai.com/docs/bots |
 | Search index | OAI-SearchBot | User-Agent `OAI-SearchBot` | ip_ranges | documented | Range list not bundled yet; the claim stays unverified until it is. Source: https://platform.openai.com/docs/bots |
 | Fetch for a user | ChatGPT-User | User-Agent `ChatGPT-User` | ip_ranges | documented | Range list not bundled yet. Source: https://platform.openai.com/docs/bots |
-| Browser agent | ChatGPT agent | browser User-Agent | web_bot_auth | documented | Runs on a cloud host. Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com"). |
+| Browser agent | ChatGPT agent | browser User-Agent, Signature-Agent `https://chatgpt.com` | web_bot_auth | documented | Runs on a cloud host. Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com"). Source: https://help.openai.com/en/articles/11845367-chatgpt-works-cloud-browser-allowlisting |
 | Link click from the app | ChatGPT | referrer `chatgpt.com`, referrer `chat.openai.com`, utm_source `chatgpt.com`, utm_source `chatgpt`, utm_source `openai`, package `com.openai.chatgpt` | - | documented | Links in ChatGPT answers carry utm_source=chatgpt.com. |
 
 ## Anthropic
@@ -55,7 +55,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | Training crawl | Google-Extended | browser User-Agent, robots.txt `Google-Extended` | none | documented | A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be told apart from search crawling by request. Source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers |
 | Search index | - | - | - | - | Googlebot (a search crawler) builds the index used by AI Overviews, AI Mode and Gemini. There is no separate AI index crawler. |
 | Fetch for a user | Google-CloudVertexBot | User-Agent `Google-CloudVertexBot` | rdns | documented | Crawls on request of the site owner for Vertex AI Agents, not for Gemini answers. Source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers |
-| Browser agent | Project Mariner | browser User-Agent | none | assumed | Runs on a cloud host. User-Agent and network not documented. |
+| Browser agent | Google-Agent | browser User-Agent, Signature-Agent `https://agent.bot.goog` | web_bot_auth | documented | Runs on a cloud host. Used by AI agents hosted on Google infrastructure. Google signs only a subset of its requests (Signature-Agent g="https://agent.bot.goog"), so unsigned requests must still be checked by IP and reverse DNS. Google's documentation names a Google-Agent User-Agent; its exact string is not bundled as a rule yet. Source: https://developers.google.com/crawling/docs/crawlers-fetchers/web-bot-auth |
 | Link click from the app | Gemini | referrer `gemini.google.com`, referrer `bard.google.com`, utm_source `gemini`, package `com.google.android.apps.bard` | - | assumed | The Android app sends an android-app:// referrer. |
 
 ## Microsoft

@@ -28,7 +28,8 @@ export const FORWARDED_VISITOR_HEADERS = [
   'from',
   // Proxy chain hint
   'via',
-  // HTTP Message Signatures / Web Bot Auth (verified in Phase 2)
+  // HTTP Message Signatures / Web Bot Auth: the signed @authority is the Host header
+  'host',
   'signature',
   'signature-input',
   'signature-agent',

@@ -28,6 +28,9 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Confirm the `assumed` profiles with real agents (`harness serve`) and mark them `observed`.
 - [ ] Add multi-page visits to the harness so session judgment (DEC-014) is measured, then tune the session weights.
 - [ ] Serialize session creation so concurrent first requests from one visitor cannot open two sessions (Phase 3 pipeline).
+- [ ] Record real signed requests from ChatGPT agent and Google-Agent with `harness serve` and keep one as a test vector.
+- [ ] Track Web Bot Auth nonces so a signature cannot be replayed within its window (DEC-015).
+- [ ] Bundle a User-Agent rule for Google-Agent once its exact string is confirmed.
 
 ## Backlog (not yet assigned to a phase)
 

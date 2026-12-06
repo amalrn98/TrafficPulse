@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { gunzipSync } from 'zlib';
 import { KnownFacts, RequestEnrichment, detectReferral, ReferralInfo } from '@trafficpulse/classifier';
-import { AsnDatabase, describeNetwork, NetworkInfo, RdnsVerifier } from '@trafficpulse/classifier/server';
+import { AsnDatabase, describeNetwork, NetworkInfo, RdnsVerifier, WebBotAuthVerifier } from '@trafficpulse/classifier/server';
 import { logger } from './logger';
 
 /**
@@ -10,6 +10,7 @@ import { logger } from './logger';
  *   - ASN and network type from the offline iptoasn.com table
  *   - forward-confirmed reverse DNS for crawlers that publish it
  *   - referral source (AI answer, search, social, other, direct)
+ *   - Web Bot Auth signatures, for Signature-Agent origins in the known facts
  * None of these block on the network for long: the ASN table is in memory, and reverse
  * DNS has a short timeout and a cache.
  */
@@ -84,13 +85,16 @@ class AsnHolder {
   }
 }
 
-const g = globalThis as unknown as { __tpAsn?: AsnHolder; __tpRdns?: RdnsVerifier };
+const g = globalThis as unknown as { __tpAsn?: AsnHolder; __tpRdns?: RdnsVerifier; __tpWba?: WebBotAuthVerifier };
 export const asnHolder = g.__tpAsn ?? new AsnHolder();
 export const rdnsVerifier =
   g.__tpRdns ?? new RdnsVerifier({ timeoutMs: Number(process.env.RDNS_TIMEOUT_MS || 300) });
+export const webBotAuthVerifier =
+  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000) });
 if (process.env.NODE_ENV !== 'production') {
   g.__tpAsn = asnHolder;
   g.__tpRdns = rdnsVerifier;
+  g.__tpWba = webBotAuthVerifier;
 }
 
 export interface EnrichmentResult {
@@ -107,6 +111,12 @@ export async function enrichRequest(args: {
   siteHost?: string;
   /** X-Requested-With of the visitor's request (Android WebView app package). */
   appPackage?: string;
+  /**
+   * Visitor headers forwarded by a server-side integration, with the host the visitor
+   * requested. Only these can carry a Web Bot Auth signature; headers of the browser
+   * sensor's own request belong to the sensor, not the visitor.
+   */
+  signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number };
   facts: KnownFacts;
 }): Promise<EnrichmentResult> {
   const { facts } = args;
@@ -127,11 +137,18 @@ export async function enrichRequest(args: {
     }
   }
 
+  // Web Bot Auth: only directories of known agents are fetched (see WebBotAuthVerifier).
+  let signature: RequestEnrichment['signature'];
+  if (args.signed?.headers && process.env.WEB_BOT_AUTH_ENABLED !== 'false') {
+    signature = await webBotAuthVerifier.verify(args.signed, facts);
+  }
+
   return {
     enrichment: {
       network: { networkType: network.networkType, asn: network.asn, org: network.org, basis: network.basis },
       rdns,
       referral: { type: referral.type, source: referral.source },
+      signature,
     },
     network,
     referral,

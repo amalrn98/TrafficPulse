@@ -66,6 +66,11 @@ export const WEIGHTS = {
   missingChromeObject: { automation_tool: 1.0, ai_agent: 0.5, human_browser: -0.5 },
   inconsistentScreen: { automation_tool: 0.8, ai_agent: 0.4, human_browser: -0.5 },
   humanInteraction: { human_browser: 3.0, ai_agent: -0.5, automation_tool: -1.0 },
+
+  // Web Bot Auth. A verified signature is decided by the fast path; these cover the rest.
+  signedAgentFailed: { automation_tool: 2.0, ai_agent: 1.0, human_browser: -2.5 },
+  signedAgentUnlisted: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.5 },
+  signatureHeadersUnusable: { automation_tool: 1.0, ai_agent: 1.0, human_browser: -1.5 },
   keyboardInteraction: { human_browser: 1.0 },
 } satisfies Record<string, Partial<Record<ScoredClass, number>>>;
 
@@ -215,6 +220,21 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
   const ref = meta.enrichment?.referral;
   if (ref?.type === 'ai_answer') {
     items.push({ id: 'referred_by_ai_answer', reasonCode: REASON_CODES.AI_REFERRAL, weights: {}, detail: ref.source });
+  }
+
+  // --- Signed agent requests (Web Bot Auth), checked on the server ---
+  const sig = meta.enrichment?.signature;
+  if (sig) {
+    const detail = sig.agent ? `${sig.status}:${sig.agent}` : sig.status;
+    if (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired') {
+      // Claims a known agent's signature that does not check out: a forgery or a replay.
+      items.push({ id: 'signed_agent_failed', reasonCode: REASON_CODES.SIGNED_AGENT_FAILED, weights: WEIGHTS.signedAgentFailed, detail, actorName: 'Forged-Agent-Signature' });
+    } else if (sig.status === 'unlisted_agent') {
+      // Announces itself as a signing agent we do not know: almost certainly automated.
+      items.push({ id: 'signed_agent_unlisted', reasonCode: REASON_CODES.SIGNED_AGENT_UNLISTED, weights: WEIGHTS.signedAgentUnlisted, detail, actorName: 'Unlisted-Signed-Agent', actorFamily: 'AutonomousAgent' });
+    } else if (sig.status === 'malformed' || sig.status === 'unsupported') {
+      items.push({ id: 'signature_headers_unusable', weights: WEIGHTS.signatureHeadersUnusable, detail });
+    }
   }
 
   return items;

@@ -13,3 +13,4 @@ export * from './scoring/combine';
 export * from './facts/parse';
 export * from './session';
 export * from './client-environment';
+export * from './web-bot-auth';

@@ -1,4 +1,5 @@
 import { ActorFamily, ActorType, TrafficIntent } from '../types';
+import type { VendorMode } from './vendors';
 
 /**
  * Known facts are the data Layer 1 (fast path) checks first: User-Agent tokens, vendor
@@ -77,6 +78,22 @@ export interface InAppFact {
   app: string;
 }
 
+/**
+ * An agent that signs requests with Web Bot Auth. `origin` is the Signature-Agent
+ * origin; the server fetches its key directory only for origins listed here.
+ */
+export interface SignatureAgentFact {
+  origin: string;
+  actorType: ActorType;
+  actorName: string;
+  actorFamily: ActorFamily;
+  intent?: TrafficIntent;
+  /** Vendor registry id and mode, when the agent comes from the registry. */
+  vendorId?: string;
+  mode?: VendorMode;
+  source: string;
+}
+
 /** Input used to build a known-facts snapshot. Every field is optional. */
 export interface KnownFactsInput {
   referrers?: ReferrerFact[];
@@ -87,4 +104,5 @@ export interface KnownFactsInput {
   /** Extra vendor CIDRs keyed by actor family, added to the bundled ranges. */
   vendorCidrs?: Partial<Record<ActorFamily, string[]>>;
   inApps?: InAppFact[];
+  signatureAgents?: SignatureAgentFact[];
 }

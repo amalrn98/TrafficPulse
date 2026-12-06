@@ -47,6 +47,8 @@ export interface VendorAgentFact {
   ipRangesUrl?: string;
   /** Browser agents: where the browser runs. */
   host?: 'cloud' | 'local';
+  /** Web Bot Auth Signature-Agent origin, for agents that sign their requests. */
+  signatureAgent?: string;
   basis: FactBasis;
   sourceUrl?: string;
   note?: string;
@@ -95,7 +97,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
       { mode: 'training_crawl', name: 'GPTBot', identifier: 'GPTBot', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/gptbot.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots' },
       { mode: 'search_index', name: 'OAI-SearchBot', identifier: 'OAI-SearchBot', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/searchbot.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list not bundled yet; the claim stays unverified until it is.' },
       { mode: 'user_fetch', name: 'ChatGPT-User', identifier: 'ChatGPT-User', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/chatgpt-user.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list not bundled yet.' },
-      { mode: 'browser_agent', name: 'ChatGPT agent', verification: ['web_bot_auth'], host: 'cloud', basis: 'documented', note: 'Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com").' },
+      { mode: 'browser_agent', name: 'ChatGPT agent', verification: ['web_bot_auth'], host: 'cloud', signatureAgent: 'https://chatgpt.com', basis: 'documented', sourceUrl: 'https://help.openai.com/en/articles/11845367-chatgpt-works-cloud-browser-allowlisting', note: 'Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com").' },
     ],
     app: { app: 'ChatGPT', source: 'chatgpt', referrers: ['chatgpt.com', 'chat.openai.com'], utmSources: ['chatgpt.com', 'chatgpt', 'openai'], androidPackages: ['com.openai.chatgpt'], basis: 'documented', note: 'Links in ChatGPT answers carry utm_source=chatgpt.com.' },
     gaps: {},
@@ -124,7 +126,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     agents: [
       { mode: 'training_crawl', name: 'Google-Extended', robotsToken: 'Google-Extended', verification: [], basis: 'documented', sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers', note: 'A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be told apart from search crawling by request.' },
       { mode: 'user_fetch', name: 'Google-CloudVertexBot', identifier: 'Google-CloudVertexBot', verification: ['rdns'], basis: 'documented', sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers', note: 'Crawls on request of the site owner for Vertex AI Agents, not for Gemini answers.' },
-      { mode: 'browser_agent', name: 'Project Mariner', verification: [], host: 'cloud', basis: 'assumed', note: 'User-Agent and network not documented.' },
+      { mode: 'browser_agent', name: 'Google-Agent', verification: ['web_bot_auth'], host: 'cloud', signatureAgent: 'https://agent.bot.goog', basis: 'documented', sourceUrl: 'https://developers.google.com/crawling/docs/crawlers-fetchers/web-bot-auth', note: 'Used by AI agents hosted on Google infrastructure. Google signs only a subset of its requests (Signature-Agent g="https://agent.bot.goog"), so unsigned requests must still be checked by IP and reverse DNS. Google\'s documentation names a Google-Agent User-Agent; its exact string is not bundled as a rule yet.' },
     ],
     app: { app: 'Gemini', source: 'gemini', referrers: ['gemini.google.com', 'bard.google.com'], utmSources: ['gemini'], androidPackages: ['com.google.android.apps.bard'], basis: 'assumed', note: 'The Android app sends an android-app:// referrer.' },
     gaps: {
@@ -459,7 +461,7 @@ export function renderVendorCoverage(): string {
         continue;
       }
       for (const a of agents) {
-        const ids = [a.identifier ? `User-Agent \`${a.identifier}\`` : 'browser User-Agent', a.robotsToken ? `robots.txt \`${a.robotsToken}\`` : ''].filter(Boolean);
+        const ids = [a.identifier ? `User-Agent \`${a.identifier}\`` : 'browser User-Agent', a.robotsToken ? `robots.txt \`${a.robotsToken}\`` : '', a.signatureAgent ? `Signature-Agent \`${a.signatureAgent}\`` : ''].filter(Boolean);
         const notes = [a.host ? `Runs ${a.host === 'local' ? "on the person's device" : 'on a cloud host'}.` : '', a.note || '', a.sourceUrl ? `Source: ${a.sourceUrl}` : '']
           .filter(Boolean)
           .join(' ');

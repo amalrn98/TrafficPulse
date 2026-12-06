@@ -1,4 +1,4 @@
-import { HostingAsnFact, InAppFact, RdnsFact, ReferrerFact, UtmFact } from './types';
+import { HostingAsnFact, InAppFact, RdnsFact, ReferrerFact, SignatureAgentFact, UtmFact } from './types';
 import { AI_VENDORS, OTHER_AI_REFERRERS, OTHER_AI_UTM_SOURCES } from './vendors';
 
 /** AI referrer hosts and android-app:// packages, derived from the vendor registry. */
@@ -180,3 +180,19 @@ export const DEFAULT_IN_APPS: InAppFact[] = [
   { match: 'package', value: 'com.slack', app: 'Slack' },
   { match: 'package', value: 'com.google.android.gm', app: 'Gmail' },
 ];
+
+/** Agents that sign requests with Web Bot Auth, derived from the vendor registry. */
+export const DEFAULT_SIGNATURE_AGENTS: SignatureAgentFact[] = AI_VENDORS.flatMap((v) =>
+  v.agents
+    .filter((a) => a.signatureAgent)
+    .map((a) => ({
+      origin: a.signatureAgent!,
+      actorType: 'ai_agent' as const,
+      actorName: a.name,
+      actorFamily: v.actorFamily,
+      intent: 'rag_inference' as const,
+      vendorId: v.id,
+      mode: a.mode,
+      source: 'vendor_registry',
+    }))
+);

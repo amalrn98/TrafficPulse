@@ -63,6 +63,9 @@ model Event {
   // Phase 2 vendor coverage: vendor and mode of a declared AI agent
   vendorId           String?  // e.g. 'openai'
   agentMode          String?  // 'training_crawl' | 'search_index' | 'user_fetch' | 'browser_agent'
+  // Phase 2 Web Bot Auth: outcome of the signature check, when the request was signed
+  signatureAgent     String?  // Signature-Agent origin, e.g. 'https://chatgpt.com'
+  signatureStatus    String?  // 'verified' | 'invalid' | 'expired' | 'unknown_key' | 'unlisted_agent' | 'malformed' | 'unsupported' | 'error'
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)

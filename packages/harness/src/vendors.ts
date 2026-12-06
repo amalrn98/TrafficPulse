@@ -141,7 +141,7 @@ export const VENDORS: readonly VendorProfile[] = [
     modes: {
       browser_agent: cloudAgent({
         basis: 'assumed',
-        note: 'Project Mariner style agent running Chrome on Google Cloud.',
+        note: 'Google-Agent style agent running Chrome on Google Cloud. Unsigned here: the harness cannot sign with Google\'s key.',
         asn: 396982,
       }),
       app_link_click: {

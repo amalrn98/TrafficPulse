@@ -19,7 +19,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.2.0-evidence';
+export const CLASSIFIER_VERSION = '3.3.0-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {
@@ -102,7 +102,13 @@ export class TrafficClassifier {
     }
 
     // ---------------------------------------------------------------
-    // Layer 1b: declared identity (bot signature or approved UA token)
+    // Layer 1b: signed agent request (Web Bot Auth), verified on the server
+    // ---------------------------------------------------------------
+    const signed = TrafficClassifier.classifySigned(meta, facts, nowIso);
+    if (signed) return signed;
+
+    // ---------------------------------------------------------------
+    // Layer 1c: declared identity (bot signature or approved UA token)
     // ---------------------------------------------------------------
     const rule = facts.botRules.find((r) => r.pattern.test(ua));
     const uaFact = approved.find((f) => f.kind === 'user_agent_token');
@@ -114,6 +120,38 @@ export class TrafficClassifier {
     // Layer 2: evidence scoring
     // ---------------------------------------------------------------
     return TrafficClassifier.classifyByEvidence(meta, ua, facts, env, nowIso);
+  }
+
+  /**
+   * A request whose Web Bot Auth signature the server verified against the key directory
+   * of a known agent. The signature proves who sent it, independent of IP and User-Agent.
+   */
+  private static classifySigned(meta: RequestMetadata, facts: KnownFacts, nowIso: string): ClassificationResult | undefined {
+    const sig = meta.enrichment?.signature;
+    if (sig?.status !== 'verified') return undefined;
+    const agent = facts.signatureAgent(sig.agent);
+    if (!agent) return undefined;
+    const result = build({
+      identity: {
+        actorType: agent.actorType,
+        actorName: agent.actorName,
+        category: actorTypeToCategory(agent.actorType),
+        actorFamily: agent.actorFamily,
+        intent: agent.intent || defaultIntent(agent.actorType, agent.actorFamily),
+        source: 'approved_identifier',
+      },
+      activityType: activityForActor(agent.actorType, agent.intent || defaultIntent(agent.actorType, agent.actorFamily)),
+      verificationStatus: 'verified',
+      verifiedOrigin: true,
+      confidence: CONFIDENCE.verified,
+      evidence: [`web_bot_auth_verified:${agent.origin}`, `keyid:${sig.keyid || ''}`],
+      reasonCodes: [REASON_CODES.SIGNED_AGENT_VERIFIED],
+      decidedBy: 'fast_path',
+      nowIso,
+    });
+    if (agent.vendorId) result.vendorId = agent.vendorId;
+    if (agent.mode) result.agentMode = agent.mode;
+    return result;
   }
 
   /** A client that says who it is. The claim is checked, never trusted on its own. */
@@ -156,6 +194,17 @@ export class TrafficClassifier {
       if (rdns?.status === 'failed') {
         evidence.push(`rdns_failed:${rdns.reason || 'unknown'}`);
         reasonCodes.push(REASON_CODES.RDNS_FAILED);
+      }
+    }
+
+    // A signature that names an agent but fails verification
+    const sig = meta.enrichment?.signature;
+    if (sig && (sig.status === 'invalid' || sig.status === 'unknown_key' || sig.status === 'expired')) {
+      evidence.push(`web_bot_auth_${sig.status}:${sig.agent || ''}`);
+      reasonCodes.push(REASON_CODES.SIGNED_AGENT_FAILED);
+      if (verificationStatus === 'claimed') {
+        verificationStatus = 'unverified';
+        confidence = CONFIDENCE.unverified;
       }
     }
 
@@ -260,6 +309,7 @@ export class TrafficClassifier {
 function withEnvironment(result: ClassificationResult, env: ClientEnvironment): ClassificationResult {
   result.clientEnvironment = env;
   // Vendor and mode only for a declared agent whose label the classifier kept
+  if (result.vendorId) return result; // set by the signed-request path
   const declared = vendorAgentForIdentifier(result.botIdentifier);
   if (declared && result.actorFamily === declared.vendor.actorFamily && result.actorType !== 'unknown') {
     result.vendorId = declared.vendor.id;

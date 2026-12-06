@@ -226,7 +226,8 @@ test('rawGet sends only the given headers', async () => {
     assert.strictEqual(status, 200);
     await site.waitFor('script.script.server.curl', 'v-1', ['middleware'], 2000);
     const mw = site.visits.get('script.script.server.curl/v-1')!.middleware!;
-    assert.deepStrictEqual(mw.payload.visitorHeaders, { accept: '*/*' });
+    // Host is part of every HTTP request; it is forwarded for Web Bot Auth (@authority).
+    assert.deepStrictEqual(mw.payload.visitorHeaders, { accept: '*/*', host: new URL(site.origin).host });
   } finally {
     await site.stop();
   }
