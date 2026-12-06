@@ -89,10 +89,68 @@ async function siteHasSensor(siteId: string): Promise<boolean> {
   return !!found;
 }
 
+/** Runs functions one after another per key (a promise chain), so work on one key never overlaps. */
+export class KeyedMutex {
+  private readonly tails = new Map<string, Promise<unknown>>();
+
+  async run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(key) ?? Promise.resolve();
+    const result = previous.then(fn, fn);
+    const tail = result.catch(() => undefined);
+    this.tails.set(key, tail);
+    try {
+      return await result;
+    } finally {
+      // Drop the entry once nothing newer is queued behind it
+      if (this.tails.get(key) === tail) this.tails.delete(key);
+    }
+  }
+}
+
+const sessionMutex = new KeyedMutex();
+
+type SessionClient = Pick<typeof prisma, 'session'>;
+type SessionRow = Awaited<ReturnType<typeof prisma.session.create>>;
+
+function usesPostgres(): boolean {
+  return /^postgres(ql)?:/i.test(process.env.DATABASE_URL || '');
+}
+
+async function findOrCreateSession(db: SessionClient, event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
+  const found = await db.session.findFirst({
+    where: {
+      siteId: event.siteId,
+      key,
+      isDemo: event.isDemo,
+      lastSeen: { gte: new Date(ts.getTime() - SESSION_GAP_MS) },
+      firstSeen: { lte: new Date(ts.getTime() + SESSION_GAP_MS) },
+    },
+    orderBy: { lastSeen: 'desc' },
+  });
+  if (found) return found;
+  return db.session.create({ data: { siteId: event.siteId, key, firstSeen: ts, lastSeen: ts, isDemo: event.isDemo } });
+}
+
+/**
+ * Finds the open session of a visitor or opens one, serialized so that concurrent first
+ * requests cannot open two (DEC-034). The window rolls, so a unique constraint does not
+ * fit. Inside one process a keyed mutex orders the calls. On PostgreSQL the lookup and the
+ * insert also run in one transaction behind a transaction-level advisory lock on the key,
+ * which orders them across server instances. SQLite has one writer, so the mutex is enough.
+ */
+export function findOrCreateSessionSerialized(event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
+  return sessionMutex.run(key, async () => {
+    if (!usesPostgres()) return findOrCreateSession(prisma, event, key, ts);
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      return findOrCreateSession(tx as unknown as SessionClient, event, key, ts);
+    });
+  });
+}
+
 /**
  * Puts a stored event into its session, then re-labels the session from its recent
- * requests. Concurrent first requests of one visitor can open two sessions; the
- * streaming pipeline (Phase 3) will serialize this per key.
+ * requests. The find-or-create step is serialized per visitor (see above).
  */
 export async function attachToSession(event: {
   id: string;
@@ -104,22 +162,7 @@ export async function attachToSession(event: {
 }): Promise<SessionAttachResult> {
   const ts = new Date(event.timestamp);
   const key = sessionKey(event.siteId, event.ip, event.userAgent);
-
-  let session = await prisma.session.findFirst({
-    where: {
-      siteId: event.siteId,
-      key,
-      isDemo: event.isDemo,
-      lastSeen: { gte: new Date(ts.getTime() - SESSION_GAP_MS) },
-      firstSeen: { lte: new Date(ts.getTime() + SESSION_GAP_MS) },
-    },
-    orderBy: { lastSeen: 'desc' },
-  });
-  if (!session) {
-    session = await prisma.session.create({
-      data: { siteId: event.siteId, key, firstSeen: ts, lastSeen: ts, isDemo: event.isDemo },
-    });
-  }
+  const session = await findOrCreateSessionSerialized(event, key, ts);
   await prisma.event.update({ where: { id: event.id }, data: { sessionId: session.id } });
 
   const rows = await prisma.event.findMany({

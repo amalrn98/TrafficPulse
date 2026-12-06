@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TrafficClassifier, readHeader, parseEdgeFromRecord } from '@trafficpulse/classifier';
-import { knownFactsStore } from '@/lib/known-facts-store';
-import { enrichRequest } from '@/lib/enrichment';
 import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
-import { extractClientIp, maskIpAddress } from '@/lib/ip-utils';
-import { attachToSession, SessionAttachResult } from '@/lib/sessions';
-import { recordForReview } from '@/lib/review';
+import { extractClientIp } from '@/lib/ip-utils';
+import { processEvent, IngestJob } from '@/lib/pipeline';
+import { getQueue } from '@/lib/queue';
 import { logger } from '@/lib/logger';
 import { metricsRegistry } from '@/lib/metrics';
+import { pickForwardedHeaders, readHeader } from '@trafficpulse/classifier';
 import { randomUUID } from 'crypto';
 import { isIP } from 'net';
 
@@ -222,150 +220,74 @@ export async function POST(req: NextRequest) {
     const idempotencyKey =
       payload.idempotencyKey || (headerKey && headerKey.length <= 128 ? headerKey : undefined);
 
-    // 7. Server-side enrichment (ASN, reverse DNS, referral), then authoritative classification
-    const classStart = performance.now();
-    const facts = await knownFactsStore.get();
-    const { enrichment, network, referral } = await enrichRequest({
-      userAgent: payload.userAgent,
-      ip: clientIp || undefined,
-      referer: payload.referer,
-      utmSource: payload.utmSource,
-      siteHost: site.domain,
-      appPackage: readHeader(headerRecord, 'x-requested-with') || undefined,
-      signed: keyed
-        ? {
-            headers: headerRecord,
-            authority: readHeader(headerRecord, 'host') || site.domain,
-            method: payload.method,
-            path: payload.path,
-            atMs: payload.timestamp ? Date.parse(String(payload.timestamp)) || undefined : undefined,
-            eventId: idempotencyKey,
-          }
-        : undefined,
-      facts,
-      // Edge fingerprints are trusted only from an authenticated integration (a CDN rule
-      // or the Cloudflare Worker sets them; the visitor cannot send an API key).
-      edge: keyed ? parseEdgeFromRecord(headerRecord) : undefined,
-    });
-    const classification = TrafficClassifier.classify(
-      {
-        userAgent: payload.userAgent,
-        ip: clientIp || undefined,
-        method: payload.method,
-        path: payload.path,
-        headers: headerRecord,
-        clientSignals: payload.clientSignals,
-        enrichment,
-      },
-      facts
-    );
-    metricsRegistry.recordClassificationLatencyMs(performance.now() - classStart);
-    const env = classification.clientEnvironment;
-
-    // 8. Privacy-preserving IP masking before persistence
-    const maskedIp = maskIpAddress(clientIp);
-
-
-    // 9. Persist
-    const dbStart = performance.now();
-    const { event, isDuplicate } = await dbStore.recordEvent({
-      siteId: site.id,
+    const job: IngestJob = {
+      requestId,
+      site: { id: site.id, domain: site.domain, isDemo: site.isDemo },
+      keyed,
+      payload,
+      clientIp,
+      headerRecord,
       idempotencyKey,
-      timestamp: payload.timestamp,
-      path: payload.path,
-      method: payload.method,
-      actorType: classification.actorType,
-      actorName: classification.actorName,
-      activityType: classification.activityType,
-      verificationStatus: classification.verificationStatus,
-      confidence: classification.confidence,
-      evidence: JSON.stringify(classification.evidence),
-      trafficCategory: classification.category,
-      botIdentifier: classification.botIdentifier,
-      actorFamily: classification.actorFamily,
-      intent: classification.intent,
-      verifiedOrigin: classification.verifiedOrigin,
-      userAgent: payload.userAgent,
-      ip: maskedIp,
-      referer: payload.referer,
-      statusCode: payload.statusCode,
-      durationMs: payload.durationMs,
-      clientHints: payload.clientSignals,
-      isDemo: site.isDemo,
-      referralType: referral.type,
-      referralSource: referral.source,
-      asn: network.asn,
-      networkType: network.networkType,
-      scores: classification.scores,
-      clientOs: env?.os,
-      clientBrowser: env?.browser,
-      clientMobile: env?.mobile,
-      inAppBrowser: env?.inApp ?? false,
-      inAppName: env?.app,
-      vendorId: classification.vendorId,
-      agentMode: classification.agentMode,
-      signatureAgent: enrichment.signature?.agent,
-      signatureStatus: enrichment.signature?.status,
-      edgeSource: enrichment.edge?.source,
-      ja4: enrichment.edge?.ja4,
-      ja3: enrichment.edge?.ja3,
-      h2Fingerprint: enrichment.edge?.h2,
-      tlsVersion: enrichment.edge?.tlsVersion,
-      alpn: enrichment.edge?.alpn,
-    });
-    metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
+    };
 
-    // 10. Layer 3: put the event in its session and revise the session label.
-    // A failure here never fails ingestion; the event is already stored.
-    let session: SessionAttachResult | undefined;
-    if (!isDuplicate) {
+    // 7a. Queue mode (INGEST_MODE=queue): hand the job to a worker and answer 202. If the
+    //     queue is unreachable or full, the event is processed here instead of being lost.
+    const queue = getQueue();
+    if (queue) {
       try {
-        session = await attachToSession(event);
+        // Only the allowlisted headers go into Redis (never cookies or Authorization). The
+        // classifier reads nothing else, so the label is the same as in inline mode.
+        const queuedHeaders = headerRecord ? pickForwardedHeaders((n) => readHeader(headerRecord, n)) : undefined;
+        const queued = await queue.enqueue({ ...job, headerRecord: queuedHeaders });
+        return NextResponse.json(
+          { success: true, queued: true, idempotencyKey: queued.idempotencyKey },
+          { status: 202, headers: corsHeaders }
+        );
       } catch (err) {
-        logger.warn('Session update failed', { requestId, error: err instanceof Error ? err.message : String(err) });
-      }
-      // Review queue: count unsure identifiers and sessions. Never fails ingestion.
-      try {
-        await recordForReview(event, session);
-      } catch (err) {
-        logger.warn('Review queue update failed', { requestId, error: err instanceof Error ? err.message : String(err) });
+        logger.warn('Queue unavailable; processing the event inline', {
+          requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
-    metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
+
+    // 7b. Classify, store, judge the session and count for review (see lib/pipeline.ts)
+    const processed = await processEvent(job);
+    const session = processed.session;
 
     logger.info('Event ingested successfully', {
       requestId,
       siteId: site.id,
-      actorType: classification.actorType,
-      verificationStatus: classification.verificationStatus,
-      isDuplicate,
+      actorType: processed.actorType,
+      verificationStatus: processed.verificationStatus,
+      isDuplicate: processed.isDuplicate,
       durationMs: Math.round((performance.now() - startTime) * 100) / 100,
     });
 
     return NextResponse.json(
       {
         success: true,
-        eventId: event.id,
-        actorType: classification.actorType,
-        verificationStatus: classification.verificationStatus,
-        category: classification.category,
-        confidence: classification.confidence,
-        decidedBy: classification.decidedBy,
-        referralType: referral.type,
-        clientOs: env?.os,
-        inAppBrowser: env?.inApp ?? false,
-        inAppName: env?.app,
-        vendorId: classification.vendorId,
-        agentMode: classification.agentMode,
-        signatureStatus: enrichment.signature?.status,
-        signatureAgent: enrichment.signature?.agent,
-        edgeSource: enrichment.edge?.source,
+        eventId: processed.eventId,
+        actorType: processed.actorType,
+        verificationStatus: processed.verificationStatus,
+        category: processed.category,
+        confidence: processed.confidence,
+        decidedBy: processed.decidedBy,
+        referralType: processed.referralType,
+        clientOs: processed.clientOs,
+        inAppBrowser: processed.inAppBrowser,
+        inAppName: processed.inAppName,
+        vendorId: processed.vendorId,
+        agentMode: processed.agentMode,
+        signatureStatus: processed.signatureStatus,
+        signatureAgent: processed.signatureAgent,
+        edgeSource: processed.edgeSource,
         sessionId: session?.sessionId,
         sessionActorType: session?.actorType,
         sessionRevised: session?.revised,
-        isDuplicate,
+        isDuplicate: processed.isDuplicate,
       },
-      { status: isDuplicate ? 200 : 201, headers: corsHeaders }
+      { status: processed.isDuplicate ? 200 : 201, headers: corsHeaders }
     );
   } catch (err: unknown) {
     logger.error('Ingestion pipeline error', {

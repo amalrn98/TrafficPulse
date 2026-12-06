@@ -47,7 +47,46 @@ export interface WebBotAuthVerifierOptions {
   skewSec?: number;
   /** Most nonces kept at once. Past it the oldest entries are dropped. 0 turns nonce tracking off. */
   nonceCapacity?: number;
+  /** Where nonces are kept. Default: an in-memory table of `nonceCapacity` entries. */
+  nonceStore?: NonceStore;
   now?: () => number;
+}
+
+/** Result of recording a nonce: first use, a retry of the same event, or a replay. */
+export type NonceClaim = 'new' | 'same_event' | 'replay';
+
+/**
+ * Where used nonces are kept. The default is in memory and per process. A deployment with
+ * several server instances can inject a shared store (the dashboard provides a Redis one)
+ * so a signature replayed against another instance is still caught. `claim` is called only
+ * after a signature verified (DEC-029). A store that throws is treated as "not a replay".
+ */
+export interface NonceStore {
+  claim(key: string, expiresAtMs: number, eventId: string | undefined, nowMs: number): Promise<NonceClaim>;
+  clear?(): void;
+}
+
+export class MemoryNonceStore implements NonceStore {
+  private readonly entries = new Map<string, { expiresAtMs: number; eventId?: string }>();
+
+  constructor(private readonly capacity = 10_000) {}
+
+  async claim(key: string, expiresAtMs: number, eventId: string | undefined, nowMs: number): Promise<NonceClaim> {
+    if (this.capacity <= 0) return 'new';
+    const hit = this.entries.get(key);
+    if (hit && hit.expiresAtMs > nowMs) return eventId !== undefined && hit.eventId === eventId ? 'same_event' : 'replay';
+    if (this.entries.size >= this.capacity) {
+      for (const [k, v] of this.entries) if (v.expiresAtMs <= nowMs) this.entries.delete(k);
+      // Still full: drop the oldest entries (insertion order).
+      while (this.entries.size >= this.capacity) this.entries.delete(this.entries.keys().next().value as string);
+    }
+    this.entries.set(key, { expiresAtMs, eventId });
+    return 'new';
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
 }
 
 export interface DirectoryKey {
@@ -69,11 +108,11 @@ const ACCEPT = 'application/http-message-signatures-directory+json, application/
 export class WebBotAuthVerifier {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, Promise<CacheEntry>>();
-  /** Nonces of verified signatures: key -> when the entry may be forgotten and the event that used it. */
-  private readonly nonces = new Map<string, { expiresAtMs: number; eventId?: string }>();
-  private readonly opts: Required<WebBotAuthVerifierOptions>;
+  private readonly nonceStore: NonceStore;
+  private readonly opts: Required<Omit<WebBotAuthVerifierOptions, 'nonceStore'>>;
 
   constructor(options: WebBotAuthVerifierOptions = {}) {
+    this.nonceStore = options.nonceStore ?? new MemoryNonceStore(options.nonceCapacity ?? 10_000);
     this.opts = {
       fetch: options.fetch || ((url, init) => fetch(url, init)),
       timeoutMs: options.timeoutMs ?? 3000,
@@ -121,7 +160,7 @@ export class WebBotAuthVerifier {
       ok = false;
     }
     if (!ok) return { ...base, status: 'invalid' };
-    if (sig.nonce !== undefined && this.seenNonce(sig.agent, sig.keyid, sig.nonce, req.eventId, sig.expires ?? atSec, atSec)) {
+    if (sig.nonce !== undefined && (await this.seenNonce(sig.agent, sig.keyid, sig.nonce, req.eventId, sig.expires ?? atSec, atSec))) {
       return { ...base, status: 'replayed', reason: 'nonce_reused' };
     }
     return { ...base, status: 'verified' };
@@ -131,32 +170,26 @@ export class WebBotAuthVerifier {
    * True when this nonce was already used by a different event inside its window.
    *
    * Checked only after the signature verified, so a forged request cannot fill the table.
-   * The entry lives until the signature itself would be rejected as expired. The table is
-   * in memory: it is per process, it is lost on a restart and it holds at most
-   * `nonceCapacity` entries, so a replay is only caught on the instance that saw the first
-   * request, and not after the entry was dropped. A retry of the same event (same event id)
-   * is not a replay.
+   * The entry lives until the signature itself would be rejected as expired. With the
+   * default in-memory store the table is per process, lost on a restart and capped at
+   * `nonceCapacity` entries; a shared store removes the first two limits. A retry of the
+   * same event (same event id) is not a replay. A store error counts as "not a replay".
    */
-  private seenNonce(agent: string, keyid: string, nonce: string, eventId: string | undefined, expiresSec: number, atSec: number): boolean {
-    const cap = this.opts.nonceCapacity;
-    if (cap <= 0) return false;
+  private async seenNonce(agent: string, keyid: string, nonce: string, eventId: string | undefined, expiresSec: number, atSec: number): Promise<boolean> {
     const nowMs = this.opts.now();
     const key = `${agent}\n${keyid}\n${nonce}`;
-    const hit = this.nonces.get(key);
-    if (hit && hit.expiresAtMs > nowMs) return !(eventId !== undefined && hit.eventId === eventId);
-    if (this.nonces.size >= cap) {
-      for (const [k, v] of this.nonces) if (v.expiresAtMs <= nowMs) this.nonces.delete(k);
-      // Still full: drop the oldest entries (insertion order).
-      while (this.nonces.size >= cap) this.nonces.delete(this.nonces.keys().next().value as string);
+    const expiresAtMs = Math.max(expiresSec, atSec) * 1000 + this.opts.skewSec * 1000;
+    try {
+      return (await this.nonceStore.claim(key, expiresAtMs, eventId, nowMs)) === 'replay';
+    } catch {
+      return false;
     }
-    this.nonces.set(key, { expiresAtMs: Math.max(expiresSec, atSec) * 1000 + this.opts.skewSec * 1000, eventId });
-    return false;
   }
 
   /** Drops cached directories (tests, or after a known key rotation). */
   clear(): void {
     this.cache.clear();
-    this.nonces.clear();
+    this.nonceStore.clear?.();
   }
 
   private async directory(origin: string): Promise<CacheEntry> {

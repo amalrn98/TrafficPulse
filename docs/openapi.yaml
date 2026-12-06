@@ -54,6 +54,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/IngestEventSuccessResponse'
+        '202':
+          description: >-
+            Accepted for processing. Only when the server runs with INGEST_MODE=queue: the event
+            was validated and authenticated and is waiting for a worker, so no label is returned yet.
+            Resend the same idempotencyKey to be safe; a duplicate is dropped.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  queued: { type: boolean }
+                  idempotencyKey: { type: string }
         '200':
           description: Duplicate event detected via idempotency key; returned without metric inflation.
           content:

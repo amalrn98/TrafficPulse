@@ -1,0 +1,21 @@
+/**
+ * Starts the ingest worker (INGEST_WORKER=true with INGEST_MODE=queue and REDIS_URL) when
+ * the Node.js server boots. Any server process can run it; run it in the web process for a
+ * small setup, or in dedicated processes (INGEST_WORKER=true on those only) to scale.
+ */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  if (process.env.INGEST_WORKER !== 'true') return;
+  const { getQueue } = await import('./lib/queue');
+  const { processEvent } = await import('./lib/pipeline');
+  const queue = getQueue();
+  if (!queue) return;
+  queue.start(async (job) => {
+    await processEvent(job);
+  });
+  const stop = () => {
+    queue.stop().finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}

@@ -254,3 +254,24 @@ test('classifier: a replayed signature counts as a failed signature, not a verif
   assert.ok(r.reasonCodes.includes(REASON_CODES.SIGNED_AGENT_FAILED));
   assert.notStrictEqual(r.verificationStatus, 'verified');
 });
+
+test('verifier: an injected nonce store decides replays, and a store that fails counts as no replay', async () => {
+  const k = keypair();
+  const seen: string[] = [];
+  const store = {
+    async claim(key: string, _expires: number, eventId: string | undefined) {
+      seen.push(`${key.split('\n').pop()}:${eventId}`);
+      return seen.length === 1 ? ('new' as const) : ('replay' as const);
+    },
+  };
+  const dir = { [CHATGPT_DIR]: { keys: [{ kty: 'OKP', crv: 'Ed25519', x: k.x }] } };
+  const host = 'shop.example.com';
+  const req = (nonce: string, eventId: string) => ({ headers: signedHeaders({ priv: k.priv, kid: k.kid, agent: 'https://chatgpt.com', host, nonce }), authority: host, eventId });
+  const v = new WebBotAuthVerifier({ fetch: fakeFetch(dir), now: () => NOW * 1000, nonceStore: store });
+  assert.strictEqual((await v.verify(req('s1', 'e1')))?.status, 'verified');
+  assert.strictEqual((await v.verify(req('s1', 'e2')))?.status, 'replayed');
+  assert.deepStrictEqual(seen, ['s1:e1', 's1:e2']);
+
+  const broken = new WebBotAuthVerifier({ fetch: fakeFetch(dir), now: () => NOW * 1000, nonceStore: { claim: async () => { throw new Error('down'); } } });
+  assert.strictEqual((await broken.verify(req('s2', 'e3')))?.status, 'verified');
+});
