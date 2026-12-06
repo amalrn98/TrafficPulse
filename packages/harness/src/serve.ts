@@ -16,6 +16,10 @@ export interface ServeOptions {
   publicUrl?: string;
   /** Trust X-Forwarded-For. Only behind a proxy or tunnel you control. */
   trustForwardedFor?: boolean;
+  /** Proxies of your own in front of the site (see TestSiteOptions.forwardedHops). */
+  forwardedHops?: number;
+  /** Bearer token for GET /_records, which returns the records file. Off when not set. */
+  recordsToken?: string;
   /** iptoasn.com table for network type. Without it, network type is unknown. */
   asnDbPath?: string;
   /** Check reverse DNS for declared crawlers. Default true. */
@@ -91,6 +95,8 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
     port: opts.port,
     host: opts.host,
     trustForwardedFor: opts.trustForwardedFor,
+    forwardedHops: opts.forwardedHops,
+    records: opts.recordsToken ? { token: opts.recordsToken, file: opts.outPath } : undefined,
     onObservation: (visit) => {
       const key = `${visit.cellId}/${visit.visitId}`;
       if (done.has(key)) return;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AI_VENDORS, matchIpToCidrs, VERIFIED_NETWORKS } from '@trafficpulse/classifier';
@@ -469,4 +469,50 @@ test('network: cells that name a range list get an address from that list alone'
       }
     }
   }
+});
+
+test('serve: the records endpoint is off by default and needs the bearer token', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const out = join(dir, 'rec.jsonl');
+  writeFileSync(out, '{"schema":"x"}\n');
+  const token = 'a-long-test-token-0123456789abcdef';
+  const off = await serveForAgents({ port: 0, runId: 'recoff', outPath: out, rdns: false, webBotAuth: false });
+  const on = await serveForAgents({ port: 0, runId: 'recon', outPath: out, rdns: false, webBotAuth: false, recordsToken: token });
+  const short = await serveForAgents({ port: 0, runId: 'recshort', outPath: out, rdns: false, webBotAuth: false, recordsToken: 'short' });
+  try {
+    assert.strictEqual((await fetch(off.site.origin + '/_records', { headers: { authorization: `Bearer ${token}` } })).status, 404);
+    assert.strictEqual((await fetch(on.site.origin + '/_records')).status, 404);
+    assert.strictEqual((await fetch(on.site.origin + '/_records', { headers: { authorization: 'Bearer wrong' } })).status, 404);
+    assert.strictEqual((await fetch(on.site.origin + '/_records', { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status, 404);
+    assert.strictEqual((await fetch(short.site.origin + '/_records', { headers: { authorization: 'Bearer short' } })).status, 404);
+    const ok = await fetch(on.site.origin + '/_records', { headers: { authorization: `Bearer ${token}` } });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(await ok.text(), '{"schema":"x"}\n');
+  } finally {
+    await off.stop();
+    await on.stop();
+    await short.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('serve: the client address is the entry the trusted hops select, never a client-supplied one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
+  const addresses: Record<number, string | undefined> = {};
+  for (const hops of [1, 2]) {
+    const server = await serveForAgents({ port: 0, runId: `xff${hops}`, outPath: join(dir, `x${hops}.jsonl`), rdns: false, webBotAuth: false, settleMs: 100, trustForwardedFor: true, forwardedHops: hops, filter: { vendors: ['openai'], modes: ['training_crawl'] } });
+    try {
+      const target = server.urls[0];
+      // forged.left is what a visitor can write; 198.51.100.7 is added by the proxy nearest the site
+      await fetch(target.url, { headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9, 198.51.100.7', 'user-agent': 'GPTBot/1.2' } });
+      await new Promise((r) => setTimeout(r, 400));
+      const visit = [...server.site.visits.values()][0];
+      addresses[hops] = visit?.middleware?.payload.clientIp as string | undefined;
+    } finally {
+      await server.stop();
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+  assert.strictEqual(addresses[1], '198.51.100.7');
+  assert.strictEqual(addresses[2], '203.0.113.9');
 });
