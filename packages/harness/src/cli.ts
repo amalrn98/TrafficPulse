@@ -6,6 +6,7 @@ import { runHarness, newRunId, DriverName } from './run';
 import { serveForAgents } from './serve';
 import { readRecords } from './dataset';
 import { renderMarkdown, summarize } from './report';
+import { pilotRows, writePilotRows } from './pilot';
 import { TrafficMode } from './types';
 
 const USAGE = `Usage: trafficpulse-harness <command> [options]
@@ -15,6 +16,7 @@ Commands:
   run                    Run the matrix against a local test site and write labeled events.
   report <dataset>       Write a coverage report for a JSONL dataset.
   serve                  Run the test site for real agents and record their visits.
+  pilot-export <dataset...>  Write the feature table the decision-model pilot trains and tests on.
 
 Filters (matrix, run, serve):
   --vendor a,b           Only these vendors (openai, anthropic, ..., none for controls)
@@ -30,6 +32,9 @@ run:
   --browser-human-cells        Drive human-labeled cells with the browser too
   --forward-url <url> --forward-site-id <id> --forward-api-key <key>
                                Also send each middleware payload to a TrafficPulse server
+pilot-export:
+  --out <file.jsonl>           Default data/pilot/rows.jsonl
+
 serve:
   --port N --host H            Default 8787 on 127.0.0.1
   --public-url <url>           Base URL agents will use (tunnel or test domain)
@@ -129,6 +134,17 @@ async function main(): Promise<number> {
       const out = str(flags.out);
       if (out) writeText(resolve(out), md);
       else process.stdout.write(md + '\n');
+      return 0;
+    }
+    case 'pilot-export': {
+      if (!positional.length) {
+        log(USAGE);
+        return 2;
+      }
+      const rows = positional.flatMap((f) => readRecords(resolve(f)).flatMap((r) => pilotRows(r)));
+      const out = resolve(str(flags.out) || 'data/pilot/rows.jsonl');
+      writePilotRows(out, rows);
+      log(`Wrote ${rows.length} rows from ${positional.length} dataset file(s) to ${out}`);
       return 0;
     }
     case 'serve': {

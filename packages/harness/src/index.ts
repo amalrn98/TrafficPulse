@@ -11,3 +11,4 @@ export * from './run';
 export * from './serve';
 export * from './drivers/simulated';
 export * from './drivers/browser';
+export * from './pilot';
