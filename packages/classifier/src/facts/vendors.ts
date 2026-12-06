@@ -95,8 +95,8 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     publishesIpRanges: true,
     agents: [
       { mode: 'training_crawl', name: 'GPTBot', identifier: 'GPTBot', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/gptbot.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots' },
-      { mode: 'search_index', name: 'OAI-SearchBot', identifier: 'OAI-SearchBot', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/searchbot.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list not bundled yet; the claim stays unverified until it is.' },
-      { mode: 'user_fetch', name: 'ChatGPT-User', identifier: 'ChatGPT-User', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/chatgpt-user.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list not bundled yet.' },
+      { mode: 'search_index', name: 'OAI-SearchBot', identifier: 'OAI-SearchBot', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/searchbot.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list bundled (DEC-028).' },
+      { mode: 'user_fetch', name: 'ChatGPT-User', identifier: 'ChatGPT-User', verification: ['ip_ranges'], ipRangesUrl: 'https://openai.com/chatgpt-user.json', basis: 'documented', sourceUrl: 'https://platform.openai.com/docs/bots', note: 'Range list bundled (DEC-028).' },
       { mode: 'browser_agent', name: 'ChatGPT agent', verification: ['web_bot_auth'], host: 'cloud', signatureAgent: 'https://chatgpt.com', basis: 'documented', sourceUrl: 'https://help.openai.com/en/articles/11845367-chatgpt-works-cloud-browser-allowlisting', note: 'Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com").' },
     ],
     app: { app: 'ChatGPT', source: 'chatgpt', referrers: ['chatgpt.com', 'chat.openai.com'], utmSources: ['chatgpt.com', 'chatgpt', 'openai'], androidPackages: ['com.openai.chatgpt'], basis: 'documented', note: 'Links in ChatGPT answers carry utm_source=chatgpt.com.' },
@@ -157,7 +157,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     publishesIpRanges: true,
     agents: [
       { mode: 'search_index', name: 'PerplexityBot', identifier: 'PerplexityBot', verification: ['ip_ranges'], ipRangesUrl: 'https://www.perplexity.ai/perplexitybot.json', basis: 'documented', sourceUrl: 'https://docs.perplexity.ai/guides/bots' },
-      { mode: 'user_fetch', name: 'Perplexity-User', identifier: 'Perplexity-User', verification: ['ip_ranges'], ipRangesUrl: 'https://www.perplexity.ai/perplexity-user.json', basis: 'documented', sourceUrl: 'https://docs.perplexity.ai/guides/bots', note: 'Range list not bundled yet.' },
+      { mode: 'user_fetch', name: 'Perplexity-User', identifier: 'Perplexity-User', verification: ['ip_ranges'], ipRangesUrl: 'https://www.perplexity.ai/perplexity-user.json', basis: 'documented', sourceUrl: 'https://docs.perplexity.ai/guides/bots', note: 'Range list bundled (DEC-028).' },
       { mode: 'browser_agent', name: 'Comet', verification: [], host: 'local', basis: 'documented', note: 'A Chromium browser the person installs; the agent acts in it.' },
     ],
     app: { app: 'Perplexity', source: 'perplexity', referrers: ['perplexity.ai'], utmSources: ['perplexity', 'perplexity.ai'], androidPackages: ['ai.perplexity.app.android'], basis: 'assumed' },

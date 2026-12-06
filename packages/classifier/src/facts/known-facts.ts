@@ -193,12 +193,20 @@ export class KnownFacts {
   /**
    * Checks the bundled vendor IP ranges plus any ranges added at runtime.
    */
-  matchVendorRange(ip: string | undefined, family: ActorFamily): { matches: boolean; matchedCidr?: string; published: boolean } {
-    const bundled = VERIFIED_NETWORKS[family]?.cidrs || [];
+  matchVendorRange(ip: string | undefined, family: ActorFamily): { matches: boolean; matchedCidr?: string; matchedList?: string; published: boolean } {
+    const info = VERIFIED_NETWORKS[family];
+    const bundled = info?.cidrs || [];
     const extra = this.vendorCidrs[family] || [];
     const all = extra.length ? [...bundled, ...extra] : bundled;
     if (!ip || all.length === 0) return { matches: false, published: all.length > 0 };
-    return { ...matchIpToCidrs(ip, all), published: true };
+    const res = matchIpToCidrs(ip, all);
+    // Name the published list the address is in, when the family publishes several. The match
+    // itself is family wide: every list is the vendor's own address space.
+    let matchedList: string | undefined;
+    if (res.matches && res.matchedCidr && info?.lists) {
+      matchedList = Object.entries(info.lists).find(([, l]) => l.cidrs.includes(res.matchedCidr as string))?.[0];
+    }
+    return { ...res, ...(matchedList ? { matchedList } : {}), published: true };
   }
 
   /**

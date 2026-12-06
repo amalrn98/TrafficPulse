@@ -453,3 +453,20 @@ test('matrix: claim and undeclared-crawler cells use the pattern they imitate (D
   assert.ok([...grouped].every((id) => !id.startsWith('claim.') && !id.startsWith('crawler.')));
   assert.ok(RUN_GROUPS.find((g) => g.id === 'run4')!.cellIds.includes('agent.browser_agent.linux.cloud'));
 });
+
+test('network: cells that name a range list get an address from that list alone', () => {
+  const { cells } = buildMatrix();
+  const named = cells.filter((c) => c.ipSource === 'vendor_published' && c.rangeList);
+  const lists = named.map((c) => c.rangeList).sort();
+  assert.deepStrictEqual(lists, ['ChatGPT-User', 'GPTBot', 'OAI-SearchBot', 'Perplexity-User', 'PerplexityBot']);
+  for (const cell of named) {
+    const info = Object.values(VERIFIED_NETWORKS).find((n) => n.actorFamily === cell.label.family)!;
+    for (const seq of [0, 7, 99]) {
+      const { ip } = simulateNetwork(cell, seq);
+      assert.ok(matchIpToCidrs(ip, info.lists![cell.rangeList!].cidrs).matches, `${cell.id} ${ip}`);
+      for (const [name, l] of Object.entries(info.lists!)) {
+        if (name !== cell.rangeList && cell.rangeList !== 'GPTBot') assert.ok(!matchIpToCidrs(ip, l.cidrs).matches, `${cell.id} ${ip} is also in ${name}`);
+      }
+    }
+  }
+});

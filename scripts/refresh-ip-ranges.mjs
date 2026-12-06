@@ -61,76 +61,76 @@ async function fetchJson(url, vendorName) {
   }
 }
 
+/**
+ * Official range files per vendor. A vendor with more than one file keeps each file as a
+ * named list under `lists` in the data file, and `cidrs` is the union of those lists.
+ * A vendor with one file keeps only `cidrs`.
+ */
+const SOURCES = {
+  OpenAI: [
+    { name: 'GPTBot', url: 'https://openai.com/gptbot.json' },
+    { name: 'OAI-SearchBot', url: 'https://openai.com/searchbot.json' },
+    { name: 'ChatGPT-User', url: 'https://openai.com/chatgpt-user.json' },
+  ],
+  Anthropic: [{ name: 'Anthropic', url: 'https://claude.com/crawling/bots.json' }],
+  Google: [{ name: 'Googlebot', url: 'https://developers.google.com/search/apis/ipranges/googlebot.json' }],
+  Microsoft: [{ name: 'Bingbot', url: 'https://www.bing.com/toolbox/bingbot.json' }],
+  Perplexity: [
+    { name: 'PerplexityBot', url: 'https://www.perplexity.ai/perplexitybot.json' },
+    { name: 'Perplexity-User', url: 'https://www.perplexity.ai/perplexity-user.json' },
+  ],
+};
+
+function extractCidrs(data) {
+  if (Array.isArray(data.prefixes)) return data.prefixes.map((p) => p.ipv4Prefix || p.ipv6Prefix).filter(Boolean);
+  if (Array.isArray(data.cidrs)) return data.cidrs;
+  return [];
+}
+
+const union = (lists) => [...new Set(Object.values(lists).flatMap((l) => l.cidrs))];
+
 async function main() {
   const existing = JSON.parse(readFileSync(DATA_PATH, 'utf-8'));
   const fetchedAt = new Date().toISOString().slice(0, 10);
   let anyUpdated = false;
 
-  const openAiData = await fetchJson('https://openai.com/gptbot.json', 'OpenAI');
-  if (openAiData && openAiData.prefixes) {
-    const cidrs = openAiData.prefixes
-      .map(p => p.ipv4Prefix || p.ipv6Prefix)
-      .filter(Boolean);
-    const prev = existing.vendors.OpenAI?.cidrs?.length || 0;
-    validateCidrs('OpenAI', cidrs, prev);
-    existing.vendors.OpenAI.cidrs = cidrs;
-    existing.vendors.OpenAI.fetchedAt = fetchedAt;
-    console.log(`[ok] OpenAI: ${cidrs.length} CIDRs`);
-    anyUpdated = true;
-  }
-
-  const anthropicData = await fetchJson('https://claude.com/crawling/bots.json', 'Anthropic');
-  if (anthropicData) {
-    let cidrs = [];
-    if (Array.isArray(anthropicData.prefixes)) {
-      cidrs = anthropicData.prefixes.map(p => p.ipv4Prefix || p.ipv6Prefix).filter(Boolean);
-    } else if (Array.isArray(anthropicData.cidrs)) {
-      cidrs = anthropicData.cidrs;
+  for (const [vendorName, sources] of Object.entries(SOURCES)) {
+    const vendor = existing.vendors[vendorName];
+    const multi = sources.length > 1;
+    const results = [];
+    for (const src of sources) {
+      const data = await fetchJson(src.url, `${vendorName}/${src.name}`);
+      const cidrs = data ? extractCidrs(data) : [];
+      if (cidrs.length === 0) continue;
+      // A list's previous size, or the vendor's old single list when the lists do not exist yet.
+      // A list with no earlier version has no size to shrink from. A vendor that so far had one file
+      // (and no `lists`) uses that file's size for its first list only.
+      const prev = vendor.lists ? vendor.lists[src.name]?.cidrs?.length || 0 : multi && src !== sources[0] ? 0 : vendor.cidrs?.length || 0;
+      validateCidrs(`${vendorName}/${src.name}`, cidrs, prev);
+      results.push({ src, cidrs });
     }
-    if (cidrs.length > 0) {
-      const prev = existing.vendors.Anthropic?.cidrs?.length || 0;
-      validateCidrs('Anthropic', cidrs, prev);
-      existing.vendors.Anthropic.cidrs = cidrs;
-      existing.vendors.Anthropic.fetchedAt = fetchedAt;
-      console.log(`[ok] Anthropic: ${cidrs.length} CIDRs`);
-      anyUpdated = true;
+    if (results.length === 0) continue;
+
+    if (multi) {
+      vendor.lists = vendor.lists || {};
+      for (const { src, cidrs } of results) {
+        vendor.lists[src.name] = { sourceUrl: src.url, fetchedAt, cidrs };
+        console.log(`[ok] ${vendorName}/${src.name}: ${cidrs.length} CIDRs`);
+      }
+      // Lists that did not refresh keep their old content, so the union never loses a list.
+      vendor.cidrs = union(vendor.lists);
+      vendor.fetchedAt = fetchedAt;
+    } else {
+      vendor.cidrs = results[0].cidrs;
+      vendor.fetchedAt = fetchedAt;
+      console.log(`[ok] ${vendorName}: ${vendor.cidrs.length} CIDRs`);
     }
-  }
-
-  const googleData = await fetchJson(
-    'https://developers.google.com/search/apis/ipranges/googlebot.json',
-    'Google'
-  );
-  if (googleData && googleData.prefixes) {
-    const cidrs = googleData.prefixes
-      .map(p => p.ipv4Prefix || p.ipv6Prefix)
-      .filter(Boolean);
-    const prev = existing.vendors.Google?.cidrs?.length || 0;
-    validateCidrs('Google', cidrs, prev);
-    existing.vendors.Google.cidrs = cidrs;
-    existing.vendors.Google.fetchedAt = fetchedAt;
-    console.log(`[ok] Google: ${cidrs.length} CIDRs`);
     anyUpdated = true;
   }
-
-  const msData = await fetchJson('https://www.bing.com/toolbox/bingbot.json', 'Microsoft');
-  if (msData && msData.prefixes) {
-    const cidrs = msData.prefixes
-      .map(p => p.ipv4Prefix || p.ipv6Prefix)
-      .filter(Boolean);
-    const prev = existing.vendors.Microsoft?.cidrs?.length || 0;
-    validateCidrs('Microsoft', cidrs, prev);
-    existing.vendors.Microsoft.cidrs = cidrs;
-    existing.vendors.Microsoft.fetchedAt = fetchedAt;
-    console.log(`[ok] Microsoft: ${cidrs.length} CIDRs`);
-    anyUpdated = true;
-  }
-
-  console.log('[info] Perplexity: skipped (no official endpoint confirmed). Update manually.');
 
   if (failures.length) {
     // Exit non-zero so the workflow fails visibly instead of leaving stale data unnoticed.
-    console.error(`[error] Vendors not refreshed: ${failures.join(', ')}`);
+    console.error(`[error] Not refreshed: ${failures.join(', ')}`);
     if (anyUpdated) writeFileSync(DATA_PATH, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
     process.exit(1);
   }

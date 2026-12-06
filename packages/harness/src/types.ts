@@ -75,6 +75,8 @@ export interface ModeProfile {
   /** Extra request headers (lower-case names). */
   headers?: Record<string, string>;
   ipSource: IpSource;
+  /** With `vendor_published`: the named range list the address comes from (for example OAI-SearchBot). Defaults to the family's first list. */
+  rangeList?: string;
   /** AS number used for datacenter addresses (simulated network evidence). */
   asn?: number;
   /** The client sends HTTP Message Signatures (Web Bot Auth). */
@@ -157,6 +159,8 @@ export interface HarnessCell {
   userAgent: string;
   headers: Record<string, string>;
   ipSource: IpSource;
+  /** See ModeProfile.rangeList. */
+  rangeList?: string;
   asn?: number;
   rdnsHost?: string;
   signs?: boolean;

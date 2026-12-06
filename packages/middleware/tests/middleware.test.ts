@@ -123,7 +123,7 @@ test('Cloudflare Worker Wrapper - Executes fetch handler with headers and classi
   const req = new Request('https://cf-worker.test/docs', {
     headers: {
       'user-agent': 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-      'cf-connecting-ip': '198.181.160.5',
+      'cf-connecting-ip': '18.97.9.100',
     },
   });
 

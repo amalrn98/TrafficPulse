@@ -52,7 +52,7 @@ async function main() {
       actorFamily: 'Perplexity',
       verified: true,
       ua: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-      ip: '198.181.160.4',
+      ip: '18.97.9.100',
     },
     {
       name: 'ClaudeBot',

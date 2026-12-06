@@ -27,7 +27,7 @@ export function simulateNetwork(cell: HarnessCell, sequence: number): SimulatedN
 
   switch (cell.ipSource) {
     case 'vendor_published': {
-      const addr = addressInVendorRange(cell.label.family, sequence);
+      const addr = addressInVendorRange(cell.label.family, sequence, cell.rangeList);
       if (!addr) throw new Error(`No bundled IPv4 range for ${cell.label.family} (cell ${cell.id})`);
       ip = addr;
       network = { networkType: 'datacenter', basis: 'simulated' };
@@ -46,11 +46,26 @@ export function simulateNetwork(cell: HarnessCell, sequence: number): SimulatedN
   return { ip, network, rdns };
 }
 
-/** Picks an address inside the vendor's first bundled IPv4 range. */
-export function addressInVendorRange(family: string, sequence: number): string | undefined {
+/**
+ * Picks an address inside one of the vendor's published IPv4 ranges. With a list name it
+ * uses that list, preferring a range no other list of the family contains, so the address
+ * belongs to that list alone. Without one it uses the family's first list.
+ */
+export function addressInVendorRange(family: string, sequence: number, list?: string): string | undefined {
   for (const info of Object.values(VERIFIED_NETWORKS)) {
     if (info.actorFamily !== family) continue;
-    for (const cidr of info.cidrs) {
+    const others = new Set<string>();
+    let cidrs = info.cidrs;
+    if (list) {
+      const own = info.lists?.[list];
+      if (!own) throw new Error(`No range list ${list} for ${family}`);
+      cidrs = own.cidrs;
+      for (const [name, l] of Object.entries(info.lists || {})) if (name !== list) l.cidrs.forEach((c) => others.add(c));
+    } else if (info.lists) {
+      cidrs = Object.values(info.lists)[0].cidrs;
+    }
+    const ordered = [...cidrs.filter((c) => !others.has(c)), ...cidrs.filter((c) => others.has(c))];
+    for (const cidr of ordered) {
       const [base, bitsText] = cidr.split('/');
       const start = parseIpv4(base);
       const bits = Number(bitsText);

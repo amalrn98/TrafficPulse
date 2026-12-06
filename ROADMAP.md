@@ -21,7 +21,7 @@ These pieces exist today. They are the base the plan builds on. They do not make
 Getting AI traffic right depends on covering every way each vendor reaches a site. See [How AI traffic reaches a site](README.md#how-ai-traffic-reaches-a-site). The work items are in README Phase 2. In short:
 
 - [x] For each vendor, list its modes (training crawl, search index, user fetch, browser agent, link click from the app) with User-Agent, IP ranges, reverse DNS, signing and referrer per mode. See [docs/VENDORS.md](docs/VENDORS.md), generated from `packages/classifier/src/facts/vendors.ts`.
-- [ ] Bundle the OAI-SearchBot, ChatGPT-User and Perplexity-User range lists so those agents can be verified, not only claimed.
+- [x] Bundle the OAI-SearchBot, ChatGPT-User, PerplexityBot and Perplexity-User range lists so those agents can be verified, not only claimed (DEC-028).
 - [ ] For the two modes that run a browser, test each client platform (Android, iOS, Windows, macOS, Linux) and record the headers, in-app browser markers and referrer each one sends.
 - [x] Record which integration tier sees each cell. Non-JS modes are visible only to middleware and CDN connectors. The harness records each tier's payload per event ([docs/HARNESS.md](docs/HARNESS.md)).
 - [x] Feed every cell into the test harness so the decision model is trained and measured on the whole matrix, not only on declared crawlers. Cells come from `packages/harness/src/vendors.ts`; modes without a profile are listed as gaps.
@@ -71,4 +71,6 @@ Items from the earlier milestone list that are now part of the README phases: re
 - [x] Version set to 0.1.0 in every package (nothing had been published or tagged). The release workflow publishes on a `v*.*.*` tag, so the first release is tag `v0.1.0`. The two pending changesets were folded into CHANGELOG.md; new changes add changesets as before.
 - [ ] Decision-model runner follow-ups: try Gemini with a different prompt, and with more than the request state once sessions are available; re-run on real-agent harness records.
 - [ ] Phase 4: wire the default decision model into the dashboard behind one interface (trees on CPU, a hosted API only with opt-in, any model through `/v1/systemone`); fine-tune on real labeled traffic.
-- [ ] Bundle the OAI-SearchBot and ChatGPT-User ranges so the claim cells can be told from the real agents (DEC-027 shows the claimed User-Agent is the only thing the classifier has until then).
+- [x] Bundle the OAI-SearchBot and ChatGPT-User ranges so the claim cells can be told from the real agents (DEC-028). The claim cells are still labeled `ai_agent` by the request; only verification status tells them apart.
+- [ ] Decide whether a claim from an address in another list of the same family (a ChatGPT-User User-Agent from a GPTBot range) should stay `verified` or become `unverified` (DEC-028 keeps the family-wide match).
+- [ ] Re-fetch the Google and Bing lists with the refresh script from an environment that can reach those hosts (blocked in the build sandbox), and bundle Google's other published lists.
