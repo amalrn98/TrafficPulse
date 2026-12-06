@@ -59,7 +59,7 @@ const EVALUATION_DATASET: EvaluationSample[] = [
     provenance: 'Perplexity published IP block',
     metadata: {
       userAgent: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-      ip: '198.181.160.10',
+      ip: '18.97.9.100',
     },
     expectedActorType: 'ai_agent',
     expectedVerification: 'verified',

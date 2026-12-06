@@ -13,7 +13,10 @@ import ipRangeData from '../data/ip-ranges.json';
 export interface ProviderRangeInfo {
   actorFamily: ActorFamily;
   organization: string;
+  /** Every published range of the family: the union of the named lists, or the one list. */
   cidrs: string[];
+  /** The named lists a family publishes separately (for example GPTBot, OAI-SearchBot, ChatGPT-User). */
+  lists?: Record<string, { cidrs: string[]; source: string; lastUpdated: string }>;
   source: string;
   lastUpdated: string;
 }
@@ -24,6 +27,7 @@ interface IpRangeDataFile {
     actorFamily: string;
     organization: string;
     cidrs: string[];
+    lists?: Record<string, { cidrs: string[]; sourceUrl: string; fetchedAt: string }>;
     sourceUrl: string;
     fetchedAt: string;
     notes?: string;
@@ -33,10 +37,14 @@ interface IpRangeDataFile {
 function loadVerifiedNetworks(data: IpRangeDataFile): Record<string, ProviderRangeInfo> {
   const result: Record<string, ProviderRangeInfo> = {};
   for (const [key, vendor] of Object.entries(data.vendors || {})) {
+    const lists = vendor.lists
+      ? Object.fromEntries(Object.entries(vendor.lists).map(([name, l]) => [name, { cidrs: l.cidrs, source: l.sourceUrl, lastUpdated: l.fetchedAt }]))
+      : undefined;
     result[key] = {
       actorFamily: vendor.actorFamily as ActorFamily,
       organization: vendor.organization,
       cidrs: vendor.cidrs,
+      ...(lists ? { lists } : {}),
       source: vendor.sourceUrl,
       lastUpdated: vendor.fetchedAt,
     };

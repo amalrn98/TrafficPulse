@@ -239,7 +239,7 @@ This table describes the code in this repository today.
 | Storage | Working | SQLite or PostgreSQL via Prisma, retention pruning, tenant isolation by `siteId` |
 | Operations | Working | Health and liveness probes, Prometheus metrics, Docker image |
 | Known bot signatures | Working | 48 User-Agent patterns in `packages/classifier/src/signatures.ts`, plus tokens added at runtime through the known-facts API |
-| Vendor IP range verification | Working | Bundled list in `packages/classifier/data/ip-ranges.json`, refreshed by a scheduled script. Extra ranges can be added at runtime |
+| Vendor IP range verification | Working | Bundled lists in `packages/classifier/data/ip-ranges.json`, one per published file (GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Perplexity-User, and the Anthropic, Google and Bing lists), refreshed by a scheduled script. The evidence names the matched list. Extra ranges can be added at runtime |
 | Classifier logic | Working | Layered: known facts and verified identities first (fast path), then weighted evidence scoring. Labels only when the top class is clear; otherwise `unknown` |
 | Reverse-DNS verification | Working | Forward-confirmed, with timeout and cache. Runs for declared crawlers that publish it (Googlebot, Bingbot, Applebot, Amazonbot, DuckDuckBot, YandexBot, Baiduspider) when the IP is not already in a published range |
 | ASN / datacenter IP detection | Working | Offline iptoasn.com table loaded in memory, plus a list of hosting and VPN networks. Needs the table file; see [Configuration](docs/CONFIGURATION.md) |

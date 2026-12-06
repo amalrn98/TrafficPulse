@@ -33,8 +33,8 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | Mode | Agent or app | Identified by | Verification | Basis | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Training crawl | GPTBot | User-Agent `GPTBot` | ip_ranges | documented | Source: https://platform.openai.com/docs/bots |
-| Search index | OAI-SearchBot | User-Agent `OAI-SearchBot` | ip_ranges | documented | Range list not bundled yet; the claim stays unverified until it is. Source: https://platform.openai.com/docs/bots |
-| Fetch for a user | ChatGPT-User | User-Agent `ChatGPT-User` | ip_ranges | documented | Range list not bundled yet. Source: https://platform.openai.com/docs/bots |
+| Search index | OAI-SearchBot | User-Agent `OAI-SearchBot` | ip_ranges | documented | Range list bundled (DEC-028). Source: https://platform.openai.com/docs/bots |
+| Fetch for a user | ChatGPT-User | User-Agent `ChatGPT-User` | ip_ranges | documented | Range list bundled (DEC-028). Source: https://platform.openai.com/docs/bots |
 | Browser agent | ChatGPT agent | browser User-Agent, Signature-Agent `https://chatgpt.com` | web_bot_auth | documented | Runs on a cloud host. Sends a normal Chrome User-Agent and signs requests (HTTP Message Signatures, Signature-Agent "https://chatgpt.com"). Source: https://help.openai.com/en/articles/11845367-chatgpt-works-cloud-browser-allowlisting |
 | Link click from the app | ChatGPT | referrer `chatgpt.com`, referrer `chat.openai.com`, utm_source `chatgpt.com`, utm_source `chatgpt`, utm_source `openai`, package `com.openai.chatgpt` | - | documented | Links in ChatGPT answers carry utm_source=chatgpt.com. |
 
@@ -74,7 +74,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Training crawl | - | - | - | - | Perplexity says it does not train on crawled content. |
 | Search index | PerplexityBot | User-Agent `PerplexityBot` | ip_ranges | documented | Source: https://docs.perplexity.ai/guides/bots |
-| Fetch for a user | Perplexity-User | User-Agent `Perplexity-User` | ip_ranges | documented | Range list not bundled yet. Source: https://docs.perplexity.ai/guides/bots |
+| Fetch for a user | Perplexity-User | User-Agent `Perplexity-User` | ip_ranges | documented | Range list bundled (DEC-028). Source: https://docs.perplexity.ai/guides/bots |
 | Browser agent | Comet | browser User-Agent | none | documented | Runs on the person's device. A Chromium browser the person installs; the agent acts in it. |
 | Link click from the app | Perplexity | referrer `perplexity.ai`, utm_source `perplexity`, utm_source `perplexity.ai`, package `ai.perplexity.app.android` | - | assumed |  |
 

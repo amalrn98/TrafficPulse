@@ -84,6 +84,7 @@ function serverCell(v: VendorProfile, mode: 'training_crawl' | 'search_index' | 
     userAgent: p.userAgent || '',
     headers: { ...(p.headers || {}) },
     ipSource: p.ipSource,
+    rangeList: p.rangeList,
     asn: p.asn,
     rdnsHost: p.rdnsHost,
     signs: p.signs,

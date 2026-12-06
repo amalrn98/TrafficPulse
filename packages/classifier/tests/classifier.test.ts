@@ -38,7 +38,7 @@ test('TrafficClassifier - Identifies LLM Training Crawlers with Verification Sta
 test('TrafficClassifier - Identifies Real-Time AI Agents & RAG with Proper Reason Codes', () => {
   const perplexity = TrafficClassifier.classify({
     userAgent: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-    ip: '198.181.160.5',
+    ip: '18.97.9.100',
   });
 
   assert.strictEqual(perplexity.category, 'ai_agent');

@@ -177,6 +177,7 @@ export class TrafficClassifier {
       confidence = CONFIDENCE.verified;
       verifiedOrigin = true;
       evidence.push(`verified_cidr:${range.matchedCidr}`);
+      if (range.matchedList) evidence.push(`verified_list:${range.matchedList}`);
       reasonCodes.push(REASON_CODES.CIDR_VERIFIED);
     } else if (rdns?.status === 'verified') {
       verificationStatus = 'verified';

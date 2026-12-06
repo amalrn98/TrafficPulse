@@ -37,7 +37,7 @@ export type PilotView = 'middleware' | 'sensor' | 'combined';
 export const PILOT_VIEWS: readonly PilotView[] = ['middleware', 'sensor', 'combined'];
 
 /** Evidence ids that come from a vendor's published IP ranges. They are hard evidence, not model input. */
-const HARD_EVIDENCE_PREFIXES = ['ai_vendor_ip', 'search_vendor_ip', 'verified_cidr', 'matched_rule', 'rdns_verified'];
+const HARD_EVIDENCE_PREFIXES = ['ai_vendor_ip', 'search_vendor_ip', 'verified_cidr', 'verified_list', 'matched_rule', 'rdns_verified'];
 
 /** Evidence ids that depend on the network lookup. Used to build the `no_network` feature set. */
 const NETWORK_EVIDENCE_PREFIXES = ['ip_datacenter_network', 'ip_vpn_or_proxy_network', 'ip_residential_or_mobile_network'];

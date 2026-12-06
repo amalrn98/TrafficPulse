@@ -17,7 +17,7 @@ async function main() {
     { userAgent: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)', ip: '160.79.104.10' },
     { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36', ip: '192.168.1.1' },
     { userAgent: 'curl/8.4.0', ip: '10.0.0.1' },
-    { userAgent: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)', ip: '198.181.160.1' },
+    { userAgent: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)', ip: '18.97.9.100' },
   ];
 
   const WARMUP = 1000;
