@@ -74,6 +74,9 @@ model Event {
   h2Fingerprint      String?  // HTTP/2 fingerprint (Akamai text format)
   tlsVersion         String?  // '1.0' | '1.1' | '1.2' | '1.3'
   alpn               String?  // 'h2' | 'h3' | 'http/1.1'
+  // Phase 3 integration tier the event arrived through: 1 browser sensor (no API key),
+  // 2 server integration (API key), 3 server integration with an edge fingerprint (JA4 or JA3)
+  integrationTier    Int?
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
@@ -98,6 +101,7 @@ model Event {
   @@index([siteId, referralType])
   @@index([sessionId])
   @@index([siteId, ja4])
+  @@index([siteId, integrationTier, timestamp])
 }
 
 /// Layer 3: requests from one visitor (same site, masked IP and User-Agent, gaps under

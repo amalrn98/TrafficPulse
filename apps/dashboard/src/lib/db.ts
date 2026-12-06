@@ -1,3 +1,4 @@
+import { buildTierReport, IntegrationTierReport } from './tiers';
 import { prisma } from './prisma';
 import { getSessionOverview } from './sessions';
 import { getReviewSummary } from './review';
@@ -53,6 +54,8 @@ export interface StoredEvent {
   h2Fingerprint?: string | null;
   tlsVersion?: string | null;
   alpn?: string | null;
+  /** 1 browser sensor, 2 server integration, 3 server integration with an edge fingerprint. Null on older events. */
+  integrationTier?: number | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -185,6 +188,7 @@ type EventRow = {
   signatureAgent: string | null; signatureStatus: string | null;
   edgeSource: string | null; ja4: string | null; ja3: string | null; h2Fingerprint: string | null;
   tlsVersion: string | null; alpn: string | null;
+  integrationTier: number | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -242,6 +246,7 @@ function toStoredEvent(e: EventRow): StoredEvent {
     h2Fingerprint: e.h2Fingerprint,
     tlsVersion: e.tlsVersion,
     alpn: e.alpn,
+    integrationTier: e.integrationTier,
   };
 }
 
@@ -573,6 +578,7 @@ export class TrafficPulseDb {
         h2Fingerprint: event.h2Fingerprint || null,
         tlsVersion: event.tlsVersion || null,
         alpn: event.alpn || null,
+        integrationTier: event.integrationTier ?? null,
       },
       });
     } catch (err: unknown) {
@@ -832,6 +838,28 @@ export class TrafficPulseDb {
   /**
    * Returns recent live events with pagination and index support.
    */
+  /** Which integration tiers a site's events arrived through, over the last `windowDays`. */
+  public async getIntegrationTiers(siteId?: string, isDemo = false, windowDays = 7): Promise<IntegrationTierReport> {
+    const where: Record<string, unknown> = { isDemo, timestamp: { gte: new Date(Date.now() - windowDays * 86_400_000) } };
+    if (siteId) where.siteId = siteId;
+    const groups = await prisma.event.groupBy({
+      by: ['integrationTier'],
+      where,
+      _count: { _all: true },
+      _max: { timestamp: true },
+    });
+    return buildTierReport(
+      groups.map((g) => ({ tier: g.integrationTier, events: g._count._all, lastSeen: g._max.timestamp })),
+      windowDays
+    );
+  }
+
+  /** Time of the newest stored event for a site (used by the live stream to notice changes). */
+  public async getLatestEventTime(siteId: string, isDemo = false): Promise<string | null> {
+    const e = await prisma.event.findFirst({ where: { siteId, isDemo }, orderBy: { timestamp: 'desc' }, select: { timestamp: true, id: true } });
+    return e ? `${e.timestamp.toISOString()}|${e.id}` : null;
+  }
+
   public async getLiveEvents(siteId?: string, limit = 25, isDemo = false): Promise<StoredEvent[]> {
     const where: Record<string, unknown> = { isDemo };
     if (siteId) where.siteId = siteId;

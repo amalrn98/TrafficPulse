@@ -8,6 +8,8 @@ import { recordForReview } from './review';
 import { logger } from './logger';
 import { metricsRegistry } from './metrics';
 import { getClickHouseSink, rowFromEvent } from './clickhouse';
+import { integrationTierFor } from './tiers';
+import { publishEventStored } from './live';
 import type { ValidatedIngestEvent } from './validation';
 
 /**
@@ -145,6 +147,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     h2Fingerprint: enrichment.edge?.h2,
     tlsVersion: enrichment.edge?.tlsVersion,
     alpn: enrichment.edge?.alpn,
+    integrationTier: integrationTierFor(keyed, enrichment.edge),
   });
   metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 
@@ -186,8 +189,9 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     session,
   };
 
-  // Optional analytics copy (masked IP only). Never fails ingestion.
+  // Optional analytics copy (masked IP only), and a live-update notice. Never fail ingestion.
   if (!isDuplicate) {
+    publishEventStored(site.id);
     try {
       getClickHouseSink()?.add(rowFromEvent(event as Parameters<typeof rowFromEvent>[0], result));
     } catch (err) {

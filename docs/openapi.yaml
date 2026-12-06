@@ -131,6 +131,27 @@ paths:
         '204':
           description: Preflight response. `Access-Control-Allow-Origin` is present only for an allowed origin.
 
+  /api/v1/analytics/stream:
+    get:
+      summary: Live-update notices for one site (Server-Sent Events)
+      description: >-
+        Admin only (send the admin key in a header, so read it with fetch rather than EventSource).
+        Emits `ready`, then `changed` when the site has new data, a keepalive comment every 15 s,
+        and `reconnect` before it closes after 10 minutes. Notices carry no event content.
+      parameters:
+        - in: query
+          name: siteId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: An event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { description: Admin authentication required. }
+        '404': { description: Unknown site, or live updates are turned off. }
+        '429': { description: Too many open streams; poll instead. }
   /api/v1/admin/known-facts:
     get:
       summary: List known facts

@@ -110,6 +110,20 @@ interface EndpointStat {
   aiRatio: number;
 }
 
+interface TierReport {
+  windowDays: number;
+  tiers: { tier: 1 | 2 | 3; events: number; lastSeen: string | null }[];
+  unrecorded: number;
+  activeTiers: number[];
+  strongestTier: number | null;
+}
+
+const TIER_INFO: Record<number, { name: string; detail: string }> = {
+  1: { name: 'Tier 1: browser sensor', detail: 'Sees only visitors that run JavaScript. Most AI crawlers and fetchers do not.' },
+  2: { name: 'Tier 2: server integration', detail: 'Sees every request with its IP and headers, so crawlers and fetchers are counted.' },
+  3: { name: 'Tier 3: edge fingerprints', detail: 'Server integration plus TLS fingerprints from the CDN.' },
+};
+
 interface LiveEvent {
   id: string;
   timestamp: string;
@@ -140,7 +154,9 @@ export default function DashboardPage() {
     topActors: ActorStat[];
     topEndpoints: EndpointStat[];
     liveEvents: LiveEvent[];
+    integrationTiers?: TierReport;
   } | null>(null);
+  const [liveStatus, setLiveStatus] = useState<'connecting' | 'live' | 'polling'>('polling');
 
   const [activeTab, setActiveTab] = useState<'overview' | 'live' | 'endpoints' | 'defense'>('overview');
   const [selectedSiteId, setSelectedSiteId] = useState<string>('');
@@ -212,10 +228,74 @@ export default function DashboardPage() {
     }
   };
 
+  // Live updates: a Server-Sent Events stream says when the site has new data. It is read
+  // with fetch() because EventSource cannot send the admin key header. While the stream is
+  // up, polling slows to a safety net; when it is down, polling every 8 seconds takes over.
   useEffect(() => {
     fetchData();
-    const interval = setInterval(() => fetchData(), 8000);
-    return () => clearInterval(interval);
+    let stopped = false;
+    let streamUp = false;
+    let lastPoll = Date.now();
+    const interval = setInterval(() => {
+      if (!streamUp || Date.now() - lastPoll > 60_000) {
+        lastPoll = Date.now();
+        fetchData();
+      }
+    }, 8000);
+    const controller = new AbortController();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        lastPoll = Date.now();
+        fetchData();
+      }, 500);
+    };
+
+    const connect = async (attempt: number): Promise<void> => {
+      if (stopped || !selectedSiteId) return;
+      setLiveStatus('connecting');
+      try {
+        const res = await fetch(`/api/v1/analytics/stream?siteId=${encodeURIComponent(selectedSiteId)}`, {
+          headers: { ...buildAuthHeaders(), Accept: 'text/event-stream' },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+        streamUp = true;
+        setLiveStatus('live');
+        attempt = 0;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            if (/^event: changed$/m.test(frame)) scheduleRefresh();
+          }
+        }
+      } catch {
+        // Falls through to polling and a reconnect with backoff
+      }
+      streamUp = false;
+      if (stopped) return;
+      setLiveStatus('polling');
+      const wait = Math.min(60_000, 2000 * 2 ** Math.min(attempt, 5));
+      setTimeout(() => connect(attempt + 1), wait);
+    };
+    connect(0);
+
+    return () => {
+      stopped = true;
+      controller.abort();
+      clearInterval(interval);
+      if (refreshTimer) clearTimeout(refreshTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSiteId, adminKey]);
 
@@ -601,6 +681,45 @@ export default function DashboardPage() {
                 <div className="mt-2 text-[11px] text-amber-400/80">Search & headless bots</div>
               </div>
             </div>
+
+            {/* Integration tiers: which tiers this site's events arrived through */}
+            {data?.integrationTiers && (
+              <div className="bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-sm">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-slate-200">
+                    Integration tiers ({data.integrationTiers.windowDays} days)
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    {liveStatus === 'live' ? 'Live updates on' : liveStatus === 'connecting' ? 'Connecting live updates' : 'Refreshing every 8 seconds'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {data.integrationTiers.tiers.map((t) => (
+                    <div
+                      key={t.tier}
+                      className={`rounded-lg border p-3 text-xs ${t.events > 0 ? 'border-indigo-700/60 bg-indigo-950/30' : 'border-slate-800 bg-slate-900/40'}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-200">{TIER_INFO[t.tier].name}</span>
+                        <span className={t.events > 0 ? 'text-emerald-400' : 'text-slate-500'}>{t.events > 0 ? 'Active' : 'Not seen'}</span>
+                      </div>
+                      <div className="mt-1 font-mono text-slate-300">{t.events.toLocaleString()} events</div>
+                      <div className="text-slate-500">{t.lastSeen ? `Last: ${new Date(t.lastSeen).toLocaleString()}` : 'No events in the window'}</div>
+                      <p className="mt-1.5 text-slate-400">{TIER_INFO[t.tier].detail}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  {data.integrationTiers.activeTiers.length === 0
+                    ? 'No tier is recorded yet for this site.'
+                    : data.integrationTiers.activeTiers.length === 1 && data.integrationTiers.activeTiers[0] === 1
+                      ? 'Only the browser sensor is active, so AI crawlers and fetchers that do not run JavaScript are missing from these numbers. Add a server integration (Tier 2) to count them.'
+                      : 'Tier 3 is counted only when a TLS fingerprint arrived with the event.'}
+                  {data.integrationTiers.unrecorded > 0 &&
+                    ` ${data.integrationTiers.unrecorded.toLocaleString()} older events have no tier recorded.`}
+                </p>
+              </div>
+            )}
 
             {/* Traffic mix and AI referrals */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

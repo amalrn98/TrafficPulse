@@ -174,6 +174,9 @@ async function main() {
       statusCode: 200,
       durationMs: Math.floor(Math.random() * 80) + 15,
       isDemo: true,
+      // Simulated: the demo site behaves as if it runs the browser sensor and a server
+      // integration; people arrive through both, bots only through the server integration.
+      integrationTier: bot.actorType === 'human_browser' && Math.random() < 0.5 ? 1 : 2,
     });
   }
 
