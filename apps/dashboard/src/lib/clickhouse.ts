@@ -39,6 +39,7 @@ export interface ClickHouseRow {
   alpn: string;
   ip_masked: string;
   is_demo: number;
+  integration_tier: number;
 }
 
 export interface ClickHouseConfig {
@@ -84,7 +85,8 @@ export function createTableSql(database: string, table: string, retentionDays: n
   tls_version LowCardinality(String),
   alpn LowCardinality(String),
   ip_masked String,
-  is_demo UInt8
+  is_demo UInt8,
+  integration_tier UInt8
 ) ENGINE = MergeTree
 PARTITION BY toYYYYMM(ts)
 ORDER BY (site_id, ts, event_id)${ttl}`;
@@ -177,6 +179,8 @@ export class ClickHouseSink {
       if (!this.tableReady) {
         await this.post(`CREATE DATABASE IF NOT EXISTS ${this.database}`, '');
         await this.post(createTableSql(this.database, this.table, this.cfg.retentionDays), '');
+        // Columns added after the first release (CREATE TABLE IF NOT EXISTS keeps an old table as it is)
+        await this.post(`ALTER TABLE ${this.database}.${this.table} ADD COLUMN IF NOT EXISTS integration_tier UInt8`, '');
         // CREATE TABLE IF NOT EXISTS leaves an old TTL in place, so set it every start.
         if (this.cfg.retentionDays > 0) {
           await this.post(`ALTER TABLE ${this.database}.${this.table} MODIFY TTL toDateTime(ts) + INTERVAL ${Math.floor(this.cfg.retentionDays)} DAY`, '');
@@ -222,7 +226,7 @@ export function chTime(d: Date): string {
 }
 
 export function rowFromEvent(
-  event: { id: string; siteId: string; timestamp: Date | string; path: string; method?: string | null; ip?: string | null; isDemo?: boolean | null; asn?: number | null; networkType?: string | null; referralSource?: string | null; actorName?: string | null; clientBrowser?: string | null; ja4?: string | null; tlsVersion?: string | null; alpn?: string | null },
+  event: { id: string; siteId: string; timestamp: Date | string; path: string; method?: string | null; ip?: string | null; isDemo?: boolean | null; asn?: number | null; networkType?: string | null; referralSource?: string | null; actorName?: string | null; clientBrowser?: string | null; ja4?: string | null; tlsVersion?: string | null; alpn?: string | null; integrationTier?: number | null },
   p: ProcessedEvent
 ): ClickHouseRow {
   const ts = event.timestamp instanceof Date ? event.timestamp : new Date(event.timestamp);
@@ -254,6 +258,7 @@ export function rowFromEvent(
     alpn: event.alpn || '',
     ip_masked: event.ip || '',
     is_demo: event.isDemo ? 1 : 0,
+    integration_tier: event.integrationTier ?? 0,
   };
 }
 

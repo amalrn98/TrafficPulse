@@ -212,7 +212,7 @@ flowchart LR
     Store --> Export["Exports<br/>warehouse, API"]
 ```
 
-Today the event store is SQLite or PostgreSQL through Prisma, and events are classified directly in the ingestion request. Enterprise volumes (millions of events per day), and live session reclassification need a message queue and an analytics database. That change is planned for Phase 3.
+The event store is SQLite or PostgreSQL through Prisma. By default events are classified in the ingestion request; an optional Redis Streams queue moves that work to workers, and an optional ClickHouse copy holds events for analytics (DEC-036, DEC-037). Dashboard reads still use the main database.
 
 ### Dashboard: what customers see
 
@@ -235,7 +235,7 @@ This table describes the code in this repository today.
 | Ingestion API (`POST /api/v1/events`) | Working | Schema validation, 64 KB limit, idempotency keys, per-IP and per-site rate limits, API key and Origin checks |
 | Middleware (Next.js, Express, Cloudflare Workers) | Working | Non-blocking, fail-open, bounded retries |
 | Browser sensor (`trafficpulse.js`) | Working | ~3.1 KB gzipped (it was ~2.2 KB before these checks), honors DNT and GPC, opt-out API. Environment checks (booleans) on by default; pointer and WebGL signals opt-in. Real headless Chromium passes every environment check; a naive stealth patch fails the navigator check, and a patch with a `toString` cover-up passes it, and 21 of 35 driven agent browsers were then called human on residential addresses (driven browsers only, DEC-032) |
-| Dashboard | Working | Timeseries, top actors, robots.txt preset generator |
+| Dashboard | Working | Timeseries, top actors, robots.txt preset generator. Live updates through a Server-Sent Events stream with polling as a fallback, and a per-site panel of the integration tiers its events arrived through (Tier 3 counted only when a TLS fingerprint came with the event) (DEC-038) |
 | Storage | Working | SQLite or PostgreSQL via Prisma, retention pruning, tenant isolation by `siteId` |
 | Operations | Working | Health and liveness probes, Prometheus metrics, Docker image |
 | Known bot signatures | Working | 48 User-Agent patterns in `packages/classifier/src/signatures.ts`, plus tokens added at runtime through the known-facts API |
@@ -287,7 +287,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 ### Phase 3: Edge signals and scale
 - [x] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints. Built and fixture-tested; live-account testing is still to do ([docs/EDGE.md](docs/EDGE.md)). TLS fingerprints enter the review queue under the DEC-016 rule.
 - [x] Streaming ingestion (queue) and an analytics database (ClickHouse or similar). Built and tested against a local Redis; load testing, a real ClickHouse and moving dashboard reads to it are still to do. The queue is opt-in and its privacy cost is an owner decision (DEC-036). Serialized session creation, a shared Web Bot Auth nonce table and Redis rate limits cover multi-instance setups.
-- [ ] Live dashboard updates and integration-tier reporting per site.
+- [x] Live dashboard updates and integration-tier reporting per site (DEC-038). The tier is recorded on each event at ingestion; events stored before this change show as "no tier recorded".
 
 ### Phase 4: Learning and enterprise readiness
 - [ ] Decision model (System One): measure the Google Gemini Decisions API and a gradient-boosted tree model on the same labeled TrafficPulse traffic, make the best one the default, and keep the interface open for any other model. Fine-tune where the model supports it.

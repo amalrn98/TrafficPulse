@@ -70,3 +70,24 @@ test('a queued job goes through the real pipeline once, and a redelivery is a du
   assert.strictEqual(await prisma.event.count({ where: { siteId: site.id, idempotencyKey } }), 1);
   await q.stop();
 });
+
+test('processEvent records the integration tier and the site report counts it', async () => {
+  const base = { site: { id: site.id, domain: site.domain, isDemo: false }, clientIp: '198.51.100.4' };
+  const mk = (ua) => validateIngestPayload({ siteId: site.id, path: '/t', method: 'GET' }, ua).data;
+  const a = await processEvent({ ...base, requestId: 't1', keyed: false, payload: mk('Mozilla/5.0'), headerRecord: { accept: 'text/html' } });
+  const b = await processEvent({ ...base, requestId: 't2', keyed: true, payload: mk('GPTBot/1.0'), headerRecord: { accept: '*/*' } });
+  const c = await processEvent({
+    ...base,
+    requestId: 't3',
+    keyed: true,
+    payload: mk('python-requests/2.31'),
+    headerRecord: { 'tp-edge': 'fastly', 'tp-ja4': 't13d1516h2_8daaf6152771_b0da82dd1658' },
+  });
+  const tier = async (id) => (await prisma.event.findUnique({ where: { id } })).integrationTier;
+  assert.strictEqual(await tier(a.eventId), 1);
+  assert.strictEqual(await tier(b.eventId), 2);
+  assert.strictEqual(await tier(c.eventId), 3);
+  const report = await dbStore.getIntegrationTiers(site.id, false);
+  assert.deepStrictEqual(report.activeTiers, [1, 2, 3]);
+  assert.strictEqual(report.strongestTier, 3);
+});

@@ -26,6 +26,8 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `INGEST_WORKER_CONCURRENCY` | Number | `4` | Jobs processed at once per worker. |
 | `INGEST_STREAM` | String | `tp:ingest` | Stream name. |
 | `WEB_BOT_AUTH_NONCE_STORE` | `redis` / `memory` | `redis` when `REDIS_URL` is set | Where used signature nonces are kept (DEC-035). |
+| `LIVE_UPDATES` | Boolean | `true` | `false` turns off the dashboard's live-update stream; the dashboard then polls. |
+| `LIVE_MAX_STREAMS` | Number | `50` | Open live-update streams per process. |
 | `CLICKHOUSE_URL` | String | *None* | HTTP address of ClickHouse. Turns the analytics copy on (DEC-037). |
 | `CLICKHOUSE_DATABASE`, `CLICKHOUSE_TABLE` | String | `trafficpulse`, `events` | Letters, digits and underscores only. |
 | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | String | *None* | Sent as HTTP headers. |

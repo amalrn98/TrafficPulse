@@ -74,6 +74,8 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [x] Redis-backed rate limiting (existing) and deduplication through idempotency keys, for multi-instance deployments.
 - [ ] Load-test the ingest queue and worker, and test the ClickHouse sink against a real ClickHouse (DEC-036, DEC-037).
 - [ ] Move dashboard reads to ClickHouse when the event volume needs it,.
+- [ ] Backfill `integrationTier` for events stored before DEC-038 where it can be inferred (for example events with a JA4 are Tier 3), or let them age out with retention.
+- [ ] Test the live-update stream behind common reverse proxies (nginx, Cloudflare, AWS ALB) and move notices to Redis pub/sub if the per-stream check becomes a measurable database load.
 - [ ] Queue mode privacy: decide with the owner whether raw IPs in Redis are acceptable, or hash or truncate the address before queueing and give up the network checks that need it (DEC-036).
 - [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
 - [ ] Multi-region deployment guide with read replicas.

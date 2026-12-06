@@ -60,18 +60,23 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(topEndpoints);
     }
 
+    if (type === 'tiers') {
+      return NextResponse.json(await dbStore.getIntegrationTiers(siteId, isDemo));
+    }
+
     if (type === 'live') {
       const liveEvents = await dbStore.getLiveEvents(siteId, 30, isDemo);
       return NextResponse.json(liveEvents);
     }
 
     // Default: Aggregate all sections for dashboard
-    const [overview, timeseries, topActors, topEndpoints, liveEvents] = await Promise.all([
+    const [overview, timeseries, topActors, topEndpoints, liveEvents, integrationTiers] = await Promise.all([
       dbStore.getOverview(siteId, isDemo),
       dbStore.getTimeseries(siteId, isDemo),
       dbStore.getTopActors(siteId, 8, isDemo),
       dbStore.getTopEndpoints(siteId, 8, isDemo),
       dbStore.getLiveEvents(siteId, 30, isDemo),
+      dbStore.getIntegrationTiers(siteId, isDemo),
     ]);
 
     return NextResponse.json({
@@ -83,6 +88,7 @@ export async function GET(req: NextRequest) {
       topActors,
       topEndpoints,
       liveEvents,
+      integrationTiers,
     });
   } catch (err: unknown) {
     console.error('Analytics query error:', err instanceof Error ? err.message : String(err));
