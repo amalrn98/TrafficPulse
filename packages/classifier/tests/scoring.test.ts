@@ -199,3 +199,58 @@ test('Scoring output is deterministic and explains itself', () => {
   assert.deepStrictEqual({ ...a, classifiedAt: '' }, { ...b, classifiedAt: '' });
   assert.ok(a.evidence.includes('ip_datacenter_network:AS16509'));
 });
+
+// Phase 2 item 8: browser-sensor environment and pointer checks
+
+function has(r: { evidence: string[] }, id: string): boolean {
+  return r.evidence.some((e) => e === id || e.startsWith(id + ':'));
+}
+
+function sensorResult(clientSignals: RequestMetadata['clientSignals'], ua = CHROME_WIN) {
+  return classify({ userAgent: ua, headers: CHROME_NAV_HEADERS, clientSignals });
+}
+
+test('Sensor checks: a modified navigator object counts against a human label', () => {
+  const plain = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, navigatorConsistency: true, languagesPresent: true, windowConsistency: true });
+  assert.ok(!has(plain, 'navigator_object_modified'));
+  const patched = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, navigatorConsistency: false, languagesPresent: false });
+  assert.ok(has(patched, 'navigator_object_modified'));
+  assert.ok(has(patched, 'navigator_languages_empty'));
+  assert.notStrictEqual(patched.actorType, 'human_browser');
+});
+
+test('Sensor checks: missing fields from an older sensor change nothing', () => {
+  const old = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, screenConsistency: true });
+  for (const id of ['navigator_object_modified', 'navigator_languages_empty', 'inconsistent_window_metrics', 'pointer_path_scripted', 'click_without_pointer_path']) {
+    assert.ok(!has(old, id), id);
+  }
+});
+
+test('Sensor checks: desktop Chrome without plugins is weak evidence; mobile and Edge are exempt', () => {
+  assert.ok(has(sensorResult({ hasPlugins: false }), 'desktop_chrome_without_plugins'));
+  assert.ok(!has(sensorResult({ hasPlugins: false }, CHROME_WIN + ' Edg/131.0'), 'desktop_chrome_without_plugins'));
+  assert.ok(!has(sensorResult({ hasPlugins: false }, 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'), 'desktop_chrome_without_plugins'));
+});
+
+test('Sensor checks: a scripted pointer path is not human interaction, even with entropy above 1.0', () => {
+  const scripted = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, mouseEntropy: 1.3, interactionCount: 6, pointerStraightness: 0.4, pointerSpeedCv: 0.08 });
+  assert.ok(has(scripted, 'pointer_path_scripted'));
+  assert.ok(!has(scripted, 'human_interaction_biometrics_detected'));
+  assert.notStrictEqual(scripted.actorType, 'human_browser');
+  const person = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, mouseEntropy: 1.8, interactionCount: 9, pointerStraightness: 0.6, pointerSpeedCv: 0.7 });
+  assert.ok(has(person, 'human_interaction_biometrics_detected'));
+  assert.ok(!has(person, 'pointer_path_scripted'));
+  assert.strictEqual(person.actorType, 'human_browser');
+});
+
+test('Sensor checks: a very straight path is scripted too, and a click with no pointer path is recorded', () => {
+  const straight = sensorResult({ mouseEntropy: 0.5, interactionCount: 6, pointerStraightness: 0.99, pointerSpeedCv: 0.6 });
+  assert.ok(has(straight, 'pointer_path_scripted'));
+  assert.ok(has(sensorResult({ clickWithoutPointer: true }), 'click_without_pointer_path'));
+});
+
+test('Sensor checks: the timing number is recorded and carries no weight', () => {
+  const a = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, jsTimingMs: 0.6 });
+  const b = sensorResult({ webdriver: false, hasChromeObject: true, hasPlugins: true, jsTimingMs: 40 });
+  assert.deepStrictEqual(a.scores, b.scores);
+});

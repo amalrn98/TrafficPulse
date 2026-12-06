@@ -36,6 +36,20 @@ test('Validation - Accepts valid ingestion payload and normalizes fields', () =>
   assert.strictEqual(res.data.clientSignals?.mouseEntropy, 1.6);
 });
 
+test('Validation - Sensor environment and pointer checks are type checked and bounded', () => {
+  const base = { siteId: 'site_test_01', idempotencyKey: 'idemp_key_456', path: '/a', method: 'GET', userAgent: 'Mozilla/5.0 Chrome/128.0', timestamp: new Date().toISOString() };
+  const ok = validateIngestPayload({ ...base, clientSignals: { navigatorConsistency: false, languagesPresent: true, windowConsistency: true, jsTimingMs: 0.64, pointerStraightness: 0.4123, pointerSpeedCv: 0.0812, clickWithoutPointer: true } });
+  assert.strictEqual(ok.error, undefined);
+  const cs = ok.data.clientSignals;
+  assert.strictEqual(cs.navigatorConsistency, false);
+  assert.strictEqual(cs.jsTimingMs, 0.6);
+  assert.strictEqual(cs.pointerStraightness, 0.412);
+  assert.strictEqual(cs.clickWithoutPointer, true);
+  const bad = validateIngestPayload({ ...base, clientSignals: { navigatorConsistency: 'no', jsTimingMs: 99999, pointerStraightness: 3, pointerSpeedCv: -1, clickWithoutPointer: 1 } });
+  const b = bad.data.clientSignals;
+  for (const f of ['navigatorConsistency', 'jsTimingMs', 'pointerStraightness', 'pointerSpeedCv', 'clickWithoutPointer']) assert.strictEqual(b[f], undefined, f);
+});
+
 test('Validation - Strips client-supplied classification fields (Untrusted Input)', () => {
   const rawWithForgedFields = {
     siteId: 'site_test_01',

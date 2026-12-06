@@ -234,7 +234,7 @@ This table describes the code in this repository today.
 | :--- | :--- | :--- |
 | Ingestion API (`POST /api/v1/events`) | Working | Schema validation, 64 KB limit, idempotency keys, per-IP and per-site rate limits, API key and Origin checks |
 | Middleware (Next.js, Express, Cloudflare Workers) | Working | Non-blocking, fail-open, bounded retries |
-| Browser sensor (`trafficpulse.js`) | Working | ~1.8 KB gzipped, honors DNT and GPC, opt-out API, opt-in behavioral signals |
+| Browser sensor (`trafficpulse.js`) | Working | ~3.1 KB gzipped (it was ~2.2 KB before these checks), honors DNT and GPC, opt-out API. Environment checks (booleans) on by default; pointer and WebGL signals opt-in. Real headless Chromium passes every environment check, so those checks only catch stealth patching and unusual builds, which are not yet measured on real agents |
 | Dashboard | Working | Timeseries, top actors, robots.txt preset generator |
 | Storage | Working | SQLite or PostgreSQL via Prisma, retention pruning, tenant isolation by `siteId` |
 | Operations | Working | Health and liveness probes, Prometheus metrics, Docker image |
@@ -280,7 +280,7 @@ This table describes the code in this repository today.
 - [x] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately. See [docs/VENDORS.md](docs/VENDORS.md): 19 vendors, with search index crawls as a fifth mode.
 - [x] Early decision-model pilot, framework and gradient-boosted baseline: `harness pilot-export` writes a feature table from harness records, and `packages/harness/pilot/evaluate.py` trains gradient-boosted trees and logistic regression with whole vendors held out and compares them with the evidence-scoring classifier on accuracy, calibration and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md#pilot-results-phase-2). It is a report only: no default model is chosen and the classifier is unchanged.
 - [x] Run the Google Gemini Decisions API through the pilot framework, zero-shot, on harness traffic only (free-tier requests may be used by Google, so no customer traffic). It scored 65.0% against 66.5% for evidence scoring. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md). Re-run it on real-agent harness records once they exist.
-- [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
+- [x] Additional browser-sensor checks: three environment checks sent as booleans (navigator object unmodified, languages present, window metrics consistent) and a plugin check on desktop Chrome, all on by default; three pointer checks (path straightness, speed variation, click with no pointer path) that need `data-enable-behavior`; and a JS timing number that is recorded but not scored (DEC-021). On harness data they move simulated scripted-pointer agents from `human_browser` to `unknown` (25 events) and change nothing else. See [docs/HARNESS.md](docs/HARNESS.md#sensor-checks-phase-2-item-8).
 
 ### Phase 3: Edge signals and scale
 - [ ] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints.
@@ -349,7 +349,7 @@ For Docker and production deployment, see [docs/SELF_HOSTING.md](docs/SELF_HOSTI
 
 - Respects Do Not Track and Global Privacy Control by default.
 - `window.TrafficPulse.optOut()` stops tracking for the visitor.
-- Behavioral signals (mouse and scroll entropy, WebGL renderer) are off unless you add `data-enable-behavior="true"`. The older `data-disable-biometrics="false"` still works but is deprecated.
+- Behavioral signals (mouse and scroll entropy, pointer path shape, click check, WebGL renderer) are off unless you add `data-enable-behavior="true"`. The older `data-disable-biometrics="false"` still works but is deprecated.
 - Each page view carries an idempotency key, so a visit is not counted twice.
 
 ### Next.js middleware (Tier 2)

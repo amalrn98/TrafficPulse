@@ -20,6 +20,10 @@ These signals are necessary for the core classification function:
 | hasChromeObject | Presence of window.chrome | Stored in clientHints |
 | hasPlugins | Presence of navigator.plugins | Stored in clientHints |
 | screenConsistency | screen.width > 0 check | Stored in clientHints |
+| navigatorConsistency | Boolean: the `navigator` object has no own properties and its `webdriver`, `languages` and `plugins` getters are native. No navigator value is sent | Stored in clientHints |
+| languagesPresent | Boolean: `navigator.languages` is not empty. The languages themselves are not sent | Stored in clientHints |
+| windowConsistency | Boolean: outer window size is above 0 and not smaller than the inner size | Stored in clientHints |
+| jsTimingMs | Milliseconds a fixed 20,000-step loop took. Recorded only, not used in classification | Stored in clientHints |
 | Viewport dimensions | window.innerWidth / innerHeight | Stored in clientHints |
 | Interaction count | Count of keydown, mousemove, scroll events (not content) | Stored in clientHints |
 | Dwell time | Time from page load to event dispatch (ms) | Stored in clientHints |
@@ -34,6 +38,9 @@ fingerprint-like under GDPR/ePrivacy Directive and require a legal basis (typica
 | Mouse entropy | Shannon entropy of mouse movement directions (0 to 3.0) | Behavioral fingerprint; requires consent under ePrivacy |
 | Scroll entropy | Whether any scrolling occurred (0 or 1) | Behavioral indicator |
 | WebGL renderer | GPU renderer string from WEBGL_debug_renderer_info | Device fingerprint; uniquely identifies hardware |
+| Pointer path straightness | Net distance divided by path length over the first 20 pointer samples (0 to 1). Needs 5 samples. No coordinates are sent | Behavioral indicator |
+| Pointer speed variation | Coefficient of variation of the speed between those samples. No coordinates or times are sent | Behavioral indicator |
+| Click without pointer path | Boolean: a pointer click happened before 2 pointer moves | Behavioral indicator |
 
 ### Never Collected
 
@@ -105,7 +112,7 @@ When opted out, no network requests are made to the TrafficPulse ingestion endpo
   **legitimate interest** (GDPR Art. 6(1)(f)) for security and fraud prevention,
   provided you document the legitimate interest assessment (LIA).
 
-- **Behavioral signals** (mouse entropy, scroll, WebGL): These are fingerprint-like
+- **Behavioral signals** (mouse entropy, scroll, pointer path shape, click check, WebGL): These are fingerprint-like
   signals that are likely to require **explicit consent** (GDPR Art. 6(1)(a)) under
   the ePrivacy Directive. They are opt-in by default in TrafficPulse for this reason.
 

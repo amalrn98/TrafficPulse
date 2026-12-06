@@ -136,3 +136,36 @@ The matrix now has 106 cells: four `search_index` cells were added (OpenAI, Anth
 
 The matrix now has 143 cells. 37 control cells (vendor `none`, basis `assumed`) remove label shortcuts the decision-model pilot found: agents in the person's own browser that arrive from a search result, a social post or an AI answer (`agent.browser_agent.<platform>.ref_<search|social|ai>`), agents that move the pointer by script (`.scripted`), cloud agents on Windows and macOS (`.cloud`), and people on a default install with behavior signals off (`human.human_visit.<platform>.<referrer>_default`). With behavior off the sensor sends no WebGL renderer, mouse entropy or scroll entropy and counts no interaction, whoever the visitor is.
 
+
+### Sensor checks (Phase 2 item 8)
+
+Serves README question 2 (agents versus people) and question 4 (share that cannot be classified with confidence). Decision: DEC-021. The same traffic was scored twice, with the new fields hidden from the classifier (`HARNESS_WITHOUT_NEW_SENSOR_CHECKS=1`) and with them. Evidence scoring, combined view, 715 simulated and 76 driven events:
+
+| Measure | Before | After |
+| :--- | ---: | ---: |
+| Accuracy | 64.9% | 64.9% |
+| Agent events called human | 60.9% | 50.4% |
+| Events left `unknown` | 1.5% | 5.2% |
+| Human visits and app link clicks correct | 100% | 100% |
+
+By cell group (combined view, label from the classifier):
+
+| Group | Provenance | Events | Before | After |
+| :--- | :--- | ---: | :--- | :--- |
+| Scripted pointer (`.scripted`) | simulated | 25 | human_browser | unknown |
+| Scripted pointer (`.scripted`) | driven | 10 | automation_tool | automation_tool |
+| Own-browser agents (`.ref_ai`, `.ref_search`, `.ref_social`) | simulated | 75 | human_browser | human_browser |
+| Own-browser agents | driven | 30 | automation_tool | automation_tool |
+| Cloud agents (`.cloud`) | simulated | 10 | unknown | unknown |
+| Vendor browser agents | simulated | 60 | 45 human, 15 automation | 45 human, 15 automation |
+| Vendor browser agents | driven | 24 | automation_tool | automation_tool |
+
+What this shows, and what it does not:
+
+- Accuracy does not move. The only change is that simulated scripted-pointer agents are no longer called human. They are `unknown`, so they still count as wrong, but the classifier no longer says something false with confidence.
+- The environment checks changed nothing. A plain headless Chromium driven by Playwright reports `navigatorConsistency`, `languagesPresent` and `windowConsistency` as true, so they only matter for stealth-patched or unusual headless browsers, which the matrix does not contain yet. They are covered by unit tests, not by harness traffic.
+- Agents in the person's own browser are unchanged and cannot be changed by any environment check, since they run on the person's hardware. With behavior off (the default) the pointer checks do not run either.
+- The simulated pointer-shape values for scripted agents (straightness 0.35 to 0.51, speed variation 0.06 to 0.11) and for people (0.45 to 0.70 and 0.45 to 0.85) are assumed, written by the harness, so the scripted-pointer result is an upper bound and shows only that the code path works. The driven scripted cells use a real straight pointer through Chromium, but the driven agents are already `automation_tool` because `webdriver` is set.
+- Driven browser agents are called `automation_tool` where the true label is `ai_agent` (0% on the driven set before and after). That is a boundary between two non-human classes, listed in ROADMAP.md.
+- The trees at 100% on the driven set are a label leak (the driven set holds only agents), not a result. Tree numbers moved by a few points from the added features and are not claimed.
+- The timing number ranges from 0.5 to 1.4 ms in the driven browser and is the same for every simulated profile, so it separates nobody here.

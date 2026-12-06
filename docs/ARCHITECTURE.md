@@ -66,7 +66,7 @@ Provides drop-in integration for Next.js, Express, and Cloudflare Workers:
 ### 3. Client Sensor (`@trafficpulse/tracker`)
 Zero-dependency (<3KB) telemetry collector:
 - Collects screen dimensions, webdriver presence, and interaction counters.
-- Behavioral signals (mouse entropy, scroll entropy, WebGL renderer) are opt-in by default.
+- Behavioral signals (mouse entropy, scroll entropy, pointer path shape, click check, WebGL renderer) are opt-in by default. Environment checks are booleans and on by default (DEC-021).
 - Honors browser privacy signals (Do Not Track, Global Privacy Control).
 
 ### 4. Ingestion & Storage Pipeline (`apps/dashboard`)
