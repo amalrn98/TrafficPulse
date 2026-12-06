@@ -19,7 +19,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.4.3-evidence';
+export const CLASSIFIER_VERSION = '3.4.4-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {

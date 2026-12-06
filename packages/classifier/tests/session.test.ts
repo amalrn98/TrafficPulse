@@ -133,3 +133,25 @@ test('session: crawl evidence that leads to another class stops a kept label', (
   assert.strictEqual(r.actorType, 'unknown');
   assert.ok(!r.evidence.includes('session:request_label_kept'));
 });
+
+test('session: crawl evidence supports ai_agent for declared search indexers only (DEC-026)', () => {
+  const indexer = (agentMode?: string): SessionEventInput[] => {
+    const events = pageViews(14, 2, () => ({ actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.75, ranJs: false, agentMode }));
+    events.unshift({ timestamp: T0 - 1000, path: '/robots.txt', actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.75, ranJs: false, agentMode });
+    return events;
+  };
+  // Without the mode, robots.txt and a wide crawl favor the crawler classes and the session is unknown
+  assert.strictEqual(classifySession(indexer(undefined)).actorType, 'unknown');
+  assert.strictEqual(classifySession(indexer('user_fetch')).actorType, 'unknown');
+  // A session made of declared indexer requests keeps ai_agent, because the same evidence now supports it
+  const r = classifySession(indexer('search_index'));
+  assert.strictEqual(r.actorType, 'ai_agent');
+  assert.ok(r.evidence.includes('session:robots_txt') && r.evidence.includes('session:wide_crawl'));
+  // One request that is not from an indexer turns the extra support off
+  const mixed = indexer('search_index');
+  mixed[5] = { ...mixed[5], agentMode: undefined };
+  assert.strictEqual(classifySession(mixed).actorType, 'unknown');
+  // A declared training crawler keeps its own label and is not changed
+  const training = pageViews(14, 2, () => ({ actorType: 'ai_crawler', verificationStatus: 'unverified', confidence: 0.75, ranJs: false, agentMode: 'training_crawl' }));
+  assert.strictEqual(classifySession(training).actorType, 'ai_crawler');
+});

@@ -344,6 +344,7 @@ test('Sessions - toSessionInput marks interaction observed only when behavior fi
   assert.strictEqual(on.interactionObserved, true);
   assert.strictEqual(on.interacted, true);
   assert.strictEqual(toSessionInput(row(null)).ranJs, false);
+  assert.strictEqual(toSessionInput({ ...row(null), agentMode: 'search_index' }).agentMode, 'search_index');
 });
 
 test('Review queue - unsure identifiers enter after the volume threshold, and approval adds a known fact', async () => {

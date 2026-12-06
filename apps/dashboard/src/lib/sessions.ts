@@ -44,6 +44,7 @@ export function toSessionInput(e: {
   confidence: number;
   scores: string | null;
   clientHints: string | null;
+  agentMode?: string | null;
 }): SessionEventInput {
   const hints = parseJson<Record<string, unknown>>(e.clientHints);
   return {
@@ -53,6 +54,7 @@ export function toSessionInput(e: {
     verificationStatus: e.verificationStatus as SessionEventInput['verificationStatus'],
     confidence: e.confidence,
     scores: parseJson<SessionEventInput['scores']>(e.scores) || undefined,
+    agentMode: e.agentMode,
     ranJs: !!hints,
     // Shared rule: a scripted pointer path is not interaction, and interaction counts as observed only when behavior fields were sent
     ...sessionInteraction(hints ? (hints as ClientTelemetrySignals) : undefined),
@@ -124,7 +126,7 @@ export async function attachToSession(event: {
     where: { sessionId: session.id },
     orderBy: { timestamp: 'desc' },
     take: SESSION_EVENT_LIMIT,
-    select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true },
+    select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true, agentMode: true },
   });
   const result = classifySession(rows.map(toSessionInput), { siteHasSensor: await siteHasSensor(event.siteId) });
 
