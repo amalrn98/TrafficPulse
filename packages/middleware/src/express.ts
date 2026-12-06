@@ -29,7 +29,8 @@ export interface ExpressMiddlewareOptions {
  * Strictly non-blocking and fail-open.
  */
 export function createTrafficPulseMiddleware(options: ExpressMiddlewareOptions) {
-  const ignored = options.ignoredPaths || ['/favicon.ico', '/robots.txt', '/static'];
+  // /robots.txt is reported: a fetch of it is session evidence for a crawler.
+  const ignored = options.ignoredPaths || ['/favicon.ico', '/static'];
 
   return function trafficPulseMiddleware(req: any, res: any, next: () => void) {
     try {

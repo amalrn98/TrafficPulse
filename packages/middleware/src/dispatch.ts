@@ -29,6 +29,9 @@ export function pickUtmSource(url: string | undefined): string | undefined {
   }
 }
 
+/** Longest wait honored from a 429 Retry-After header. */
+const MAX_RETRY_AFTER_MS = 5000;
+
 export interface DispatchOptions {
   apiHost: string;
   siteId: string;
@@ -56,6 +59,7 @@ export async function dispatchEventWithRetry(options: DispatchOptions): Promise<
   }
 
   const body = JSON.stringify(options.payload);
+  let retryDelayMs: number | undefined;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
@@ -70,16 +74,22 @@ export async function dispatchEventWithRetry(options: DispatchOptions): Promise<
       });
       clearTimeout(timer);
 
-      // Return on success or 4xx client rejection (do not retry client errors)
-      if (res.ok || (res.status >= 400 && res.status < 500)) {
+      // Return on success or a 4xx rejection (client errors are not retried), except 429:
+      // a rate limit is retried after Retry-After, capped so the event is not held for long.
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 429)) {
         return;
+      }
+      if (res.status === 429) {
+        const retryAfterSec = Number(res.headers.get('retry-after'));
+        retryDelayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? Math.min(retryAfterSec * 1000, MAX_RETRY_AFTER_MS) : undefined;
       }
     } catch {
       clearTimeout(timer);
     }
 
     if (attempt < maxRetries) {
-      const delayMs = Math.min(50 * Math.pow(2, attempt), 300);
+      const delayMs = retryDelayMs ?? Math.min(50 * Math.pow(2, attempt), 300);
+      retryDelayMs = undefined;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }

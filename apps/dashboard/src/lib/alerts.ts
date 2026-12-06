@@ -58,7 +58,9 @@ export function checkWebhookUrl(raw: string, env: NodeJS.ProcessEnv = process.en
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.internal') || host.endsWith('.local')) return 'url must not point at a local or internal host (ALERT_ALLOW_PRIVATE=true allows it)';
   const ip = isIP(host);
   if (ip === 4 && PRIVATE_V4.some((r) => r.test(host))) return 'url must not point at a private address (ALERT_ALLOW_PRIVATE=true allows it)';
-  if (ip === 6 && (host === '::1' || host === '::' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith('::ffff:'))) return 'url must not point at a private address (ALERT_ALLOW_PRIVATE=true allows it)';
+  // Any address starting with '::' covers ::1, ::, ::ffff:<v4> and IPv4-compatible ::<v4> (the URL
+  // parser writes [::127.0.0.1] as ::7f00:1). 64:ff9b:: is NAT64, fe80::/10 link-local, fec0::/10 site-local.
+  if (ip === 6 && (host.startsWith('::') || /^f[cd]/.test(host) || /^fe[89a-f]/.test(host) || host.startsWith('64:ff9b:'))) return 'url must not point at a private address (ALERT_ALLOW_PRIVATE=true allows it)';
   return undefined;
 }
 

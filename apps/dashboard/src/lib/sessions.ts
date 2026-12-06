@@ -76,12 +76,16 @@ export function reviseSession(
 
 const sensorCache = new Map<string, { value: boolean; at: number }>();
 
-/** Whether the site sent browser-sensor events in the last day (cached for five minutes). */
+/**
+ * Whether the site sent browser-sensor events with a visitor IP in the last day (cached for
+ * five minutes). Sensor events without an IP cannot join the visitor's middleware session, so
+ * on such a site a session with no JS page views says nothing about the visitor.
+ */
 async function siteHasSensor(siteId: string): Promise<boolean> {
   const hit = sensorCache.get(siteId);
   if (hit && Date.now() - hit.at < SENSOR_CACHE_MS) return hit.value;
   const found = await prisma.event.findFirst({
-    where: { siteId, clientHints: { not: null }, timestamp: { gte: new Date(Date.now() - 24 * 3600 * 1000) } },
+    where: { siteId, clientHints: { not: null }, ip: { not: null }, timestamp: { gte: new Date(Date.now() - 24 * 3600 * 1000) } },
     select: { id: true },
   });
   sensorCache.set(siteId, { value: !!found, at: Date.now() });
@@ -109,14 +113,14 @@ export class KeyedMutex {
 
 const sessionMutex = new KeyedMutex();
 
-type SessionClient = Pick<typeof prisma, 'session'>;
+type SessionDb = Pick<typeof prisma, 'session' | 'event'>;
 type SessionRow = Awaited<ReturnType<typeof prisma.session.create>>;
 
 function usesPostgres(): boolean {
   return /^postgres(ql)?:/i.test(process.env.DATABASE_URL || '');
 }
 
-async function findOrCreateSession(db: SessionClient, event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
+async function findOrCreateSession(db: SessionDb, event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
   const found = await db.session.findFirst({
     where: {
       siteId: event.siteId,
@@ -132,25 +136,33 @@ async function findOrCreateSession(db: SessionClient, event: { siteId: string; i
 }
 
 /**
- * Finds the open session of a visitor or opens one, serialized so that concurrent first
- * requests cannot open two (DEC-034). The window rolls, so a unique constraint does not
- * fit. Inside one process a keyed mutex orders the calls. On PostgreSQL the lookup and the
- * insert also run in one transaction behind a transaction-level advisory lock on the key,
- * which orders them across server instances. SQLite has one writer, so the mutex is enough.
+ * Runs fn with the session key locked, so two events of one visitor never overlap: not when
+ * the session is found or opened (DEC-034), and not when its label and revisions are read and
+ * written back. The window rolls, so a unique constraint does not fit. Inside one process a
+ * keyed mutex orders the calls. On PostgreSQL fn also runs in one transaction behind a
+ * transaction-level advisory lock on the key, which orders it across server instances.
+ * SQLite has one writer, so the mutex is enough.
  */
-export function findOrCreateSessionSerialized(event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
+function withSessionLock<T>(key: string, fn: (db: SessionDb) => Promise<T>): Promise<T> {
   return sessionMutex.run(key, async () => {
-    if (!usesPostgres()) return findOrCreateSession(prisma, event, key, ts);
+    if (!usesPostgres()) return fn(prisma);
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-      return findOrCreateSession(tx as unknown as SessionClient, event, key, ts);
+      return fn(tx as unknown as SessionDb);
     });
   });
 }
 
+/** Finds the open session of a visitor or opens one, under the session lock. */
+export function findOrCreateSessionSerialized(event: { siteId: string; isDemo: boolean }, key: string, ts: Date): Promise<SessionRow> {
+  return withSessionLock(key, (db) => findOrCreateSession(db, event, key, ts));
+}
+
 /**
  * Puts a stored event into its session, then re-labels the session from its recent
- * requests. The find-or-create step is serialized per visitor (see above).
+ * requests, all under the session lock (see above). An event with no IP gets a session of
+ * its own: keyed by site and User-Agent alone, it would merge every visitor with the same
+ * browser.
  */
 export async function attachToSession(event: {
   id: string;
@@ -161,40 +173,43 @@ export async function attachToSession(event: {
   isDemo: boolean;
 }): Promise<SessionAttachResult> {
   const ts = new Date(event.timestamp);
-  const key = sessionKey(event.siteId, event.ip, event.userAgent);
-  const session = await findOrCreateSessionSerialized(event, key, ts);
-  await prisma.event.update({ where: { id: event.id }, data: { sessionId: session.id } });
+  const key = event.ip ? sessionKey(event.siteId, event.ip, event.userAgent) : sessionKey(event.siteId, `event:${event.id}`, event.userAgent);
+  const hasSensor = await siteHasSensor(event.siteId);
+  return withSessionLock(key, async (db) => {
+    const session = await findOrCreateSession(db, event, key, ts);
+    await db.event.update({ where: { id: event.id }, data: { sessionId: session.id } });
 
-  const rows = await prisma.event.findMany({
-    where: { sessionId: session.id },
-    orderBy: { timestamp: 'desc' },
-    take: SESSION_EVENT_LIMIT,
-    select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true, agentMode: true },
-  });
-  const result = classifySession(rows.map(toSessionInput), { siteHasSensor: await siteHasSensor(event.siteId) });
+    const rows = await db.event.findMany({
+      where: { sessionId: session.id },
+      orderBy: { timestamp: 'desc' },
+      take: SESSION_EVENT_LIMIT,
+      select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true, agentMode: true },
+    });
+    const result = classifySession(rows.map(toSessionInput), { siteHasSensor: hasSensor });
 
-  const { revised, revisions } = reviseSession(
-    { actorType: session.actorType, eventCount: session.eventCount, revisions: parseJson<SessionRevision[]>(session.revisions) || [] },
-    result,
-    ts
-  );
-  const eventCount = await prisma.event.count({ where: { sessionId: session.id } });
-  await prisma.session.update({
-    where: { id: session.id },
-    data: {
-      firstSeen: ts < session.firstSeen ? ts : session.firstSeen,
-      lastSeen: ts > session.lastSeen ? ts : session.lastSeen,
-      eventCount,
-      actorType: result.actorType,
-      confidence: result.confidence,
-      decidedBy: result.decidedBy,
-      scores: JSON.stringify(result.scores),
-      evidence: JSON.stringify(result.evidence),
-      revisions: JSON.stringify(revisions),
-      revisionCount: session.revisionCount + (revised ? 1 : 0),
-    },
+    const { revised, revisions } = reviseSession(
+      { actorType: session.actorType, eventCount: session.eventCount, revisions: parseJson<SessionRevision[]>(session.revisions) || [] },
+      result,
+      ts
+    );
+    const eventCount = await db.event.count({ where: { sessionId: session.id } });
+    await db.session.update({
+      where: { id: session.id },
+      data: {
+        firstSeen: ts < session.firstSeen ? ts : session.firstSeen,
+        lastSeen: ts > session.lastSeen ? ts : session.lastSeen,
+        eventCount,
+        actorType: result.actorType,
+        confidence: result.confidence,
+        decidedBy: result.decidedBy,
+        scores: JSON.stringify(result.scores),
+        evidence: JSON.stringify(result.evidence),
+        revisions: JSON.stringify(revisions),
+        revisionCount: session.revisionCount + (revised ? 1 : 0),
+      },
+    });
+    return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised, eventCount };
   });
-  return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised, eventCount };
 }
 
 export interface SessionOverview {

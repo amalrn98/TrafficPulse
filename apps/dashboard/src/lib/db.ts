@@ -526,6 +526,12 @@ export class TrafficPulseDb {
   /**
    * Records an ingested event persistently with idempotency support.
    */
+  /** Whether an event with this idempotency key is already stored for the site. */
+  public async hasEvent(siteId: string, idempotencyKey: string): Promise<boolean> {
+    const row = await prisma.event.findUnique({ where: { siteId_idempotencyKey: { siteId, idempotencyKey } }, select: { id: true } });
+    return !!row;
+  }
+
   public async recordEvent(event: Omit<StoredEvent, 'id'>): Promise<{ event: StoredEvent; isDuplicate: boolean }> {
     if (event.idempotencyKey) {
       const existing = await prisma.event.findUnique({

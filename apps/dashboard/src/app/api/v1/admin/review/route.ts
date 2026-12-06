@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { authorize, audit, denied } from '@/lib/access';
+import { authorize, audit, denied, roleAllows } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
 import { knownFactsStore } from '@/lib/known-facts-store';
 import { logger } from '@/lib/logger';
 import { decideReviewItem, getReviewSummary, toView, ReviewDecision } from '@/lib/review';
 import { REVIEW_KINDS } from '@/lib/review-types';
+
+/** Review item kinds whose approval writes a known fact. */
+const FACT_ITEM_KINDS = ['user_agent', 'asn', 'tls_fingerprint'];
 
 /**
  * Review queue.
@@ -69,9 +72,12 @@ export async function POST(req: NextRequest) {
   };
   if (body.action !== 'approve' && body.action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
   try {
-    if (auth.principal.siteIds) {
-      const item = await prisma.reviewItem.findUnique({ where: { id: body.id }, select: { siteId: true } });
-      if (!item || !auth.principal.siteIds.includes(item.siteId)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const item = await prisma.reviewItem.findUnique({ where: { id: body.id }, select: { siteId: true, kind: true } });
+    if (!item || (auth.principal.siteIds && !auth.principal.siteIds.includes(item.siteId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    // Approving a User-Agent, network or TLS fingerprint writes a known fact, which applies to
+    // every site, so it needs the same permission as the known-facts API (admin).
+    if (decision.action === 'approve' && FACT_ITEM_KINDS.includes(item.kind) && !roleAllows(auth.principal.role, 'facts:write')) {
+      return NextResponse.json({ error: 'Forbidden', message: 'Approving this item adds a known fact for every site, which needs the admin role' }, { status: 403 });
     }
     const r = await decideReviewItem(body.id, decision, { reloadFacts: () => knownFactsStore.reloadNow() });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });

@@ -65,6 +65,10 @@ test('webhook URLs: https only in production, no private or local hosts, no cred
   assert.match(alerts.checkWebhookUrl('https://10.1.2.3/x', prod), /private/);
   assert.match(alerts.checkWebhookUrl('https://[::1]/x', prod), /private/);
   assert.match(alerts.checkWebhookUrl('https://[::ffff:127.0.0.1]/x', prod), /private/);
+  assert.match(alerts.checkWebhookUrl('https://[::127.0.0.1]/x', prod), /private/);
+  assert.match(alerts.checkWebhookUrl('https://[64:ff9b::7f00:1]/x', prod), /private/);
+  assert.match(alerts.checkWebhookUrl('https://[fec0::1]/x', prod), /private/);
+  assert.equal(alerts.checkWebhookUrl('https://[2606:4700::1111]/x', prod), undefined);
   assert.match(alerts.checkWebhookUrl('https://metadata.google.internal/x', prod), /local or internal/);
   assert.match(alerts.checkWebhookUrl('https://user:pw@hooks.example/x', prod), /credentials/);
   assert.equal(alerts.checkWebhookUrl('https://10.1.2.3/x', { ...prod, ALERT_ALLOW_PRIVATE: 'true' }), undefined);

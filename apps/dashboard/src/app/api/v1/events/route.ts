@@ -95,18 +95,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(body, { status, headers: { ...corsHeaders, ...extraHeaders } });
   };
 
-  // 0. Cheap per-IP limit before any parsing (only when a trustworthy IP is available)
+  // 0. Cheap per-IP limit before any parsing (only when a trustworthy IP is available).
+  //    A server integration sends every visitor's event from one address, so a request that
+  //    carries an API key skips it; it is charged here only if the key turns out invalid (4),
+  //    and a valid key is held to the per-site ceiling (5).
   const transportIp = extractClientIp(req.headers);
-  if (transportIp) {
+  const ipLimited = async () => {
+    if (!transportIp) return null;
     const ipLimit = await ingestionRateLimiter.check(`ip:${transportIp}`);
-    if (!ipLimit.allowed) {
-      return reject(
-        'rate_limit_exceeded',
-        429,
-        { error: 'Too Many Requests', code: 'RATE_LIMIT_EXCEEDED', retryAfterSec: ipLimit.retryAfterSec },
-        { 'Retry-After': String(ipLimit.retryAfterSec || 1) }
-      );
-    }
+    if (ipLimit.allowed) return null;
+    return reject(
+      'rate_limit_exceeded',
+      429,
+      { error: 'Too Many Requests', code: 'RATE_LIMIT_EXCEEDED', retryAfterSec: ipLimit.retryAfterSec },
+      { 'Retry-After': String(ipLimit.retryAfterSec || 1) }
+    );
+  };
+  const authHeader = req.headers.get('authorization') || '';
+  const apiKeyHeader = req.headers.get('x-api-key') || '';
+  const candidateApiKey = (authHeader.startsWith('Bearer ') ? authHeader.substring(7) : apiKeyHeader).trim();
+  const keyed = candidateApiKey.length > 0;
+  if (!keyed) {
+    const limited = await ipLimited();
+    if (limited) return limited;
   }
 
   // 1. Enforce payload size limit (declared and actual)
@@ -154,15 +165,12 @@ export async function POST(req: NextRequest) {
     //    - With an API key: the key MUST be valid. There is no fallback to siteId lookup.
     //    - Without a key (browser beacon): the site is looked up by public siteId and the
     //      request must carry an Origin that matches the registered domain.
-    const authHeader = req.headers.get('authorization') || '';
-    const apiKeyHeader = req.headers.get('x-api-key') || '';
-    const candidateApiKey = (authHeader.startsWith('Bearer ') ? authHeader.substring(7) : apiKeyHeader).trim();
-    const keyed = candidateApiKey.length > 0;
-
     let site;
     if (keyed) {
       site = await dbStore.getSiteByApiKey(candidateApiKey);
       if (!site) {
+        const limited = await ipLimited();
+        if (limited) return limited;
         return reject('unauthorized', 401, { error: 'Unauthorized', code: 'INVALID_API_KEY', message: 'Invalid or revoked API key' });
       }
       if (payload.siteId !== site.id) {
