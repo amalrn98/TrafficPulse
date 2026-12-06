@@ -96,13 +96,35 @@ export function simulatedSensorPayload(cell: HarnessCell, path: string, userAgen
       hasChromeObject: chromium,
       hasPlugins: !mobile && !s.webdriver,
       screenConsistency: true,
-      webglRenderer: s.softwareRenderer ? 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)' : mobile ? 'Apple GPU' : 'ANGLE (Intel, Intel(R) UHD Graphics 620, OpenGL 4.6)',
-      mouseEntropy: s.humanInteraction ? 1.6 + (sequence % 5) / 10 : 0,
-      scrollEntropy: s.humanInteraction ? 1 : 0,
-      interactionCount: s.humanInteraction ? 6 + (sequence % 7) : 0,
-      dwellTimeMs: s.humanInteraction ? 8000 + (sequence % 11) * 900 : 2100,
+      ...behaviorFields(s, mobile, sequence),
       viewportWidth: vp.width,
       viewportHeight: vp.height,
     },
+  };
+}
+
+/**
+ * The sensor fields that depend on the site's behavior setting. With behavior off the tracker
+ * sends no renderer, mouse or scroll entropy and counts no interaction, and the dwell time
+ * has no relation to who the visitor is, so it follows one shared pattern here.
+ */
+function behaviorFields(s: NonNullable<HarnessCell['sensor']>, mobile: boolean, sequence: number): Record<string, number | string | undefined> {
+  if (s.behavior === false) {
+    return { interactionCount: 0, dwellTimeMs: 2000 + (sequence % 13) * 900 };
+  }
+  const renderer = s.softwareRenderer
+    ? 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'
+    : mobile
+      ? 'Apple GPU'
+      : 'ANGLE (Intel, Intel(R) UHD Graphics 620, OpenGL 4.6)';
+  if (s.scripted) {
+    return { webglRenderer: renderer, mouseEntropy: 1.2 + (sequence % 3) / 10, scrollEntropy: 1, interactionCount: 5 + (sequence % 3), dwellTimeMs: 3000 + (sequence % 5) * 400 };
+  }
+  return {
+    webglRenderer: renderer,
+    mouseEntropy: s.humanInteraction ? 1.6 + (sequence % 5) / 10 : 0,
+    scrollEntropy: s.humanInteraction ? 1 : 0,
+    interactionCount: s.humanInteraction ? 6 + (sequence % 7) : 0,
+    dwellTimeMs: s.humanInteraction ? 8000 + (sequence % 11) * 900 : 2100,
   };
 }

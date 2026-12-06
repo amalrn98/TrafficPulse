@@ -166,12 +166,12 @@ test('run: simulated driver records each tier and classifies every view', async 
 test('report: per-mode counts and referral accuracy', async () => {
   const result = await runHarness({ filter: { vendors: ['none'], modes: ['human_visit'], platforms: ['ios'] }, runId: 'rep' });
   const s = summarize(result.records);
-  assert.strictEqual(s.events, 3);
+  assert.strictEqual(s.events, 6);
   const m = s.modes.find((x) => x.mode === 'human_visit')!;
-  assert.strictEqual(m.views.middleware.seen, 3);
-  assert.strictEqual(m.views.browser_sensor.seen, 3);
-  assert.strictEqual(m.referralExpected, 3);
-  assert.strictEqual(m.referralCorrect, 3);
+  assert.strictEqual(m.views.middleware.seen, 6);
+  assert.strictEqual(m.views.browser_sensor.seen, 6);
+  assert.strictEqual(m.referralExpected, 6);
+  assert.strictEqual(m.referralCorrect, 6);
 });
 
 test('report: client environment by how the link opened', async () => {
@@ -277,4 +277,28 @@ test('pilot: groups hold out whole vendors and whole control groups', async () =
   assert.ok([...groups].some((g) => g.startsWith('cell:script.')));
   // Repeats of one cell always share a group
   for (const r of result.records) assert.strictEqual(pilotGroup(r), pilotGroup(result.records.find((o) => o.cellId === r.cellId)!));
+});
+
+test('matrix: shortcut controls give agents referrers and people no behavior signals', async () => {
+  const { cells } = buildMatrix({ vendors: ['none'], modes: ['browser_agent', 'human_visit'] });
+  const refAgent = cells.find((c) => c.id === 'agent.browser_agent.linux.ref_ai')!;
+  assert.strictEqual(refAgent.label.actorType, 'ai_agent');
+  assert.strictEqual(refAgent.label.referralType, 'ai_answer');
+  assert.ok(refAgent.referrer);
+  assert.ok(cells.some((c) => c.id === 'agent.browser_agent.windows.cloud' && c.label.platform === 'windows' && c.ipSource === 'datacenter'));
+  assert.ok(cells.some((c) => c.id === 'agent.browser_agent.macos.scripted' && c.sensor?.scripted));
+  const person = cells.find((c) => c.id === 'human.human_visit.linux.direct_default')!;
+  assert.strictEqual(person.sensor?.behavior, false);
+
+  // With behavior off, a person and an agent send the same sensor fields
+  const result = await runHarness({ filter: { vendors: ['none'], modes: ['browser_agent', 'human_visit'], platforms: ['linux'] }, runId: 'sc' });
+  const sensorOf = (cellId: string) => result.records.find((r) => r.cellId === cellId)!.tiers.browser_sensor!.payload.clientSignals;
+  const human = sensorOf('human.human_visit.linux.direct_default');
+  const agent = sensorOf('agent.browser_agent.linux.ref_search');
+  for (const f of ['webglRenderer', 'mouseEntropy', 'scrollEntropy']) {
+    assert.strictEqual(human[f], undefined, `human ${f} omitted`);
+    assert.strictEqual(agent[f], undefined, `agent ${f} omitted`);
+  }
+  assert.strictEqual(human.interactionCount, 0);
+  assert.strictEqual(agent.interactionCount, 0);
 });

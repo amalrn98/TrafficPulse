@@ -54,6 +54,14 @@ export interface SensorProfile {
   softwareRenderer: boolean;
   /** Pointer movement with variety, as a person makes. */
   humanInteraction: boolean;
+  /**
+   * False when the site has not turned behavior signals on (the default, DEC-005). The sensor
+   * then sends no WebGL renderer, mouse or scroll entropy, and no interaction count, whoever
+   * the visitor is. Default true.
+   */
+  behavior?: boolean;
+  /** Pointer movement made by a script: some interaction, with less variety than a person. */
+  scripted?: boolean;
 }
 
 /** One request profile: what a client sends in one mode. */
