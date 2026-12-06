@@ -239,3 +239,42 @@ test('pickUtmSource reads only utm_source from the URL', async () => {
   assert.strictEqual(pickUtmSource('/a?ref=x'), undefined);
   assert.strictEqual(pickUtmSource(undefined), undefined);
 });
+
+test('Cloudflare Worker sends edge evidence from request.cf and drops visitor-supplied tp-* headers', async () => {
+  const { createServer } = await import('node:http');
+  let received: any = null;
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      received = JSON.parse(body);
+      res.writeHead(201).end('{}');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const worker = trafficPulseWorker(async () => new Response('ok'), {
+      siteId: 'site_cf_edge',
+      apiKey: 'tp_live_cfkey',
+      apiHost: `http://127.0.0.1:${port}`,
+      maxRetries: 0,
+    });
+    const req = new Request('https://cf-worker.test/docs', {
+      headers: { 'user-agent': 'curl/8.4.0', 'tp-ja4': 't13d1516h2_aaaaaaaaaaaa_bbbbbbbbbbbb', 'tp-edge': 'fastly' },
+    });
+    Object.defineProperty(req, 'cf', {
+      value: { tlsVersion: 'TLSv1.3', httpProtocol: 'HTTP/2', botManagement: { ja4: 't13d1516h2_8daaf6152771_b0da82dd1658' } },
+    });
+    let pending: Promise<unknown> = Promise.resolve();
+    await worker(req, {}, { waitUntil: (p: Promise<unknown>) => (pending = p) });
+    await pending;
+    const h = received.visitorHeaders;
+    assert.strictEqual(h['tp-edge'], 'cloudflare');
+    assert.strictEqual(h['tp-ja4'], 't13d1516h2_8daaf6152771_b0da82dd1658');
+    assert.strictEqual(h['tp-tls-version'], '1.3');
+    assert.strictEqual(h['tp-alpn'], 'h2');
+  } finally {
+    server.close();
+  }
+});

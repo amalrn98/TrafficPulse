@@ -41,7 +41,10 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Make the harness Google `browser_agent` profile send the documented Google-Agent User-Agent (it sends a plain Chrome string today, so the classifier rule is not exercised by the matrix).
 - [ ] Bundle Google's `user-triggered-agents.json` ranges so an unsigned Google-Agent request from the agent's own addresses can be `verified`. The host is blocked in the build sandbox; fetch it from a machine that can reach it.
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
-- [ ] Add TLS fingerprints to the review queue once a connector forwards them.
+- [x] Add TLS fingerprints to the review queue once a connector forwards them (DEC-033).
+- [ ] Test the edge connectors on live Cloudflare (Enterprise Bot Management), Fastly and Akamai accounts: confirm field names and plan limits, record JA4 values of common browsers and agent frameworks, and measure whether a fingerprint adds accuracy before giving it a scoring weight.
+- [ ] Read an HTTP/2 fingerprint on Cloudflare and Fastly (no field was confirmed; only Akamai's text format is supported).
+- [ ] A JA4 shared by one agent framework and ordinary software cannot be told apart; decide whether approval needs a minimum of distinct networks.
 - [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.
 - [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
 - [ ] Record real-agent harness data and rerun the pilot per provenance. Partly done: Run 1 (6 December 2026, 39 visits on a temporary Render service, DEC-030) is recorded and summarized in docs/REAL_AGENT_RUNS.md. It has no confirmed vendor-agent visit, so the pilot still only checks the pipeline. Still needed: ChatGPT agent, Gemini, Comet and Copilot runs with the agent confirmed, and a person on a home PC.

@@ -48,7 +48,7 @@ export interface HostingAsnFact {
   kind: NetworkKind;
 }
 
-export type IdentifierKind = 'user_agent_token' | 'ip_cidr' | 'asn';
+export type IdentifierKind = 'user_agent_token' | 'ip_cidr' | 'asn' | 'tls_fingerprint';
 
 /**
  * An identifier labeled by a person (review queue or admin API).

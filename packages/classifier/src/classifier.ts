@@ -19,7 +19,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.4.6-evidence';
+export const CLASSIFIER_VERSION = '3.5.0-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {
@@ -83,8 +83,9 @@ export class TrafficClassifier {
     // ---------------------------------------------------------------
     // Layer 1a: network identifiers approved by a person (hard evidence)
     // ---------------------------------------------------------------
-    const approved = facts.matchIdentifiers(ua, meta.ip, meta.enrichment?.network?.asn);
-    const networkFact = approved.find((f) => f.kind === 'ip_cidr') || approved.find((f) => f.kind === 'asn');
+    const approved = facts.matchIdentifiers(ua, meta.ip, meta.enrichment?.network?.asn, [meta.enrichment?.edge?.ja4, meta.enrichment?.edge?.ja3]);
+    const networkFact =
+      approved.find((f) => f.kind === 'ip_cidr') || approved.find((f) => f.kind === 'asn') || approved.find((f) => f.kind === 'tls_fingerprint');
     if (networkFact) {
       const identity = identityFromFact(networkFact);
       const isCidr = networkFact.kind === 'ip_cidr';

@@ -67,6 +67,13 @@ model Event {
   // Phase 2 Web Bot Auth: outcome of the signature check, when the request was signed
   signatureAgent     String?  // Signature-Agent origin, e.g. 'https://chatgpt.com'
   signatureStatus    String?  // 'verified' | 'invalid' | 'expired' | 'unknown_key' | 'replayed' | 'unlisted_agent' | 'malformed' | 'unsupported' | 'error'
+  // Phase 3 edge signals (Tier 3): handshake data a CDN connector reported
+  edgeSource         String?  // 'cloudflare' | 'fastly' | 'akamai' | 'other'
+  ja4                String?  // JA4 TLS fingerprint
+  ja3                String?  // JA3 MD5 hash (unstable for browsers that randomize extensions)
+  h2Fingerprint      String?  // HTTP/2 fingerprint (Akamai text format)
+  tlsVersion         String?  // '1.0' | '1.1' | '1.2' | '1.3'
+  alpn               String?  // 'h2' | 'h3' | 'http/1.1'
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
@@ -90,6 +97,7 @@ model Event {
   @@index([botIdentifier])
   @@index([siteId, referralType])
   @@index([sessionId])
+  @@index([siteId, ja4])
 }
 
 /// Layer 3: requests from one visitor (same site, masked IP and User-Agent, gaps under
@@ -124,7 +132,7 @@ model ReviewItem {
   id               String    @id @default(cuid())
   siteId           String
   site             Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  kind             String    // 'user_agent' | 'asn' | 'session'
+  kind             String    // 'user_agent' | 'asn' | 'session' | 'tls_fingerprint'
   key              String    // User-Agent text (untrusted, shown as data), AS number or session id
   status           String    @default("collecting") // 'collecting' | 'pending' | 'approved' | 'rejected'
   count            Int       @default(1)
@@ -152,7 +160,7 @@ model ReviewItem {
 /// or disabled at runtime, without a code release. The review queue writes here too.
 model KnownFact {
   id          String   @id @default(cuid())
-  /// 'referrer' | 'utm_source' | 'hosting_asn' | 'rdns' | 'vendor_cidr' | 'user_agent_token' | 'ip_cidr' | 'asn'
+  /// 'referrer' | 'utm_source' | 'hosting_asn' | 'rdns' | 'vendor_cidr' | 'user_agent_token' | 'ip_cidr' | 'asn' | 'tls_fingerprint'
   kind        String
   value       String
   /// JSON with the label and other attributes for this kind of fact

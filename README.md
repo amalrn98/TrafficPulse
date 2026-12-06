@@ -170,7 +170,7 @@ The strongest signals are not visible everywhere. TLS handshakes, for example, e
 | :--- | :--- | :--- | :--- |
 | **1. Browser sensor** | One `<script>` tag | JS execution, automation flags, opt-in interaction signals, referrer | Good for humans, weak on agents and non-JS crawlers |
 | **2. App middleware** | Next.js, Express or Cloudflare Workers package | Full headers, client IP, ASN, reverse DNS, non-JS crawlers | Medium |
-| **3. CDN / edge connector** *(planned)* | Connect Cloudflare, Fastly or Akamai logs or bot fields | TLS (JA3/JA4) and HTTP/2 fingerprints, full request logs | Strong |
+| **3. CDN / edge connector** | A Cloudflare Worker, or a Fastly or Akamai rule, copies the handshake data into headers ([docs/EDGE.md](docs/EDGE.md)) | TLS (JA3/JA4) and HTTP/2 fingerprints, full request logs | Strong |
 
 Tiers can be combined. A site running tiers 1 and 2 gets both server-side and browser-side evidence for the same visit.
 
@@ -252,7 +252,7 @@ This table describes the code in this repository today.
 | Session-level classification | Working | Events from the same site, masked IP and User-Agent with no gap over 30 minutes form a session. The session label is judged from all its events (timing, crawl width, robots.txt, JS and interaction across pages) and revised as events arrive, with a revision history. Request labels are never changed. Measured on simulated multi-page visits (`harness sessions`, DEC-023 to DEC-026): 76.2% correct, the same as the first request, with 39 wrong labels withdrawn to `unknown` on a sensor site; the three issues it found are fixed (DEC-024 to DEC-026); not measured on real agents |
 | Signed agent requests (Web Bot Auth) | Working | HTTP Message Signatures (RFC 9421) with Ed25519 keys. Parsing and the signature base are pure (`packages/classifier/src/web-bot-auth.ts`); the server fetches key directories only for known Signature-Agent origins (bundled: ChatGPT agent and Google-Agent; more through the `signature_agent` known fact) and checks the signature. Google-Agent is also recognized by its documented User-Agent (`unverified` when unsigned, DEC-031). A valid signature labels the request as that agent, `verified`, whatever its User-Agent or IP. A nonce used twice inside its window is a replay (`replayed`, counted as failed); the table is in memory and per instance (DEC-029). Needs a server-side integration, which now forwards the `Host` header. No real signed traffic recorded yet |
 | Review queue and learning loop | Working | Phase 2 |
-| TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
+| TLS / HTTP2 fingerprints via CDN connectors | Built, untested on live accounts | The Cloudflare Worker wrapper, and header recipes for Fastly and Akamai, deliver JA4, JA3, HTTP/2 fingerprint, TLS version and ALPN. Values are format-checked, stored on the event, queued for review when unsure and non-browser or datacenter, and an approved fingerprint becomes a known fact. They carry no scoring weight. Tested on fixtures only, no live CDN account (DEC-033, [docs/EDGE.md](docs/EDGE.md)) |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
 | Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees and the Gemini Decisions API (zero-shot) with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
 
@@ -285,7 +285,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 - [x] Additional browser-sensor checks: three environment checks sent as booleans (navigator object unmodified, languages present, window metrics consistent) and a plugin check on desktop Chrome, all on by default; two scored pointer checks (speed variation, click with no pointer path) and a recorded path straightness, which need `data-enable-behavior`; and a JS timing number that is recorded but not scored (DEC-021). On harness data they move simulated scripted-pointer agents from `human_browser` to `unknown` (25 events) and change nothing else. See [docs/HARNESS.md](docs/HARNESS.md#sensor-checks-phase-2-item-8).
 
 ### Phase 3: Edge signals and scale
-- [ ] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints.
+- [x] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints. Built and fixture-tested; live-account testing is still to do ([docs/EDGE.md](docs/EDGE.md)). TLS fingerprints enter the review queue under the DEC-016 rule.
 - [ ] Streaming ingestion (queue) and an analytics database (ClickHouse or similar).
 - [ ] Live dashboard updates and integration-tier reporting per site.
 
@@ -470,6 +470,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 - [Performance](docs/PERFORMANCE.md): latency budgets and load testing.
 - [Evaluation](docs/EVALUATION.md): regression suite and confidence limits.
 - [AI vendor coverage](docs/VENDORS.md): every major AI vendor with its five modes, generated from the vendor registry.
+- [Edge connectors](docs/EDGE.md): TLS and HTTP/2 fingerprints from Cloudflare, Fastly and Akamai.
 - [Agent test harness](docs/HARNESS.md): labeled traffic for the vendor x mode x platform matrix, and what each tier sees.
 - [Decisions](docs/DECISIONS.md): recorded design decisions.
 - [API spec](docs/openapi.yaml): OpenAPI definition of the ingestion API.

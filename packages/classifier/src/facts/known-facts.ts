@@ -1,4 +1,5 @@
 import { ActorFamily } from '../types';
+import { normalizeFingerprint } from '../edge';
 import { BOT_RULES, BotRule } from '../signatures';
 import { VERIFIED_NETWORKS, matchIpToCidrs } from '../ip-ranges';
 import {
@@ -45,6 +46,7 @@ export class KnownFacts {
   private readonly uaTokens: ApprovedIdentifierFact[];
   private readonly cidrIdentifiers: ApprovedIdentifierFact[];
   private readonly asnIdentifiers: Map<number, ApprovedIdentifierFact>;
+  private readonly fingerprintIdentifiers: Map<string, ApprovedIdentifierFact>;
   private readonly inAppByPackage: Map<string, InAppFact>;
   private readonly inAppTokens: InAppFact[];
   private readonly signatureAgentByOrigin: Map<string, SignatureAgentFact>;
@@ -89,6 +91,7 @@ export class KnownFacts {
     this.uaTokens = [];
     this.cidrIdentifiers = [];
     this.asnIdentifiers = new Map();
+    this.fingerprintIdentifiers = new Map();
     for (const f of input.identifiers) {
       if (f.kind === 'user_agent_token') {
         const token = f.value.trim().toLowerCase();
@@ -98,6 +101,9 @@ export class KnownFacts {
       } else if (f.kind === 'asn') {
         const asn = parseAsn(f.value);
         if (asn !== null) this.asnIdentifiers.set(asn, f);
+      } else if (f.kind === 'tls_fingerprint') {
+        const fp = normalizeFingerprint(f.value);
+        if (fp) this.fingerprintIdentifiers.set(fp, { ...f, value: fp });
       }
     }
   }
@@ -228,7 +234,7 @@ export class KnownFacts {
   }
 
   /** Approved identifiers that match this request, most specific kind first. */
-  matchIdentifiers(ua: string, ip: string | undefined, asn: number | undefined): ApprovedIdentifierFact[] {
+  matchIdentifiers(ua: string, ip: string | undefined, asn: number | undefined, fingerprints?: Array<string | undefined>): ApprovedIdentifierFact[] {
     const hits: ApprovedIdentifierFact[] = [];
     if (ip) {
       for (const f of this.cidrIdentifiers) {
@@ -244,6 +250,12 @@ export class KnownFacts {
     if (asn !== undefined) {
       const f = this.asnIdentifiers.get(asn);
       if (f) hits.push(f);
+    }
+    if (fingerprints) {
+      for (const fp of fingerprints) {
+        const f = fp ? this.fingerprintIdentifiers.get(fp) : undefined;
+        if (f) hits.push(f);
+      }
     }
     return hits;
   }

@@ -47,6 +47,12 @@ export interface StoredEvent {
   agentMode?: string | null;
   signatureAgent?: string | null;
   signatureStatus?: string | null;
+  edgeSource?: string | null;
+  ja4?: string | null;
+  ja3?: string | null;
+  h2Fingerprint?: string | null;
+  tlsVersion?: string | null;
+  alpn?: string | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -177,6 +183,8 @@ type EventRow = {
   inAppBrowser: boolean; inAppName: string | null;
   vendorId: string | null; agentMode: string | null;
   signatureAgent: string | null; signatureStatus: string | null;
+  edgeSource: string | null; ja4: string | null; ja3: string | null; h2Fingerprint: string | null;
+  tlsVersion: string | null; alpn: string | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -228,6 +236,12 @@ function toStoredEvent(e: EventRow): StoredEvent {
     agentMode: e.agentMode,
     signatureAgent: e.signatureAgent,
     signatureStatus: e.signatureStatus,
+    edgeSource: e.edgeSource,
+    ja4: e.ja4,
+    ja3: e.ja3,
+    h2Fingerprint: e.h2Fingerprint,
+    tlsVersion: e.tlsVersion,
+    alpn: e.alpn,
   };
 }
 
@@ -553,6 +567,12 @@ export class TrafficPulseDb {
         agentMode: event.agentMode || null,
         signatureAgent: event.signatureAgent || null,
         signatureStatus: event.signatureStatus || null,
+        edgeSource: event.edgeSource || null,
+        ja4: event.ja4 || null,
+        ja3: event.ja3 || null,
+        h2Fingerprint: event.h2Fingerprint || null,
+        tlsVersion: event.tlsVersion || null,
+        alpn: event.alpn || null,
       },
       });
     } catch (err: unknown) {
