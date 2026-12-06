@@ -8,6 +8,7 @@ import { readRecords } from './dataset';
 import { renderMarkdown, summarize } from './report';
 import { pilotRows, writePilotRows } from './pilot';
 import { inspectRecords } from './inspect';
+import { renderTierAccuracy, tierAccuracy } from './tier-accuracy';
 import { renderLinksHtml } from './real-runs';
 import { runSessions } from './sessions';
 import { renderSessionComparison, renderSessionsMarkdown } from './sessions-report';
@@ -24,6 +25,7 @@ Commands:
   pilot-export <dataset...>  Write the feature table the decision-model pilot trains and tests on.
   sessions               Run multi-page visits (assumed patterns, then the control) and report session judgment.
   inspect <dataset> [--skip-visit id,id]   Print each record's label, predictions, evidence, sensor fields and check flags.
+  accuracy <dataset...> [--out file.md] [--json file.json]   Accuracy per integration tier, by provenance and true class.
 
 Filters (matrix, run, serve):
   --vendor a,b           Only these vendors (openai, anthropic, ..., none for controls)
@@ -163,6 +165,21 @@ async function main(): Promise<number> {
       const records = readRecords(resolve(file));
       const { gaps } = buildMatrix();
       const md = renderMarkdown(summarize(records, gaps));
+      const out = str(flags.out);
+      if (out) writeText(resolve(out), md);
+      else process.stdout.write(md + '\n');
+      return 0;
+    }
+    case 'accuracy': {
+      if (!positional.length) {
+        log(USAGE);
+        return 2;
+      }
+      const records = positional.flatMap((f) => readRecords(resolve(f)));
+      const rep = tierAccuracy(records);
+      const json = str(flags.json);
+      if (json) writeText(resolve(json), JSON.stringify(rep, null, 2) + '\n');
+      const md = renderTierAccuracy(rep);
       const out = str(flags.out);
       if (out) writeText(resolve(out), md);
       else process.stdout.write(md + '\n');

@@ -51,6 +51,12 @@ npm run harness -- run --driver browser --mode browser_agent,script
 npm run harness -- report data/harness/<runId>.jsonl --out data/harness/report.md
 ```
 
+Accuracy per integration tier (published in [ACCURACY.md](ACCURACY.md), DEC-041):
+
+```bash
+npm run harness -- accuracy data/harness/<runId>.jsonl [more.jsonl ...] --out ../../docs/ACCURACY.md --json data/harness/accuracy.json
+```
+
 Filters: `--vendor openai,anthropic` (`none` selects the controls), `--mode`, `--platform`. Output defaults to `data/harness/<runId>.jsonl`, which is ignored by git.
 
 To send the middleware payloads through a running TrafficPulse server as well (for example the production-build smoke test), add `--forward-url http://localhost:3123 --forward-site-id <siteId> --forward-api-key <key>`. Use a dedicated test site: the events are test traffic. The server does its own enrichment, so without an ASN table its network evidence differs from the harness record.
