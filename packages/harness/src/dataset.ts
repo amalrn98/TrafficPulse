@@ -10,6 +10,7 @@ import {
   TrafficClassifier,
   detectReferral,
   getDefaultKnownFacts,
+  readHeader,
 } from '@trafficpulse/classifier';
 import { GroundTruth } from './types';
 import { Tier, VisitObservations } from './site';
@@ -41,6 +42,8 @@ export interface Prediction {
   evidence: string[];
   referralType: string;
   referralSource?: string;
+  /** Client environment (separate axis from the actor label). */
+  client?: { os: string; browser: string; mobile?: boolean; inApp: boolean; app?: string; mismatches: string[] };
 }
 
 export interface TierView {
@@ -155,7 +158,8 @@ function predict(
   net: NetworkFacts,
   facts: KnownFacts
 ): Prediction {
-  const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource }, facts);
+  const appPackage = readHeader(base.headers, 'x-requested-with') || undefined;
+  const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource, appPackage }, facts);
   const meta: RequestMetadata = {
     ...base,
     ip: net.ip,
@@ -181,6 +185,16 @@ function summarize(c: ClassificationResult, referralType: string, referralSource
     evidence: c.evidence,
     referralType,
     referralSource,
+    client: c.clientEnvironment
+      ? {
+          os: c.clientEnvironment.os,
+          browser: c.clientEnvironment.browser,
+          mobile: c.clientEnvironment.mobile,
+          inApp: c.clientEnvironment.inApp,
+          app: c.clientEnvironment.app,
+          mismatches: c.clientEnvironment.mismatches,
+        }
+      : undefined,
   };
 }
 

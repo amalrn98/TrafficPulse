@@ -9,6 +9,11 @@ This document records architectural decisions, trade-offs, and defaults adopted 
 - **Decision**: Configure PostgreSQL as the authoritative production database with committed migrations (`prisma/migrations`). Retain SQLite support for local rapid testing and development. Implement a modular schema migration approach ensuring clean schema synchronization for both engines.
 - **Status**: Accepted (Phase 2).
 
+### DEC-012: Client Environment as a Separate Axis
+- **Context**: A person and an agent can use the same OS, browser or in-app browser, and most AI traffic runs no JavaScript. Writing a rule for each combination of actor and environment does not scale.
+- **Decision**: The classifier describes the client environment (OS, browser, mobile, in-app status and app) on its own, and returns it next to the actor label. The environment is stored in its own columns and used for breakdowns. It feeds the actor decision only through consistency checks (User-Agent against client hints) and a small in-app weight toward human, never as a label of its own. In-app apps are known facts (`in_app`, matched by Android package or User-Agent substring, never a regular expression). An `X-Requested-With` package only counts on a WebView User-Agent or when it names a known app, because scripts send `XMLHttpRequest` there and any client can send a package. The package is also a referral source when the visit has no referrer or `utm_source`, which is the usual case for Android in-app browsers. iOS has no in-app marker, so iOS WebViews are detected by shape and the app is named only when it adds a User-Agent token.
+- **Status**: Accepted (Phase 2).
+
 ### DEC-002: Server-Authoritative API Key Authentication
 - **Context**: Site registration currently generates plaintext API keys stored directly in the database.
 - **Decision**: Hash API keys using SHA-256 before persistence (`keyHash`). Return the raw API key only once upon site creation or key rotation. Require an admin authentication secret (`ADMIN_API_KEY` or admin session) to access dashboard management routes.

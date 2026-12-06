@@ -18,6 +18,7 @@ export const KNOWN_FACT_KINDS = [
   'user_agent_token',
   'ip_cidr',
   'asn',
+  'in_app',
 ] as const;
 export type KnownFactKind = (typeof KNOWN_FACT_KINDS)[number];
 
@@ -42,6 +43,8 @@ const FAMILIES: ActorFamily[] = [
 const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const NAME_RE = /^[A-Za-z0-9 ._()\-+/]{1,80}$/;
 const SOURCE_RE = /^[a-z0-9_.-]{1,40}$/;
+/** Android package name: two or more dot-separated parts, each starting with a letter. */
+export const ANDROID_PACKAGE_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 
 export type ParseResult = { ok: true; input: KnownFactsInput; key: string } | { ok: false; error: string };
 
@@ -149,6 +152,19 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
       if (!FAMILIES.includes(d.actorFamily as ActorFamily)) return fail('actorFamily is required');
       return { ok: true, key: value, input: { vendorCidrs: { [d.actorFamily as ActorFamily]: [value] } } };
     }
+    case 'in_app': {
+      const match = d.match;
+      if (match !== 'package' && match !== 'ua_token') return fail('match must be package or ua_token');
+      const app = typeof d.app === 'string' ? d.app.trim() : '';
+      if (!NAME_RE.test(app)) return fail('app is required (1-80 letters, digits, spaces or ._()-+/)');
+      if (match === 'package') {
+        const v = value.toLowerCase();
+        if (!ANDROID_PACKAGE_RE.test(v)) return fail('value must be an Android package name, e.g. com.example.app');
+        return { ok: true, key: `package:${v}`, input: { inApps: [{ match, value: v, app }] } };
+      }
+      if (value.length < 3 || value.length > 60) return fail('ua_token must be 3 to 60 characters');
+      return { ok: true, key: `ua_token:${value.toLowerCase()}`, input: { inApps: [{ match, value, app }] } };
+    }
     case 'user_agent_token':
     case 'ip_cidr':
     case 'asn': {
@@ -186,13 +202,14 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
 
 /** Merges many parsed inputs into one. */
 export function combineFactInputs(inputs: KnownFactsInput[]): KnownFactsInput {
-  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs: {} };
+  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs: {}, inApps: [] };
   for (const i of inputs) {
     out.referrers.push(...(i.referrers || []));
     out.utmSources.push(...(i.utmSources || []));
     out.rdns.push(...(i.rdns || []));
     out.hostingAsns.push(...(i.hostingAsns || []));
     out.identifiers.push(...(i.identifiers || []));
+    out.inApps.push(...(i.inApps || []));
     for (const [fam, cidrs] of Object.entries(i.vendorCidrs || {})) {
       const k = fam as ActorFamily;
       out.vendorCidrs[k] = [...(out.vendorCidrs[k] || []), ...(cidrs || [])];

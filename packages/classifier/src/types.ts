@@ -1,3 +1,5 @@
+import type { ClientEnvironment } from './client-environment';
+
 /**
  * Epistemic Traffic Classifier Taxonomy
  * Distinguishes Actor Type, Actor Identity, Activity Type, and Verification Status.
@@ -107,6 +109,9 @@ export const REASON_CODES = {
   BROWSER_ENVIRONMENT_INCONSISTENT: 'BROWSER_ENVIRONMENT_INCONSISTENT',
   AI_REFERRAL: 'AI_REFERRAL',
   LOW_EVIDENCE: 'LOW_EVIDENCE',
+  // Client environment codes (Phase 2)
+  HEADLESS_CLIENT_HINT: 'HEADLESS_CLIENT_HINT',
+  IN_APP_BROWSER: 'IN_APP_BROWSER',
 } as const;
 
 export type ReasonCode = typeof REASON_CODES[keyof typeof REASON_CODES];
@@ -206,4 +211,9 @@ export interface ClassificationResult {
   decidedBy?: DecisionLayer;
   /** Heuristic per-class scores from evidence scoring (sum to 1). Not calibrated probabilities. */
   scores?: Partial<Record<ScoredClass, number>>;
+  /**
+   * OS, browser and in-app status, described separately from the actor label (a person
+   * and an agent can use the same environment). Absent on middleware fallback results.
+   */
+  clientEnvironment?: ClientEnvironment;
 }

@@ -44,8 +44,20 @@ interface OverviewData {
   humanSharePct: number;
   mix?: Record<string, number>;
   aiReferrals?: Array<{ source: string; count: number }>;
+  aiReferralsByPlatform?: Array<{ platform: string; count: number }>;
+  aiReferralsByApp?: Array<{ app: string; inApp: boolean; count: number }>;
   isDemo?: boolean;
 }
+
+const PLATFORM_LABELS: Record<string, string> = {
+  android: 'Android',
+  ios: 'iOS',
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+  chromeos: 'ChromeOS',
+  unknown: 'Unknown',
+};
 
 const MIX_ROWS: Array<{ key: string; label: string; color: string }> = [
   { key: 'ai_crawler', label: 'AI crawlers', color: 'bg-purple-500' },
@@ -607,6 +619,32 @@ export default function DashboardPage() {
                       </li>
                     ))}
                   </ul>
+                )}
+                {(overview.aiReferralsByPlatform || []).length > 0 && (
+                  <div className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-800/80 pt-3">
+                    <div>
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">By platform</h4>
+                      <ul className="space-y-1">
+                        {(overview.aiReferralsByPlatform || []).map((r) => (
+                          <li key={r.platform} className="flex justify-between text-xs">
+                            <span className="text-slate-300">{PLATFORM_LABELS[r.platform] || r.platform}</span>
+                            <span className="font-mono text-slate-400">{r.count.toLocaleString()}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Opened in</h4>
+                      <ul className="space-y-1">
+                        {(overview.aiReferralsByApp || []).map((r) => (
+                          <li key={r.app} className="flex justify-between text-xs">
+                            <span className="text-slate-300">{r.inApp && r.app !== 'Unknown app' ? `${r.app} in-app` : r.app}</span>
+                            <span className="font-mono text-slate-400">{r.count.toLocaleString()}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>

@@ -105,11 +105,16 @@ export async function enrichRequest(args: {
   referer?: string;
   utmSource?: string;
   siteHost?: string;
+  /** X-Requested-With of the visitor's request (Android WebView app package). */
+  appPackage?: string;
   facts: KnownFacts;
 }): Promise<EnrichmentResult> {
   const { facts } = args;
   const network = describeNetwork(args.ip, asnHolder.get(), facts);
-  const referral = detectReferral({ referer: args.referer, utmSource: args.utmSource, siteHost: args.siteHost }, facts);
+  const referral = detectReferral(
+    { referer: args.referer, utmSource: args.utmSource, siteHost: args.siteHost, appPackage: args.appPackage },
+    facts
+  );
 
   // Reverse DNS only for declared crawlers that publish it, and only when the IP is not
   // already confirmed by the vendor's published ranges.

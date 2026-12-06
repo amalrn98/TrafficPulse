@@ -3,6 +3,7 @@ import { BOT_RULES, BotRule } from '../signatures';
 import { VERIFIED_NETWORKS, matchIpToCidrs } from '../ip-ranges';
 import {
   DEFAULT_HOSTING_ASNS,
+  DEFAULT_IN_APPS,
   DEFAULT_RDNS,
   DEFAULT_REFERRERS,
   DEFAULT_UTM_SOURCES,
@@ -10,6 +11,7 @@ import {
 import {
   ApprovedIdentifierFact,
   HostingAsnFact,
+  InAppFact,
   KnownFactsInput,
   RdnsFact,
   ReferrerFact,
@@ -31,6 +33,7 @@ export class KnownFacts {
   readonly rdns: readonly RdnsFact[];
   readonly identifiers: readonly ApprovedIdentifierFact[];
   readonly vendorCidrs: Readonly<Partial<Record<ActorFamily, readonly string[]>>>;
+  readonly inApps: readonly InAppFact[];
 
   private readonly referrerByHost: Map<string, ReferrerFact>;
   private readonly utmByValue: Map<string, UtmFact>;
@@ -39,6 +42,8 @@ export class KnownFacts {
   private readonly uaTokens: ApprovedIdentifierFact[];
   private readonly cidrIdentifiers: ApprovedIdentifierFact[];
   private readonly asnIdentifiers: Map<number, ApprovedIdentifierFact>;
+  private readonly inAppByPackage: Map<string, InAppFact>;
+  private readonly inAppTokens: InAppFact[];
 
   private constructor(
     private readonly input: Required<KnownFactsInput>,
@@ -49,6 +54,15 @@ export class KnownFacts {
     this.rdns = input.rdns;
     this.identifiers = input.identifiers;
     this.vendorCidrs = input.vendorCidrs;
+    this.inApps = input.inApps;
+
+    this.inAppByPackage = new Map();
+    this.inAppTokens = [];
+    for (const f of input.inApps) {
+      const v = f.value.trim().toLowerCase();
+      if (f.match === 'package') this.inAppByPackage.set(v, f);
+      else if (v.length >= 3 && v.length <= 60) this.inAppTokens.push({ ...f, value: v });
+    }
 
     this.referrerByHost = new Map();
     for (const r of input.referrers) this.referrerByHost.set(normalizeHost(r.domain), r);
@@ -90,6 +104,7 @@ export class KnownFacts {
         hostingAsns: [...DEFAULT_HOSTING_ASNS],
         identifiers: [],
         vendorCidrs: {},
+        inApps: [...DEFAULT_IN_APPS],
       },
       [...BOT_RULES]
     );
@@ -116,6 +131,7 @@ export class KnownFacts {
         hostingAsns: [...this.input.hostingAsns, ...(extra.hostingAsns || [])],
         identifiers: [...this.input.identifiers, ...(extra.identifiers || [])],
         vendorCidrs,
+        inApps: [...this.input.inApps, ...(extra.inApps || [])],
       },
       [...this.botRules]
     );
@@ -133,6 +149,18 @@ export class KnownFacts {
       if (!h.includes('.')) return undefined; // never match a bare TLD
     }
     return undefined;
+  }
+
+  /** The app an Android package name (X-Requested-With) belongs to. */
+  inAppForPackage(pkg: string | undefined): InAppFact | undefined {
+    return pkg ? this.inAppByPackage.get(pkg.trim().toLowerCase()) : undefined;
+  }
+
+  /** The app whose in-app browser token appears in the User-Agent. */
+  inAppForUserAgent(ua: string): InAppFact | undefined {
+    if (!ua) return undefined;
+    const lower = ua.toLowerCase();
+    return this.inAppTokens.find((f) => lower.includes(f.value));
   }
 
   utmFact(value: string): UtmFact | undefined {

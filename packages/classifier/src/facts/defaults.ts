@@ -1,4 +1,4 @@
-import { HostingAsnFact, RdnsFact, ReferrerFact, UtmFact } from './types';
+import { HostingAsnFact, InAppFact, RdnsFact, ReferrerFact, UtmFact } from './types';
 
 /**
  * Bundled known facts. These are defaults: the server can add to them at runtime
@@ -153,4 +153,44 @@ export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
   { asn: 9009, org: 'M247', kind: 'vpn_proxy' },
   { asn: 212238, org: 'Datacamp (CDN77)', kind: 'vpn_proxy' },
   { asn: 136787, org: 'TEFINCOM (NordVPN)', kind: 'vpn_proxy' },
+];
+
+/**
+ * Apps whose in-app browsers can be recognized. Android WebViews may send the app's
+ * package in X-Requested-With (newer WebView versions can turn this off). Social apps
+ * add their own User-Agent tokens on both Android and iOS. Other iOS in-app browsers
+ * have no reliable marker, so only the referrer and utm_source identify them.
+ */
+export const DEFAULT_IN_APPS: InAppFact[] = [
+  // AI assistants
+  { match: 'package', value: 'com.openai.chatgpt', app: 'ChatGPT' },
+  { match: 'package', value: 'com.anthropic.claude', app: 'Claude' },
+  { match: 'package', value: 'ai.perplexity.app.android', app: 'Perplexity' },
+  { match: 'package', value: 'com.google.android.apps.bard', app: 'Gemini' },
+  { match: 'package', value: 'com.microsoft.copilot', app: 'Copilot' },
+  { match: 'package', value: 'ai.x.grok', app: 'Grok' },
+  { match: 'package', value: 'com.deepseek.chat', app: 'DeepSeek' },
+  // Google app and search
+  { match: 'package', value: 'com.google.android.googlequicksearchbox', app: 'Google' },
+  { match: 'ua_token', value: 'GSA/', app: 'Google' },
+  // Social and messaging
+  { match: 'package', value: 'com.facebook.katana', app: 'Facebook' },
+  { match: 'ua_token', value: 'FBAN/', app: 'Facebook' },
+  { match: 'ua_token', value: 'FBAV/', app: 'Facebook' },
+  { match: 'ua_token', value: 'FB_IAB/', app: 'Facebook' },
+  { match: 'package', value: 'com.instagram.android', app: 'Instagram' },
+  { match: 'ua_token', value: 'Instagram ', app: 'Instagram' },
+  { match: 'package', value: 'com.linkedin.android', app: 'LinkedIn' },
+  { match: 'ua_token', value: 'LinkedInApp', app: 'LinkedIn' },
+  { match: 'package', value: 'com.zhiliaoapp.musically', app: 'TikTok' },
+  { match: 'ua_token', value: 'musical_ly', app: 'TikTok' },
+  { match: 'ua_token', value: 'BytedanceWebview', app: 'TikTok' },
+  { match: 'package', value: 'com.twitter.android', app: 'X' },
+  { match: 'package', value: 'com.reddit.frontpage', app: 'Reddit' },
+  { match: 'ua_token', value: 'Snapchat', app: 'Snapchat' },
+  { match: 'ua_token', value: 'Pinterest', app: 'Pinterest' },
+  { match: 'ua_token', value: 'MicroMessenger/', app: 'WeChat' },
+  { match: 'ua_token', value: ' Line/', app: 'LINE' },
+  { match: 'package', value: 'com.slack', app: 'Slack' },
+  { match: 'package', value: 'com.google.android.gm', app: 'Gmail' },
 ];

@@ -22,6 +22,8 @@ export const FORWARDED_VISITOR_HEADERS = [
   'sec-fetch-dest',
   'sec-fetch-user',
   'upgrade-insecure-requests',
+  // Android WebView: the embedding app's package name (in-app browser detection)
+  'x-requested-with',
   // Declared contact address used by some crawlers
   'from',
   // Proxy chain hint

@@ -53,6 +53,13 @@ model Event {
   networkType        String?  // 'datacenter' | 'residential_or_mobile' | 'unknown'
   scores             String?  // JSON per-class evidence scores
 
+  // Phase 2 client environment (separate from the actor label)
+  clientOs           String?  // 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'chromeos' | 'unknown'
+  clientBrowser      String?  // 'chrome' | 'safari' | 'android_webview' | 'ios_webview' | ...
+  clientMobile       Boolean?
+  inAppBrowser       Boolean  @default(false)
+  inAppName          String?  // e.g. 'ChatGPT', 'Facebook'; null when the app is not known
+
   // Request details
   userAgent          String
   ip                 String?

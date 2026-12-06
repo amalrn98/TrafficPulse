@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { TrafficClassifier } from '@trafficpulse/classifier';
+import { TrafficClassifier, readHeader } from '@trafficpulse/classifier';
 import { knownFactsStore } from '@/lib/known-facts-store';
 import { enrichRequest } from '@/lib/enrichment';
 import { dbStore } from '@/lib/db';
@@ -224,6 +224,7 @@ export async function POST(req: NextRequest) {
       referer: payload.referer,
       utmSource: payload.utmSource,
       siteHost: site.domain,
+      appPackage: readHeader(headerRecord, 'x-requested-with') || undefined,
       facts,
     });
     const classification = TrafficClassifier.classify(
@@ -239,6 +240,7 @@ export async function POST(req: NextRequest) {
       facts
     );
     metricsRegistry.recordClassificationLatencyMs(performance.now() - classStart);
+    const env = classification.clientEnvironment;
 
     // 8. Privacy-preserving IP masking before persistence
     const maskedIp = maskIpAddress(clientIp);
@@ -278,6 +280,11 @@ export async function POST(req: NextRequest) {
       asn: network.asn,
       networkType: network.networkType,
       scores: classification.scores,
+      clientOs: env?.os,
+      clientBrowser: env?.browser,
+      clientMobile: env?.mobile,
+      inAppBrowser: env?.inApp ?? false,
+      inAppName: env?.app,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
@@ -301,6 +308,9 @@ export async function POST(req: NextRequest) {
         confidence: classification.confidence,
         decidedBy: classification.decidedBy,
         referralType: referral.type,
+        clientOs: env?.os,
+        inAppBrowser: env?.inApp ?? false,
+        inAppName: env?.app,
         isDuplicate,
       },
       { status: isDuplicate ? 200 : 201, headers: corsHeaders }

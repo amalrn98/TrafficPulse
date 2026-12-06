@@ -3,6 +3,7 @@ import { KnownFacts, getDefaultKnownFacts } from './facts/known-facts';
 import { ApprovedIdentifierFact } from './facts/types';
 import { collectEvidence, EvidenceItem, hasHumanInteraction } from './scoring/evidence';
 import { combineEvidence, strongestFor } from './scoring/combine';
+import { ClientEnvironment, describeClientEnvironment } from './client-environment';
 import {
   ClassificationResult,
   RequestMetadata,
@@ -17,7 +18,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.0.0-evidence';
+export const CLASSIFIER_VERSION = '3.1.0-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {
@@ -60,7 +61,11 @@ export class TrafficClassifier {
   public static classify(meta: RequestMetadata, facts: KnownFacts = getDefaultKnownFacts()): ClassificationResult {
     const ua = (meta.userAgent || '').trim();
     const nowIso = new Date().toISOString();
+    const env = describeClientEnvironment(ua, meta.headers, facts);
+    return withEnvironment(TrafficClassifier.decide(meta, ua, facts, env, nowIso), env);
+  }
 
+  private static decide(meta: RequestMetadata, ua: string, facts: KnownFacts, env: ClientEnvironment, nowIso: string): ClassificationResult {
     if (!ua) {
       return build({
         identity: { actorType: 'unknown', actorName: 'Empty-User-Agent', category: 'generic_bot', actorFamily: 'GenericCrawler', intent: 'unknown', source: 'signature' },
@@ -107,7 +112,7 @@ export class TrafficClassifier {
     // ---------------------------------------------------------------
     // Layer 2: evidence scoring
     // ---------------------------------------------------------------
-    return TrafficClassifier.classifyByEvidence(meta, ua, facts, nowIso);
+    return TrafficClassifier.classifyByEvidence(meta, ua, facts, env, nowIso);
   }
 
   /** A client that says who it is. The claim is checked, never trusted on its own. */
@@ -196,8 +201,8 @@ export class TrafficClassifier {
   }
 
   /** No declared identity: weigh all the evidence. */
-  private static classifyByEvidence(meta: RequestMetadata, ua: string, facts: KnownFacts, nowIso: string): ClassificationResult {
-    const items = collectEvidence(meta, ua, facts);
+  private static classifyByEvidence(meta: RequestMetadata, ua: string, facts: KnownFacts, env: ClientEnvironment, nowIso: string): ClassificationResult {
+    const items = collectEvidence(meta, ua, facts, env);
     const outcome = combineEvidence(items);
     const evidence = items.map((i) => (i.detail ? `${i.id}:${i.detail}` : i.id));
     const reasonCodes = dedupe(items.map((i) => i.reasonCode).filter((c): c is NonNullable<typeof c> => !!c));
@@ -250,6 +255,11 @@ export class TrafficClassifier {
 // -------------------------------------------------------------------------
 // Helpers
 // -------------------------------------------------------------------------
+
+function withEnvironment(result: ClassificationResult, env: ClientEnvironment): ClassificationResult {
+  result.clientEnvironment = env;
+  return result;
+}
 
 function dedupe<T>(xs: T[]): T[] {
   return Array.from(new Set(xs));

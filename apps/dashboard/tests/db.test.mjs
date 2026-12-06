@@ -223,3 +223,31 @@ test('Data Lifecycle - Supports retention pruning and per-site deletion', async 
   const overviewB = await dbStore.getOverview(siteB.id, false);
   assert.strictEqual(overviewB.total, 0, 'Site B should have 0 events after deletion');
 });
+
+test('Database Persistence - Client environment is stored and broken down for humans from AI answers', async () => {
+  const base = {
+    siteId: siteA.id,
+    timestamp: new Date().toISOString(),
+    path: '/article',
+    method: 'GET',
+    actorType: 'human_browser',
+    activityType: 'page_view',
+    verificationStatus: 'inferred',
+    confidence: 0.8,
+    evidence: '[]',
+    trafficCategory: 'human',
+    referralType: 'ai_answer',
+    referralSource: 'chatgpt',
+    userAgent: 'Mozilla/5.0',
+    statusCode: 200,
+    isDemo: false,
+  };
+  const inApp = await dbStore.recordEvent({ ...base, idempotencyKey: 'idem_env_1', clientOs: 'android', clientBrowser: 'android_webview', clientMobile: true, inAppBrowser: true, inAppName: 'ChatGPT' });
+  assert.strictEqual(inApp.event.inAppName, 'ChatGPT');
+  assert.strictEqual(inApp.event.clientMobile, true);
+  await dbStore.recordEvent({ ...base, idempotencyKey: 'idem_env_2', clientOs: 'windows', clientBrowser: 'chrome', clientMobile: false });
+  const overview = await dbStore.getOverview(siteA.id, false);
+  assert.ok(overview.aiReferralsByPlatform.some((r) => r.platform === 'android' && r.count >= 1));
+  assert.ok(overview.aiReferralsByApp.some((r) => r.app === 'ChatGPT' && r.inApp));
+  assert.ok(overview.aiReferralsByApp.some((r) => r.app === 'Browser' && !r.inApp));
+});
