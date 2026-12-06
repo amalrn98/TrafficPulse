@@ -164,6 +164,8 @@ Safeguards:
 - An identifier only enters the queue after it crosses a volume threshold, and each site's queue has a size cap. Random or rotating User-Agents cannot flood it.
 - User-Agent text and any linked pages are written by the visitor and treated as untrusted. They are shown to the reviewer as data, never acted on automatically.
 
+Current implementation (DEC-016): a non-browser User-Agent or a datacenter network that stays unknown or low-confidence enters the queue after `REVIEW_MIN_COUNT` requests (default 5). Sessions with at least 3 requests whose label is unknown or below 50% confidence enter at once. Browser User-Agents are never queued as identifiers. Approving a User-Agent or network adds a known fact; sessions are kept as labels only. Approved items are exported as labeled examples at `/api/v1/admin/review/export`.
+
 ### Integration tiers
 
 The strongest signals are not visible everywhere. TLS handshakes, for example, end at the CDN or load balancer, so application code never sees them. TrafficPulse therefore supports several integration levels, and the dashboard shows which tier each site uses so readers know how much to trust the numbers.
@@ -253,7 +255,7 @@ This table describes the code in this repository today.
 | Agent test harness | Working | `packages/harness`: 106 matrix cells across 13 vendors, 5 modes and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
 | Session-level classification | Working | Events from the same site, masked IP and User-Agent with no gap over 30 minutes form a session. The session label is judged from all its events (timing, crawl width, robots.txt, JS and interaction across pages) and revised as events arrive, with a revision history. Request labels are never changed. Not yet measured on multi-page harness visits |
 | Signed agent requests (Web Bot Auth) | Working | HTTP Message Signatures (RFC 9421) with Ed25519 keys. Parsing and the signature base are pure (`packages/classifier/src/web-bot-auth.ts`); the server fetches key directories only for known Signature-Agent origins (bundled: ChatGPT agent and Google-Agent; more through the `signature_agent` known fact) and checks the signature. A valid signature labels the request as that agent, `verified`, whatever its User-Agent or IP. Needs a server-side integration, which now forwards the `Host` header. No real signed traffic recorded yet |
-| Review queue and learning loop | Not started | Phase 2 |
+| Review queue and learning loop | Working | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
 | Decision model (System One) | Not started | Phase 4 |
@@ -275,7 +277,7 @@ This table describes the code in this repository today.
 ### Phase 2: Sessions and ground truth
 - [x] Session-level classification with label revision over time.
 - [x] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
-- [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
+- [x] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
 - [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
 - [x] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
 - [x] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.

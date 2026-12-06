@@ -79,6 +79,7 @@ Production ingestion API (`POST /api/v1/events`):
 - Automated data retention pruning (default 90 days).
 - Verifies Web Bot Auth signatures on visitor headers forwarded by server-side integrations (`WebBotAuthVerifier` from `@trafficpulse/classifier/server`). Key directories are fetched only for Signature-Agent origins in the known facts, without redirects, with a timeout and a size limit, and cached. The outcome reaches `classify()` as `enrichment.signature`; a verified signature is a fast-path decision (DEC-015).
 - Groups each stored event into a session (hash of site, masked IP and User-Agent; 30-minute gap) and recomputes the session label with `classifySession` from the classifier. Label changes are kept as revisions on the session; the event's own label is never changed (DEC-014).
+- Adds unsure non-browser User-Agents, datacenter networks and low-confidence sessions to the review queue (`ReviewItem`), with a volume threshold and per-site caps. An approved User-Agent or network becomes a known fact (DEC-016).
 
 
 ### 5. Agent Test Harness (`packages/harness`, private)

@@ -28,6 +28,9 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `RDNS_TIMEOUT_MS` | Number | `300` | Timeout for each reverse and forward DNS lookup. Results are cached for 24 hours (failures for 1 hour). |
 | `WEB_BOT_AUTH_ENABLED` | Boolean | `true` | Verify signed agent requests (Web Bot Auth) forwarded by server-side integrations. The server fetches key directories only for Signature-Agent origins in the known facts (bundled: `https://chatgpt.com`, `https://agent.bot.goog`). Set `false` if the server cannot make outbound HTTPS requests. |
 | `WEB_BOT_AUTH_TIMEOUT_MS` | Number | `3000` | Timeout for fetching a key directory. Directories are cached by their `Cache-Control` max-age (1 minute to 24 hours, 1 hour by default); failed fetches are cached for 5 minutes. |
+| `REVIEW_MIN_COUNT` | Number | `5` | Requests a User-Agent or network must reach before it appears in the review queue. |
+| `REVIEW_QUEUE_CAP` | Number | `200` | Maximum pending review items per site. Further items keep collecting until space frees up. |
+| `REVIEW_CANDIDATE_CAP` | Number | `1000` | Maximum items still collecting per site. New identifiers beyond this are not tracked. |
 | `KNOWN_FACTS_REFRESH_SEC` | Number | `60` | How often each instance re-reads the known-facts table. Changes made through the admin API apply on the receiving instance at once. |
 
 ## Middleware Configuration

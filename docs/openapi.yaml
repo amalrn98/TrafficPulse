@@ -257,6 +257,71 @@ paths:
         '404':
           description: No fact with this id.
 
+  /api/v1/admin/review:
+    get:
+      summary: List review items
+      description: Lists review queue items (newest first) and status counts. Text in items comes from visitors and is untrusted.
+      operationId: listReviewItems
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [collecting, pending, approved, rejected] } }
+        - { name: kind, in: query, schema: { type: string, enum: [user_agent, asn, session] } }
+        - { name: siteId, in: query, schema: { type: string } }
+        - { name: demo, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 200 } }
+      responses:
+        '200':
+          description: Items and summary (`pending`, `approved`, `rejected`, `collecting`).
+        '401':
+          description: Missing or invalid admin key.
+    post:
+      summary: Approve or reject a review item
+      description: Approving a `user_agent` item adds a `user_agent_token` known fact (`factValue` must appear in the User-Agent); approving an `asn` item adds an `asn` fact. Session items store the label only.
+      operationId: decideReviewItem
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, action]
+              properties:
+                id: { type: string }
+                action: { type: string, enum: [approve, reject] }
+                actorType: { type: string, enum: [human_browser, ai_crawler, ai_agent, search_crawler, automation_tool], description: Required to approve. }
+                actorName: { type: string, description: Required to approve. }
+                actorFamily: { type: string }
+                intent: { type: string }
+                factValue: { type: string, description: Token to match, for user_agent items. }
+                note: { type: string }
+      responses:
+        '200':
+          description: The updated item.
+        '400':
+          description: Invalid request or token not found in the User-Agent.
+        '401':
+          description: Missing or invalid admin key.
+        '404':
+          description: No item with this id.
+  /api/v1/admin/review/export:
+    get:
+      summary: Export approved labels
+      description: Approved, non-demo review items as NDJSON, one `trafficpulse.review.label/1` record per line, for decision-model training. No IP addresses.
+      operationId: exportReviewLabels
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: NDJSON stream.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+        '401':
+          description: Missing or invalid admin key.
+
   /api/metrics:
     get:
       summary: Prometheus Metrics Exposition
