@@ -9,6 +9,8 @@ First public version. Versions start at 0.1.0 rather than 1.0.0 because the clas
 
 ### Phase 4
 
+- **classifier (real-agent run 2)**: Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) are hosting networks; network names with "clouds" or "cdn" plus digits count as hosting; the bare `node` and `undici` User-Agents are script HTTP clients. No weights changed (DEC-045, docs/REAL_AGENT_RUNS.md).
+
 - **harness `serve --forward-url`**: the real-agent test site can also send each visit (middleware and sensor payloads) to a dashboard, keyed by `HARNESS_FORWARD_API_KEY`, so real agents go through the full pipeline.
 
 - **alerts**: Admins create alert rules (`/api/v1/admin/alerts`): count, share or spike over a window, filtered by classification fields, for one site or all. One process with `ALERT_WORKER=true` checks them every minute and posts `firing` and `resolved` messages to a webhook as JSON (optional HMAC signature) or Slack text. Messages hold counts only. Webhook URLs must be https and public, are re-checked before each send and are never returned by the API. New table `AlertRule`; run `db:push` (DEC-044, docs/ALERTS.md).

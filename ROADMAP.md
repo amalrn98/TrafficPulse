@@ -79,6 +79,10 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Queue mode privacy: decide with the owner whether raw IPs in Redis are acceptable, or hash or truncate the address before queueing and give up the network checks that need it (DEC-036).
 - [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
 - [ ] Multi-region deployment guide with read replicas.
+- [ ] No-beacon check (run 2): on a site with the sensor, a page view from a datacenter network with a browser User-Agent and no sensor beacon after a delay is evidence of a fetcher. Needs a delayed re-judgment of the session and a measurement of how many real people block the script (DEC-045).
+- [ ] Narrow decision-model rule (run 2): ask the hosted model only about middleware events on residential networks, where it caught 6 of 6 fetches that evidence scoring called human. Needs real human traffic to measure false alarms first (DEC-045, DEC-039).
+- [ ] Firefox automation checks in the sensor; the current checks target Chromium (run 2, DEC-045).
+- [ ] Rotating residential proxies: evidence for one visitor seen from many networks in a short time (run 2).
 
 Items from the earlier milestone list that are now part of the README phases: reverse-DNS verification (Phase 1), live dashboard updates (Phase 3), alerting, SSO / RBAC and warehouse exports (Phase 4).
 

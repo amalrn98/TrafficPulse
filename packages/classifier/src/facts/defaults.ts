@@ -126,6 +126,8 @@ export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
   { asn: 8075, org: 'Microsoft Azure', kind: 'cloud' },
   { asn: 31898, org: 'Oracle Cloud', kind: 'cloud' },
   { asn: 45102, org: 'Alibaba Cloud', kind: 'cloud' },
+  { asn: 136907, org: 'Huawei Cloud', kind: 'cloud' },
+  { asn: 55990, org: 'Huawei Cloud', kind: 'cloud' },
   { asn: 132203, org: 'Tencent Cloud', kind: 'cloud' },
   { asn: 36351, org: 'IBM Cloud (SoftLayer)', kind: 'cloud' },
   { asn: 14061, org: 'DigitalOcean', kind: 'hosting' },
@@ -145,6 +147,7 @@ export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
   { asn: 54113, org: 'Fastly', kind: 'cloud' },
   { asn: 9009, org: 'M247', kind: 'vpn_proxy' },
   { asn: 212238, org: 'Datacamp (CDN77)', kind: 'vpn_proxy' },
+  { asn: 60068, org: 'Datacamp (CDN77)', kind: 'vpn_proxy' },
   { asn: 136787, org: 'TEFINCOM (NordVPN)', kind: 'vpn_proxy' },
 ];
 

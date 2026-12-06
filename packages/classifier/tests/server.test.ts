@@ -158,3 +158,18 @@ test('RdnsVerifier: concurrent lookups for one IP share a single query', async (
   assert.ok(results.every((r) => r.status === 'verified'));
   assert.strictEqual(resolver.calls, 1);
 });
+
+test('describeNetwork: networks seen in real-agent run 2 count as hosting', () => {
+  const db = AsnDatabase.fromTsv(
+    [
+      '46.0.0.0\t46.0.0.255\t136907\tSG\tHWCLOUDS-AS-AP HUAWEI CLOUDS',
+      '47.0.0.0\t47.0.0.255\t60068\tGB\tCDN77 _',
+      '48.0.0.0\t48.0.0.255\t64500\tUS\tEXAMPLE-CDN77-NET',
+      '49.0.0.0\t49.0.0.255\t64501\tUS\tExample Clouds Ltd',
+    ].join('\n'),
+  );
+  assert.strictEqual(describeNetwork('46.0.0.1', db).networkType, 'datacenter');
+  assert.strictEqual(describeNetwork('47.0.0.1', db).networkType, 'vpn_proxy');
+  assert.strictEqual(describeNetwork('48.0.0.1', db).basis, 'asn_name_keyword');
+  assert.strictEqual(describeNetwork('49.0.0.1', db).basis, 'asn_name_keyword');
+});
