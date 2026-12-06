@@ -39,11 +39,11 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Bundle a User-Agent rule for Google-Agent once its exact string is confirmed.
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
-- [ ] Add undeclared crawler cells (unknown crawler User-Agents, residential and datacenter) to the harness. The pilot's open subset has no crawler examples, so crawler accuracy is untested.
+- [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.
 - [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
 - [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline. The tooling and runbook exist (docs/REAL_AGENT_RUNS.md); the runs have to be made on a machine with a public URL.
 - [ ] Add a stealth-patched browser option to the harness browser driver, marked `driven_browser`, to measure the environment checks on a patched headless browser. It cannot go through `serve`, which marks everything `real_agent`.
-- [ ] Add a vendor-`none` Linux cloud agent cell to the matrix. Most hosted browser agents run Linux, so run 4 has no cell for them (changes the DEC-018 matrix, so it needs the owner's approval).
+- [x] Vendor-`none` Linux cloud agent cell added (DEC-027).
 - [ ] Revisit DEC-022 (real-agent rows stay local) before the Phase 4 run of a hosted model on real labeled traffic.
 - [ ] Measure model latency inside the dashboard server (ONNX Runtime for Node), not in Python.
 - [ ] Calibrate on held-out data (nested folds or a separate calibration split) before any model probability replaces a confidence value.
@@ -71,3 +71,4 @@ Items from the earlier milestone list that are now part of the README phases: re
 - [x] Version set to 0.1.0 in every package (nothing had been published or tagged). The release workflow publishes on a `v*.*.*` tag, so the first release is tag `v0.1.0`. The two pending changesets were folded into CHANGELOG.md; new changes add changesets as before.
 - [ ] Decision-model runner follow-ups: try Gemini with a different prompt, and with more than the request state once sessions are available; re-run on real-agent harness records.
 - [ ] Phase 4: wire the default decision model into the dashboard behind one interface (trees on CPU, a hosted API only with opt-in, any model through `/v1/systemone`); fine-tune on real labeled traffic.
+- [ ] Bundle the OAI-SearchBot and ChatGPT-User ranges so the claim cells can be told from the real agents (DEC-027 shows the claimed User-Agent is the only thing the classifier has until then).

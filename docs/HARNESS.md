@@ -135,7 +135,7 @@ The matrix now has 106 cells: four `search_index` cells were added (OpenAI, Anth
 
 ### Shortcut-removing control cells (DEC-018)
 
-The matrix now has 143 cells. 37 control cells (vendor `none`, basis `assumed`) remove label shortcuts the decision-model pilot found: agents in the person's own browser that arrive from a search result, a social post or an AI answer (`agent.browser_agent.<platform>.ref_<search|social|ai>`), agents that move the pointer by script (`.scripted`), cloud agents on Windows and macOS (`.cloud`), and people on a default install with behavior signals off (`human.human_visit.<platform>.<referrer>_default`). With behavior off the sensor sends no WebGL renderer, mouse entropy or scroll entropy and counts no interaction, whoever the visitor is.
+The matrix had 143 cells when DEC-018 was written (it has 148 now, see the next section). 37 control cells (vendor `none`, basis `assumed`) remove label shortcuts the decision-model pilot found: agents in the person's own browser that arrive from a search result, a social post or an AI answer (`agent.browser_agent.<platform>.ref_<search|social|ai>`), agents that move the pointer by script (`.scripted`), cloud agents on Windows and macOS (`.cloud`), and people on a default install with behavior signals off (`human.human_visit.<platform>.<referrer>_default`). With behavior off the sensor sends no WebGL renderer, mouse entropy or scroll entropy and counts no interaction, whoever the visitor is.
 
 
 ### Sensor checks (Phase 2 item 8)
@@ -198,7 +198,7 @@ The patterns are assumed (page count, gap between pages, whether `/robots.txt` i
 npm run harness -w packages/harness -- sessions --sessions 3 --report data/harness/sessions.md
 ```
 
-Result of one run (429 sessions per run, 3 per cell, simulated). Correct means the session label equals the true actor class; `unknown` is not correct. The sensor-site rows are shown after each fix: 3.4.1-evidence (before any fix), 3.4.2-evidence (finding 1 fixed, DEC-024), 3.4.3-evidence (finding 2 fixed, DEC-025) and 3.4.4-evidence (finding 3 fixed, DEC-026). The middleware-only row is for 3.4.4 (it was 72.7% correct and 8.4% unknown before any fix).
+Result of one run on the 143-cell matrix (429 sessions per run, 3 per cell, simulated; the next section adds cells and gives the 148-cell figures). Correct means the session label equals the true actor class; `unknown` is not correct. The sensor-site rows are shown after each fix: 3.4.1-evidence (before any fix), 3.4.2-evidence (finding 1 fixed, DEC-024), 3.4.3-evidence (finding 2 fixed, DEC-025) and 3.4.4-evidence (finding 3 fixed, DEC-026). The middleware-only row is for 3.4.4 (it was 72.7% correct and 8.4% unknown before any fix).
 
 | Site | First request correct | Session correct | Session unknown (first request) | Session correct, control |
 |---|---|---|---|---|
@@ -216,6 +216,38 @@ What it shows. "First request" on the sensor site is the combined view of both t
 - **Finding 2 (fixed in 3.4.3, DEC-025): a lone declared-agent request at 0.55 confidence became `unknown`.** Fast-path labels below 0.60 (for example an unverified claimed ChatGPT-User or Claude-User User-Agent) were re-scored from label and confidence only, and the 0.60 session minimum was not met, so `user_fetch` sessions (1 to 2 pages) were correct 40% of the time against 100% for the request label. The session now keeps the request label, with the request's own confidence, when every page view carries that label from the fast path and the label still leads the session scores by the margin (session evidence may have fired, it just does not move another class ahead). The confidence is the lower of the request's and the session's own score. `user_fetch` sessions are correct 15 of 15 again and no mode got worse in the simulated run. The cost not measured: a script that claims an AI User-Agent also keeps the label (no matrix cell does this).
 - **Finding 3 (fixed in 3.4.4, DEC-026): crawl evidence worked against indexers.** `robots_txt` and `wide_crawl` push toward `ai_crawler` and `search_crawler`, but indexers are labeled `ai_agent` (DEC-013). For a Meta-WebIndexer session of 20 pages with robots.txt, the session scores were `search_crawler` 0.354, `ai_crawler` 0.354, `ai_agent` 0.212, and the label was `unknown`, although the request label (0.75) was right. A session made only of declared search-indexer requests now adds the same `robots_txt` and `wide_crawl` support to `ai_agent` that it adds to `ai_crawler`. Search-indexer sessions go from 6 of 12 to 12 of 12 correct, and no other mode or the control moves. An unverified indexer request (0.55) rises to about 0.70 at session level; a script that claims an indexer User-Agent and crawls would rise the same way, which no matrix cell measures.
 - **Driven agents are `automation_tool`, as in the single-request runs.** Their 0% is the known label question, not a session result.
-- **Crawlers that are verified or labeled with high confidence, scripts, and people with behavior on are correct** in both setups.
+- **Crawlers that are verified or labeled with high confidence, the original script cells, and people with behavior on are correct** in both setups (the claim and undeclared-crawler cells added later are not, see below).
 
 Limits: simulated traffic; timing patterns, page counts and the behavior of people are assumed; no real agent has been run. The weights are unchanged, and tuning them on authored patterns would only fit them to the assumptions.
+
+### Claim and undeclared-crawler cells (DEC-027)
+
+Five cells were added on 6 December 2026 with the owner's approval (the matrix now has 148). All have vendor `none` and basis `assumed`.
+
+| Cell | True label | What it tests |
+|---|---|---|
+| `claim.script.server.claims_chatgpt_user` | `automation_tool` | A script that sends the ChatGPT-User User-Agent from a datacenter address. Uses the single-fetch session pattern. |
+| `claim.script.server.claims_search_indexer` | `automation_tool` | A script that sends the OAI-SearchBot User-Agent, fetches robots.txt and crawls. Uses the crawl session pattern. |
+| `crawler.script.server.undeclared_datacenter` | `automation_tool` | A crawler with its own User-Agent that no registry lists, from a datacenter. |
+| `crawler.script.server.undeclared_residential` | `automation_tool` | The same crawler behind a residential proxy. |
+| `agent.browser_agent.linux.cloud` | `ai_agent` | A cloud browser agent with no vendor on Linux (the existing `.cloud` cells covered Windows and macOS). |
+
+A cell can name its session pattern (`sessionPattern`), so a script that claims an agent's User-Agent crawls or fetches like that agent and timing does not give it away. The true label of an undeclared crawler is a choice: nothing about it is a known AI or search crawler, so it is `automation_tool`, and `unknown` is a fair answer that the report shows on its own.
+
+Measured with classifier 3.4.4-evidence (simulated, 3 sessions per cell):
+
+| Cell | First request | Session, middleware only | Session, sensor site |
+|---|---|---|---|
+| claims ChatGPT-User | `ai_agent` 0.55 (wrong) | `ai_agent` 0.55 (wrong, 3 of 3) | `ai_agent` 0.55 (wrong, 3 of 3) |
+| claims search indexer | `ai_agent` 0.55 (wrong) | `ai_agent` 0.70 (wrong, 3 of 3) | `ai_agent` 0.63 (wrong, 3 of 3) |
+| undeclared, datacenter | `unknown` | `unknown` (3 of 3) | `automation_tool` 0.64 (correct, 3 of 3) |
+| undeclared, residential | `unknown` | `unknown` (3 of 3) | `automation_tool` in 1 of 3, else `unknown` |
+| Linux cloud agent | `unknown` | `automation_tool` 0.72 (wrong) in 2 of 3, else `unknown` | the same |
+
+What it shows:
+
+- **Trusting a declared User-Agent costs accuracy, and the session raises it.** A script with an agent's User-Agent is called `ai_agent` at 0.55 by the request and keeps that label at session level. A script that crawls like an indexer rises to 0.63 to 0.70. This is the cost DEC-025 and DEC-026 left unmeasured. The real OpenAI user-fetch and search-index cells use a generic Azure address (AS 8075) because those ranges are not bundled, and the claim cells use a generic datacenter address (AS 14061), so they differ by AS number only and no rule can separate them. Verification (vendor ranges, reverse DNS, signatures) is the only fix, and bundling those ranges is the next item.
+- **An undeclared crawler is mostly `unknown`,** which is an honest answer. The sensor site calls it `automation_tool` because a client that fetches many pages without running the sensor is evidence of a script (`no_js_with_sensor`).
+- **A vendor-less cloud agent on Linux is not recognized.** Its request is `unknown` and its session is `automation_tool` or `unknown`, not `ai_agent`, as for the Windows and macOS cloud cells.
+- **Overall:** first-request accuracy falls from 76.2% to 73.6% on the same data, and session accuracy from 76.2% to 73.6% (middleware only) and 74.5% (sensor site), with the new cells in. The weights are unchanged.
+- **The pilot does not see the claim cells.** It leaves out rows the fast path settles, and a declared User-Agent is settled by the fast path. On the 148-cell run (740 events, base features, trees only, local) evidence scoring is 71.5% and gradient-boosted trees 47.0%, whole groups held out. Not comparable with the older table (the data, the cells and the classifier version differ). The two undeclared-crawler cells share a User-Agent, so the pilot holds them out as one group.

@@ -163,6 +163,12 @@ export interface HarnessCell {
   referrer?: string;
   utmSource?: string;
   sensor?: SensorProfile;
+  /**
+   * Session pattern id (see sessions.ts) for multi-page runs, when the cell should behave like something
+   * other than its mode. A script that claims an agent's User-Agent uses the pattern of that agent, so the
+   * session timing evidence cannot give it away.
+   */
+  sessionPattern?: string;
   note?: string;
 }
 

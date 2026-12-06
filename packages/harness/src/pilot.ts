@@ -111,6 +111,8 @@ export interface PilotRow {
 export function pilotGroup(r: HarnessRecord): string {
   if (r.label.vendor && r.label.vendor !== 'none') return `vendor:${r.label.vendor}`;
   if (r.label.mode === 'human_visit') return `human:${r.label.platform}`;
+  // The undeclared crawler cells share a User-Agent and differ only by network, so they are held out together
+  if (r.label.family === 'UndeclaredCrawler') return 'crawler:undeclared';
   // Agent controls: hold out one variant (referrer, cloud, scripted) on every platform at once
   if (r.label.mode === 'browser_agent') return `agentctl:${r.cellId.split('.').pop()}`;
   return `cell:${r.cellId}`;
