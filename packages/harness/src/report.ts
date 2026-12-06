@@ -60,7 +60,7 @@ export interface HarnessSummary {
   gaps: MatrixGap[];
 }
 
-const MODE_ORDER: TrafficMode[] = ['training_crawl', 'user_fetch', 'browser_agent', 'app_link_click', 'search_crawl', 'human_visit', 'script'];
+const MODE_ORDER: TrafficMode[] = ['training_crawl', 'search_index', 'user_fetch', 'browser_agent', 'app_link_click', 'search_crawl', 'human_visit', 'script'];
 
 export function summarize(records: HarnessRecord[], gaps: MatrixGap[] = []): HarnessSummary {
   const byProvenance: Record<string, number> = {};

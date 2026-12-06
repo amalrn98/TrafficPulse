@@ -1,4 +1,5 @@
 import type { ClientEnvironment } from './client-environment';
+import type { VendorMode } from './facts/vendors';
 
 /**
  * Epistemic Traffic Classifier Taxonomy
@@ -42,6 +43,12 @@ export type ActorFamily =
   | 'CommonCrawl'
   | 'Apple'
   | 'Mistral'
+  | 'xAI'
+  | 'DeepSeek'
+  | 'Alibaba'
+  | 'Moonshot'
+  | 'Baidu'
+  | 'Zhipu'
   | 'AutonomousAgent'
   | 'HeadlessBrowser'
   | 'DeveloperTool'
@@ -211,6 +218,10 @@ export interface ClassificationResult {
   decidedBy?: DecisionLayer;
   /** Heuristic per-class scores from evidence scoring (sum to 1). Not calibrated probabilities. */
   scores?: Partial<Record<ScoredClass, number>>;
+  /** Vendor id from the vendor registry, when a declared agent was matched (e.g. "openai"). */
+  vendorId?: string;
+  /** How that vendor reaches the site with this agent (e.g. "search_index" for OAI-SearchBot). */
+  agentMode?: VendorMode;
   /**
    * OS, browser and in-app status, described separately from the actor label (a person
    * and an agent can use the same environment). Absent on middleware fallback results.

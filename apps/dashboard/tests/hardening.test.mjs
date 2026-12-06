@@ -119,3 +119,16 @@ test('humans from AI answers are broken down by platform and by app', () => {
     { app: 'Unknown app', inApp: true, count: 3 },
   ]);
 });
+
+test('declared AI agents are grouped by mode in the documented order', () => {
+  const { summarizeAiAgentModes } = jiti(resolve(root, 'src/lib/db.ts'));
+  const rows = summarizeAiAgentModes([
+    { agentMode: 'user_fetch', vendorId: 'openai', count: 2 },
+    { agentMode: 'search_index', vendorId: 'perplexity', count: 1 },
+    { agentMode: 'search_index', vendorId: 'openai', count: 5 },
+    { agentMode: 'training_crawl', vendorId: 'anthropic', count: 3 },
+    { agentMode: null, vendorId: null, count: 9 },
+  ]);
+  assert.deepStrictEqual(rows.map((r) => [r.mode, r.count]), [['training_crawl', 3], ['search_index', 6], ['user_fetch', 2]]);
+  assert.deepStrictEqual(rows[1].vendors.map((v) => v.vendorId), ['openai', 'perplexity']);
+});

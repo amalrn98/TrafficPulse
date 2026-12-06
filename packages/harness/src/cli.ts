@@ -18,7 +18,7 @@ Commands:
 
 Filters (matrix, run, serve):
   --vendor a,b           Only these vendors (openai, anthropic, ..., none for controls)
-  --mode a,b             Only these modes (training_crawl, user_fetch, browser_agent,
+  --mode a,b             Only these modes (training_crawl, search_index, user_fetch, browser_agent,
                          app_link_click, search_crawl, human_visit, script)
   --platform a,b         Only these platforms (android, ios, windows, macos, linux, server)
 

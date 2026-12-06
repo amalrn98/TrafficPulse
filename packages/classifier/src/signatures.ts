@@ -150,6 +150,14 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.99,
   },
   {
+    pattern: /meta-webindexer/i,
+    identifier: 'Meta-WebIndexer',
+    category: 'ai_agent',
+    actorFamily: 'Meta',
+    intent: 'rag_inference',
+    confidence: 0.98,
+  },
+  {
     pattern: /perplexitybot|perplexity-search/i,
     identifier: 'PerplexityBot',
     category: 'ai_agent',

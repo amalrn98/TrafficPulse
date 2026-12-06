@@ -4,6 +4,7 @@ import { ApprovedIdentifierFact } from './facts/types';
 import { collectEvidence, EvidenceItem, hasHumanInteraction } from './scoring/evidence';
 import { combineEvidence, strongestFor } from './scoring/combine';
 import { ClientEnvironment, describeClientEnvironment } from './client-environment';
+import { vendorAgentForIdentifier } from './facts/vendors';
 import {
   ClassificationResult,
   RequestMetadata,
@@ -18,7 +19,7 @@ import {
   DecisionLayer,
 } from './types';
 
-export const CLASSIFIER_VERSION = '3.1.0-evidence';
+export const CLASSIFIER_VERSION = '3.2.0-evidence';
 
 /** Confidence ceilings per kind of evidence. Values are heuristic, not calibrated. */
 export const CONFIDENCE = {
@@ -258,6 +259,12 @@ export class TrafficClassifier {
 
 function withEnvironment(result: ClassificationResult, env: ClientEnvironment): ClassificationResult {
   result.clientEnvironment = env;
+  // Vendor and mode only for a declared agent whose label the classifier kept
+  const declared = vendorAgentForIdentifier(result.botIdentifier);
+  if (declared && result.actorFamily === declared.vendor.actorFamily && result.actorType !== 'unknown') {
+    result.vendorId = declared.vendor.id;
+    result.agentMode = declared.agent.mode;
+  }
   return result;
 }
 

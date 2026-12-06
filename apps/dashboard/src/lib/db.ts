@@ -41,6 +41,8 @@ export interface StoredEvent {
   clientMobile?: boolean | null;
   inAppBrowser?: boolean;
   inAppName?: string | null;
+  vendorId?: string | null;
+  agentMode?: string | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -85,6 +87,30 @@ export function summarizeAiReferralBreakdown(
   };
 }
 
+export interface AiAgentModeRow {
+  mode: string;
+  count: number;
+  vendors: Array<{ vendorId: string; count: number }>;
+}
+
+const AGENT_MODE_ORDER = ['training_crawl', 'search_index', 'user_fetch', 'browser_agent'];
+
+/** Folds (mode, vendor) counts into one row per mode, in the order the modes are documented. */
+export function summarizeAiAgentModes(rows: Array<{ agentMode: string | null; vendorId: string | null; count: number }>): AiAgentModeRow[] {
+  const modes = new Map<string, AiAgentModeRow>();
+  for (const r of rows) {
+    if (!r.agentMode) continue;
+    const m = modes.get(r.agentMode) || { mode: r.agentMode, count: 0, vendors: [] };
+    m.count += r.count;
+    m.vendors.push({ vendorId: r.vendorId || 'unknown', count: r.count });
+    modes.set(r.agentMode, m);
+  }
+  const rank = (mode: string) => (AGENT_MODE_ORDER.indexOf(mode) + 1 || AGENT_MODE_ORDER.length + 1);
+  return [...modes.values()]
+    .map((m) => ({ ...m, vendors: m.vendors.sort((a, b) => b.count - a.count) }))
+    .sort((a, b) => rank(a.mode) - rank(b.mode));
+}
+
 /** Maps a stored actorType and referralType to one dashboard bucket. */
 export function trafficMixBucket(actorType: string, referralType?: string | null): TrafficMixBucket {
   switch (actorType) {
@@ -110,6 +136,7 @@ type EventRow = {
   scores: string | null;
   clientOs: string | null; clientBrowser: string | null; clientMobile: boolean | null;
   inAppBrowser: boolean; inAppName: string | null;
+  vendorId: string | null; agentMode: string | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -157,6 +184,8 @@ function toStoredEvent(e: EventRow): StoredEvent {
     clientMobile: e.clientMobile,
     inAppBrowser: e.inAppBrowser,
     inAppName: e.inAppName,
+    vendorId: e.vendorId,
+    agentMode: e.agentMode,
   };
 }
 
@@ -473,6 +502,8 @@ export class TrafficPulseDb {
         clientMobile: event.clientMobile ?? null,
         inAppBrowser: event.inAppBrowser ?? false,
         inAppName: event.inAppName || null,
+        vendorId: event.vendorId || null,
+        agentMode: event.agentMode || null,
       },
       });
     } catch (err: unknown) {
@@ -539,10 +570,11 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
-    const [mix, aiReferrals, aiReferralBreakdown] = await Promise.all([
+    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes] = await Promise.all([
       this.getTrafficMix(where),
       this.getAiReferrals(where),
       this.getAiReferralBreakdown(where),
+      this.getAiAgentModes(where),
     ]);
 
     return {
@@ -554,6 +586,7 @@ export class TrafficPulseDb {
       aiReferrals,
       aiReferralsByPlatform: aiReferralBreakdown.byPlatform,
       aiReferralsByApp: aiReferralBreakdown.byApp,
+      aiAgentModes,
       isDemo,
     };
   }
@@ -600,6 +633,16 @@ export class TrafficPulseDb {
     return summarizeAiReferralBreakdown(
       grouped.map((g) => ({ clientOs: g.clientOs, inAppBrowser: g.inAppBrowser, inAppName: g.inAppName, count: g._count.id }))
     );
+  }
+
+  /** Declared AI agents by mode (training crawl, search index, user fetch, browser agent), with vendor counts. */
+  public async getAiAgentModes(where: Record<string, unknown>): Promise<AiAgentModeRow[]> {
+    const grouped = await prisma.event.groupBy({
+      by: ['agentMode', 'vendorId'],
+      where: { ...where, agentMode: { not: null } },
+      _count: { id: true },
+    });
+    return summarizeAiAgentModes(grouped.map((g) => ({ agentMode: g.agentMode, vendorId: g.vendorId, count: g._count.id })));
   }
 
   /**

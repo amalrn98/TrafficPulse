@@ -36,7 +36,7 @@ const NETWORK_KINDS: NetworkKind[] = ['cloud', 'hosting', 'vpn_proxy'];
 const INTENTS: TrafficIntent[] = ['pre_training', 'rag_inference', 'seo_index', 'data_harvest', 'user_browse', 'automated_probe', 'unknown'];
 const FAMILIES: ActorFamily[] = [
   'OpenAI', 'Anthropic', 'Perplexity', 'Google', 'Microsoft', 'ByteDance', 'Meta', 'Cohere', 'Amazon',
-  'CommonCrawl', 'Apple', 'Mistral', 'AutonomousAgent', 'HeadlessBrowser', 'DeveloperTool', 'GenericCrawler',
+  'CommonCrawl', 'Apple', 'Mistral', 'xAI', 'DeepSeek', 'Alibaba', 'Moonshot', 'Baidu', 'Zhipu', 'AutonomousAgent', 'HeadlessBrowser', 'DeveloperTool', 'GenericCrawler',
   'VerifiedHuman', 'Unknown',
 ];
 

@@ -178,23 +178,24 @@ Tiers can be combined. A site running tiers 1 and 2 gets both server-side and br
 
 ### How AI traffic reaches a site
 
-Most AI traffic never runs JavaScript, so the browser sensor alone misses it. Each AI vendor reaches a site in up to four modes, and each mode is visible to different tiers:
+Most AI traffic never runs JavaScript, so the browser sensor alone misses it. Each AI vendor reaches a site in up to five modes, and each mode is visible to different tiers:
 
 | Mode | Examples | Runs JS? | Visible to |
 | :--- | :--- | :--- | :--- |
 | Training crawl | GPTBot, ClaudeBot, Google-Extended, Bytespider, Meta-ExternalAgent | No | Tiers 2 and 3 only |
+| Search index crawl | OAI-SearchBot, Claude-SearchBot, PerplexityBot, Meta-WebIndexer | No | Tiers 2 and 3 only. Builds an AI answer index ahead of any question |
 | Fetch for a user's question | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User | No | Tiers 2 and 3 only |
 | Agent driving a real browser | ChatGPT agent, Perplexity Comet, browser-use and similar | Yes | All tiers. Often a datacenter IP; some sign requests (Web Bot Auth) |
 | Person clicks a link in the AI app | In-app browser (WebView) or the device's default browser | Yes | All tiers. A human with an AI referral |
 
-The same four modes repeat for every vendor (OpenAI, Anthropic, Google, Meta, Amazon, Microsoft, Perplexity, Mistral, ByteDance, DeepSeek, Alibaba, Moonshot and others) and, for the last two modes, on every client platform (Android, iOS, Windows, macOS, Linux). TrafficPulse does not write a rule for each combination. Each event is described on separate axes:
+The same five modes repeat for every vendor (OpenAI, Anthropic, Google, Meta, Amazon, Microsoft, Perplexity, Mistral, ByteDance, DeepSeek, Alibaba, Moonshot and others) and, for the last two modes, on every client platform (Android, iOS, Windows, macOS, Linux). TrafficPulse does not write a rule for each combination. Each event is described on separate axes:
 
 - **Who:** vendor or family.
 - **What:** actor type and intent (training, answering a user, agent, human).
 - **How sure:** verified by IP range, reverse DNS or signature; claimed; inferred.
 - **Client environment:** OS, browser, and whether it is an in-app browser and which app.
 
-New vendors are added as known facts (User-Agent tokens, IP ranges, reverse-DNS rules, referrer domains), not code. Vendors that publish no IP ranges stay `claimed` and are judged on network evidence. How the signals interact across vendors and platforms is learned by the decision model from labeled traffic, produced by the test-harness matrix (Phase 2).
+New vendors are added as known facts (User-Agent tokens, IP ranges, reverse-DNS rules, referrer domains), not code. The bundled vendor registry lists every major vendor with all five modes, each as a known agent or a gap with the reason: see [docs/VENDORS.md](docs/VENDORS.md). Vendors that publish no IP ranges stay `claimed` and are judged on network evidence. How the signals interact across vendors and platforms is learned by the decision model from labeled traffic, produced by the test-harness matrix (Phase 2).
 
 ### Data pipeline
 
@@ -245,10 +246,11 @@ This table describes the code in this repository today.
 | Reverse-DNS verification | Working | Forward-confirmed, with timeout and cache. Runs for declared crawlers that publish it (Googlebot, Bingbot, Applebot, Amazonbot, DuckDuckBot, YandexBot, Baiduspider) when the IP is not already in a published range |
 | ASN / datacenter IP detection | Working | Offline iptoasn.com table loaded in memory, plus a list of hosting and VPN networks. Needs the table file; see [Configuration](docs/CONFIGURATION.md) |
 | AI referrer tracking | Working | Referrer host, `utm_source` and, for Android in-app browsers, the app package in `X-Requested-With`, with "Humans from AI answers" and a traffic-mix panel on the dashboard |
+| AI vendor registry | Working | 19 vendors with all five modes listed (agent, app or gap), including vendors that publish no IP ranges. AI referrers, `utm_source` values and app packages are derived from it. Declared agents are stored with their vendor and mode. See [docs/VENDORS.md](docs/VENDORS.md) |
 | Client environment and in-app browsers | Working | OS, browser, mobile and in-app status (with the app name when known) stored on each event, separate from the actor label. User-Agent versus client-hint checks feed the evidence. "Humans from AI answers" is broken down by platform and by app. iOS in-app browsers are detected but the app is only named when it adds its own User-Agent token |
 | Evidence scoring | Working | Hand-set weights (`packages/classifier/src/scoring/evidence.ts`). Scores are heuristic, not calibrated probabilities |
 | Known-facts cache | Working | Database table merged over bundled defaults, refreshed every 60 s, edited through `/api/v1/admin/known-facts` |
-| Agent test harness | Working | `packages/harness`: 102 matrix cells across 13 vendors and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
+| Agent test harness | Working | `packages/harness`: 106 matrix cells across 13 vendors, 5 modes and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
 | Session-level classification | Not started | Phase 2 |
 | Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
 | Review queue and learning loop | Not started | Phase 2 |
@@ -277,7 +279,7 @@ This table describes the code in this repository today.
 - [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
 - [x] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
 - [x] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
-- [ ] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately.
+- [x] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately. See [docs/VENDORS.md](docs/VENDORS.md): 19 vendors, with search index crawls as a fifth mode.
 - [x] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md): five Apache 2.0 models from 2B to 4.5B, plus the Google Gemini Decisions API.
 - [ ] Early decision-model pilot: run Jev, Laya, the shortlisted open models and the Google Gemini Decisions API (its free tier covers 10,000 requests a day, enough for test-harness traffic) on test-harness and verified-bot traffic to check accuracy and calibration before Phase 4. Free-tier requests may be used by Google for training, so only test-harness traffic goes there, never customer traffic.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
@@ -467,6 +469,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 - [Threat model](docs/THREAT_MODEL.md): trust boundaries and mitigations.
 - [Performance](docs/PERFORMANCE.md): latency budgets and load testing.
 - [Evaluation](docs/EVALUATION.md): regression suite and confidence limits.
+- [AI vendor coverage](docs/VENDORS.md): every major AI vendor with its five modes, generated from the vendor registry.
 - [Agent test harness](docs/HARNESS.md): labeled traffic for the vendor x mode x platform matrix, and what each tier sees.
 - [Decisions](docs/DECISIONS.md): recorded design decisions.
 - [API spec](docs/openapi.yaml): OpenAPI definition of the ingestion API.

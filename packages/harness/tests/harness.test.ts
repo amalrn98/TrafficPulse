@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { matchIpToCidrs, VERIFIED_NETWORKS } from '@trafficpulse/classifier';
+import { AI_VENDORS, matchIpToCidrs, VERIFIED_NETWORKS } from '@trafficpulse/classifier';
 import { buildMatrix } from '../src/matrix';
 import { VENDORS } from '../src/vendors';
 import { AI_MODES, CLIENT_PLATFORMS } from '../src/types';
@@ -15,7 +15,7 @@ import { renderMarkdown, summarize } from '../src/report';
 import { serveForAgents } from '../src/serve';
 import { rawGet } from '../src/requests';
 
-test('matrix: every vendor has a cell or a gap for each of the four AI modes', () => {
+test('matrix: every vendor has a cell or a gap for each of the five AI modes', () => {
   const { cells, gaps } = buildMatrix();
   for (const v of VENDORS) {
     for (const mode of AI_MODES) {
@@ -26,11 +26,29 @@ test('matrix: every vendor has a cell or a gap for each of the four AI modes', (
   }
 });
 
+test('matrix: agrees with the classifier vendor registry', () => {
+  const { cells } = buildMatrix();
+  for (const v of VENDORS) {
+    const reg = AI_VENDORS.find((r) => r.id === v.id);
+    assert.ok(reg, `${v.id} is in the vendor registry`);
+    assert.strictEqual(reg!.actorFamily, v.family, v.id);
+    // The harness only produces traffic for modes the registry lists for the vendor
+    for (const mode of AI_MODES) {
+      if (!cells.some((c) => c.label.vendor === v.id && c.label.mode === mode)) continue;
+      const listed = mode === 'app_link_click' ? !!reg!.app : reg!.agents.some((a) => a.mode === mode);
+      assert.ok(listed, `${v.id} ${mode} has harness cells but no registry entry`);
+    }
+    const click = v.modes.app_link_click;
+    if (click?.referralSource) assert.strictEqual(reg!.app?.source, click.referralSource, v.id);
+  }
+});
+
 test('matrix: ids are unique and URL-safe, labels follow the mode', () => {
   const { cells } = buildMatrix();
   assert.strictEqual(new Set(cells.map((c) => c.id)).size, cells.length);
   const expected: Record<string, string> = {
     training_crawl: 'ai_crawler',
+    search_index: 'ai_agent',
     user_fetch: 'ai_agent',
     browser_agent: 'ai_agent',
     app_link_click: 'human_browser',
