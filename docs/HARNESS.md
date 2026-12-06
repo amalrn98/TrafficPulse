@@ -83,7 +83,7 @@ One JSON object per line, `schema: "trafficpulse.harness.event/1"`:
 
 Since classifier 3.2.0 the harness has `search_index` cells (OAI-SearchBot, Claude-SearchBot, PerplexityBot, Meta-WebIndexer). A test checks that the harness only produces traffic for modes the classifier's vendor registry ([VENDORS.md](VENDORS.md)) lists; the profiles themselves stay separate from the registry (DEC-011).
 
-The decision-model pilot uses `label` as the target and `tiers` plus `network` as input. It should report results separately per provenance, and treat `simulated` and `driven_browser` results as checks of the pipeline, not as accuracy on real traffic.
+The decision-model pilot uses `label` as the target and `tiers` plus `network` as input, and reports results separately per provenance. Treat `simulated` and `driven_browser` results as checks of the pipeline, not as accuracy on real traffic. `npm run harness -- pilot-export <datasets...>` turns the records into the feature table the pilot reads (`data/pilot/rows.jsonl`, ignored by git). See [DECISION_MODELS.md](DECISION_MODELS.md#pilot-results-phase-2).
 
 ## What the first runs show
 

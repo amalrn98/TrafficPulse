@@ -14,6 +14,7 @@ import { readRecords } from '../src/dataset';
 import { renderMarkdown, summarize } from '../src/report';
 import { serveForAgents } from '../src/serve';
 import { rawGet } from '../src/requests';
+import { pilotGroup, pilotRows } from '../src/pilot';
 
 test('matrix: every vendor has a cell or a gap for each of the five AI modes', () => {
   const { cells, gaps } = buildMatrix();
@@ -231,4 +232,49 @@ test('rawGet sends only the given headers', async () => {
   } finally {
     await site.stop();
   }
+});
+
+test('pilot: rows hold hard answers apart and carry no label proxies', async () => {
+  const result = await runHarness({
+    filter: { vendors: ['openai', 'none'], modes: ['training_crawl', 'browser_agent', 'human_visit'], platforms: ['server', 'linux', 'ios'] },
+    runId: 'pilot',
+  });
+  const rows = result.records.flatMap((r) => pilotRows(r));
+  assert.ok(rows.length > 0);
+
+  // GPTBot has a declared identity inside its published range: hard evidence, kept out of the model
+  const gptbot = rows.find((r) => r.cellId === 'openai.training_crawl.server' && r.view === 'middleware')!;
+  assert.strictEqual(gptbot.baseline.hard, true);
+  assert.strictEqual(gptbot.label.actorType, 'ai_crawler');
+  // A crawler sends no JavaScript, so it has no sensor or combined row
+  assert.ok(!rows.some((r) => r.cellId === 'openai.training_crawl.server' && r.view !== 'middleware'));
+
+  // A person visiting directly is open: scored by the model
+  const human = rows.find((r) => r.cellId.startsWith('human.human_visit.linux') && r.view === 'combined')!;
+  assert.strictEqual(human.baseline.hard, false);
+  assert.strictEqual(human.label.actorType, 'human_browser');
+
+  // No identifiers, addresses or profile-construction fields among the features
+  const banned = /^(ip_|asn|rdns|path|run_|runid|cell|visit|host|basis|provenance|source)|ua_length|hdr_count|viewport/i;
+  for (const r of rows) {
+    for (const name of Object.keys(r.features)) assert.ok(!banned.test(name), `feature ${name} is a label proxy`);
+    assert.ok(!('ip' in r), 'no address in a row');
+    assert.ok(Object.values(r.features).every((v) => typeof v === 'number'), 'features are numbers only');
+  }
+
+  // Behavior and network features are tagged so results can be reported without them
+  const withBehavior = rows.find((r) => r.view === 'combined' && 'cs_interaction_count' in r.features)!;
+  assert.ok(withBehavior.behaviorFeatures.includes('cs_interaction_count'));
+  assert.ok(withBehavior.networkFeatures.includes('net_residential_or_mobile'));
+  assert.ok(withBehavior.referralFeatures.includes('referral_direct'));
+});
+
+test('pilot: groups hold out whole vendors and whole control groups', async () => {
+  const result = await runHarness({ filter: { vendors: ['openai', 'none'], modes: ['browser_agent', 'human_visit', 'script'], platforms: ['linux', 'ios', 'server'] }, runId: 'grp' });
+  const groups = new Set(result.records.map((r) => pilotGroup(r)));
+  assert.ok(groups.has('vendor:openai'));
+  assert.ok(groups.has('human:ios') && groups.has('human:linux'));
+  assert.ok([...groups].some((g) => g.startsWith('cell:script.')));
+  // Repeats of one cell always share a group
+  for (const r of result.records) assert.strictEqual(pilotGroup(r), pilotGroup(result.records.find((o) => o.cellId === r.cellId)!));
 });

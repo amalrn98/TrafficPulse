@@ -33,6 +33,13 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Bundle a User-Agent rule for Google-Agent once its exact string is confirmed.
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
+- [ ] Decision-model pilot, second part: run Jev, Laya, the five shortlisted open models and the Google Gemini Decisions API through `packages/harness/pilot` on a GPU machine with Hugging Face access and a key. Gemini gets harness traffic only, never customer traffic. Add an adapter that refuses review-queue input.
+- [ ] Add undeclared crawler cells (unknown crawler User-Agents, residential and datacenter) to the harness. The pilot's open subset has no crawler examples, so crawler accuracy is untested.
+- [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline.
+- [ ] Measure model latency inside the dashboard server (ONNX Runtime for Node), not in Python.
+- [ ] Calibrate on held-out data (nested folds or a separate calibration split) before any model probability replaces a confidence value.
+- [ ] Remove the harness shortcuts the pilot found: give some agent cells an AI, search or social referrer, add human cells on Linux, add human cells without behavior signals and agent cells with scripted pointer movement. Until then `referral`, `network` and `behavior` results say more about the harness than about the models.
+- [ ] Use the review queue export (`trafficpulse.review.label/1`) as pilot input once approved items exist. Its labels are for identifiers and sessions, so they need a rule that maps them to events (for example the events of the approved session).
 
 ## Backlog (not yet assigned to a phase)
 
