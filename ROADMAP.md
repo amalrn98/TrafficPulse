@@ -69,6 +69,44 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Measure false positives of the sensor checks: privacy and User-Agent switcher extensions that patch `navigator`, desktop Chrome with the PDF viewer off (empty plugins?), Android WebView and iOS WKWebView (outer window size 0?), Safari and Firefox (only Chromium was driven), mouse users who click without moving after load, and assistive tools.
 - [ ] Add a `data-enable-environment="false"` switch if a site wants no environment checks at all (not requested; DEC-021 sets them on by default).
 
+## Completed phases
+
+The phase plan the first version was built against. Every item is done; what is left of each is in the backlog and open items below.
+
+### Phase 1: Evidence foundation (works with existing middleware)
+- [x] Replace the fixed rule chain with an evidence-scoring classifier that combines signals instead of stopping at the first match.
+- [x] ASN lookup and datacenter versus residential IP detection.
+- [x] Forward-confirmed reverse-DNS verification for crawlers that support it (Googlebot, Bingbot, Applebot, and others).
+- [x] AI referrer and UTM tracking, with "humans from AI answers" as its own dashboard metric.
+- [x] Forward more request headers from middleware for consistency checks.
+- [x] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
+
+### Phase 2: Sessions and ground truth
+All items below are built. What remains is measurement on real agents (runbook in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md)) and the follow-ups in [ROADMAP.md](ROADMAP.md).
+
+- [x] Session-level classification with label revision over time.
+- [x] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
+- [x] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
+- [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
+- [x] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
+- [x] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
+- [x] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately. See [docs/VENDORS.md](docs/VENDORS.md): 19 vendors, with search index crawls as a fifth mode.
+- [x] Early decision-model pilot, framework and gradient-boosted baseline: `harness pilot-export` writes a feature table from harness records, and `packages/harness/pilot/evaluate.py` trains gradient-boosted trees and logistic regression with whole vendors held out and compares them with the evidence-scoring classifier on accuracy, calibration and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md#pilot-results-phase-2). It is a report only: no default model is chosen and the classifier is unchanged.
+- [x] Run the Google Gemini Decisions API through the pilot framework, zero-shot, on harness traffic only (free-tier requests may be used by Google, so no customer traffic). It scored 65.0% against 66.5% for evidence scoring. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md). Re-run it on real-agent harness records once they exist.
+- [x] Additional browser-sensor checks: three environment checks sent as booleans (navigator object unmodified, languages present, window metrics consistent) and a plugin check on desktop Chrome, all on by default; two scored pointer checks (speed variation, click with no pointer path) and a recorded path straightness, which need `data-enable-behavior`; and a JS timing number that is recorded but not scored (DEC-021). On harness data they move simulated scripted-pointer agents from `human_browser` to `unknown` (25 events) and change nothing else. See [docs/HARNESS.md](docs/HARNESS.md#sensor-checks-phase-2-item-8).
+
+### Phase 3: Edge signals and scale
+- [x] CDN connectors (Cloudflare, Fastly, Akamai) for TLS and HTTP/2 fingerprints. Built and fixture-tested; live-account testing is still to do ([docs/EDGE.md](docs/EDGE.md)). TLS fingerprints enter the review queue under the DEC-016 rule.
+- [x] Streaming ingestion (queue) and an analytics database (ClickHouse or similar). Built and tested against a local Redis; load testing, a real ClickHouse and moving dashboard reads to it are still to do. The queue is opt-in and its privacy cost is an owner decision (DEC-036). Serialized session creation, a shared Web Bot Auth nonce table and Redis rate limits cover multi-instance setups.
+- [x] Live dashboard updates and integration-tier reporting per site (DEC-038). The tier is recorded on each event at ingestion; events stored before this change show as "no tier recorded".
+
+### Phase 4: Learning and enterprise readiness
+- [x] Decision model (System One) behind one interface: in-process gradient-boosted trees, any `/v1/systemone` server, or the Gemini Decisions API (remote backends need an explicit opt-in). Off by default and shadow mode first, because neither model beat evidence scoring on the synthetic harness data; the default is chosen once real labeled traffic exists (DEC-039). Fine-tuning is still to do.
+- [x] Calibrated probabilities: the exporter fits and measures a calibration with whole groups held out, and `DECISION_MODEL_CONFIDENCE=model` replaces heuristic confidence with it (`confidenceType: calibrated`). Off by default: on the synthetic harness data the calibrated tree model does little better than the majority class, so confidence stays heuristic until real labeled traffic shows otherwise (DEC-040).
+- [x] Accuracy per integration tier: `harness accuracy` reports it per provenance and true class with cell-level confidence intervals, and [docs/ACCURACY.md](docs/ACCURACY.md) publishes it. The published numbers come from simulated harness traffic and are labeled as such; figures for real traffic wait for confirmed real-agent runs (DEC-041). Tier 3 is not measured yet.
+- [x] SSO / RBAC: viewer, analyst and admin roles; site-scoped API tokens; SSO through an identity-aware proxy that forwards a signed JWT; an audit log of admin-API changes (DEC-042).
+- [x] Data exports to warehouses: an NDJSON or CSV download and an hourly upload to S3-compatible storage that BigQuery, Snowflake and others load (DEC-043, [docs/EXPORTS.md](docs/EXPORTS.md)). Alerting: count, share and spike rules sent to webhooks or Slack, with counts only (DEC-044, [docs/ALERTS.md](docs/ALERTS.md)). Neither has been tested against a real provider yet.
+
 ## Backlog (not yet assigned to a phase)
 
 - [ ] Threat intelligence feed ingestion (AbuseIPDB, Project Honey Pot).

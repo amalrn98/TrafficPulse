@@ -175,3 +175,22 @@ Evidence scoring's confidence has an ECE of 0.276 on the same view. The isotonic
 2. Add real-agent records (`harness serve`), undeclared crawler cells and multi-page visits, so the open subset covers crawlers and sessions.
 3. Calibrate on held-out data (nested folds or a separate calibration split) and measure inside the dashboard server.
 4. Pick the default by those numbers once real labeled traffic exists. The interface is in place (DEC-039); no model is the default yet.
+
+## Gemini on real agents (run 2)
+
+In real-agent run 2 the dashboard asked the Gemini Decisions API about every event, in shadow mode, with visitor data sent (an opt-in for that test deployment only). On the 36 visits with a confirmed tool, Gemini said automation for 13 and evidence scoring for 24. They miss different visits: Gemini caught all 6 no-script fetches through a residential proxy that evidence scoring called human, and called all 24 visits from AWS human, including 18 automated browsers that evidence scoring caught. Details are in [REAL_AGENT_RUNS.md](REAL_AGENT_RUNS.md#run-2-6-december-2026). The default stays off (DEC-045).
+
+## Model choice and distribution (plan)
+
+The plan for choosing and shipping a default model. The interface is built; no default is chosen and nothing is downloaded at start yet.
+
+1. **Baseline: gradient-boosted trees.** Trained on our labeled traffic and exported to ONNX. The model file is small (KB to a few MB), so it is stored in this repo.
+2. **Reference hosted model: the Google Gemini Decisions API.** Opt-in per customer. It charges per use and sends data to a third party.
+3. **Your own model.** Any model behind the shared protocol can replace either of the above. Nothing else in the system changes.
+4. **Final pick by measurement.** Whichever performs best on our labeled traffic becomes the default.
+
+How the weights are shipped:
+- GitHub rejects files over 100 MB, so only the gradient-boosted model is stored in this repo.
+- Decision-model weights over 100 MB (including any fine-tuned versions) go in a model repo on Hugging Face. This repo pins the exact version by commit hash in its config.
+- `docker compose up` downloads the pinned weights on first start. A Docker image with the weights already included is also offered.
+- Before a model is adopted, its license, size and latency are checked and recorded.
