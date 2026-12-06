@@ -72,6 +72,18 @@ class PilotRunner(unittest.TestCase):
         self.assertIn("no pinned revision", p.stderr)
 
 
+class GeminiRequest(unittest.TestCase):
+    def test_request_shape_and_no_ids(self):
+        import run_model
+        body = run_model.build_gemini_request(row(1))
+        self.assertEqual(body["model"], "gemini-decision-1")
+        self.assertEqual(json.loads(body["input"]), row(1)["state"])
+        self.assertNotIn("visitId", body["input"])
+        self.assertEqual(list(body["questions"]["actor"]["criteria"]), run_model.CLASSES)
+        rev = run_model.build_gemini_request(row(1), reverse=True)
+        self.assertEqual(list(rev["questions"]["actor"]["criteria"]), list(reversed(run_model.CLASSES)))
+
+
 class Hardware(unittest.TestCase):
     def test_fit_and_flavor(self):
         m = {"min_vram_gb": 24}

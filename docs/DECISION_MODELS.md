@@ -78,8 +78,9 @@ The pilot is a report. It chooses no default model, changes no classification an
 | Gradient-boosted trees (LightGBM, exported to ONNX for the latency check) | Yes | The decided baseline model. Small, runs anywhere. |
 | Logistic regression | Yes | A check on whether trees add anything over a linear model on the same features. |
 | Jev (hosted and open), Laya | No | Hosted Jev needs an account and sends data out. No GPU here for the open 27B model. |
-| The five shortlisted open models (2B to 4.5B) | No | No GPU in the build container, huggingface.co is not reachable from it, and the weights are about 9 GB. CPU latency would not match a GPU deployment. |
-| Google Gemini Decisions API, OpenAI Decisions API | No | No API key. Both stay opt-in. Gemini's free tier would see harness traffic only. |
+| The five shortlisted open models (2B to 4.5B) | No | No GPU in the build container, and Hugging Face Jobs need a Pro plan or credits. A runner is ready (DEC-019). |
+| Google Gemini Decisions API | Yes, zero-shot | Free tier, harness rows only (see below). |
+| OpenAI Decisions API | No | No API key. Stays opt-in. |
 
 Each "No" is a follow-up in [ROADMAP.md](../ROADMAP.md). The framework takes any model that maps a feature row to class probabilities.
 
@@ -140,6 +141,23 @@ python3 -m venv .venv && .venv/bin/pip install -r pilot/requirements.txt
 
 The second step writes `data/pilot/report.md` (every table) and `data/pilot/results.json`. Both are ignored by git. Add `real_agent` files from `harness serve` to the `pilot-export` command to include real traffic, and read the report per provenance.
 
+### Gemini Decisions API, zero-shot
+
+Model `gemini-decision-1`, free tier, called through `run_model.py --gemini`. The input is the request state (User-Agent, filtered headers, browser checks, evidence ids) and one `choice` question with three options (a person in a browser, an AI agent, an automation tool). Only the open rows are sent, 662 in the combined view and 669 in the middleware view, all synthetic. On the free tier Google may use the data, so this is harness traffic only.
+
+| View | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Combined, Gemini | 65.0% | 41.3% | 0.254 | 76.6% | 2.3% | 176 ms | 237 ms |
+| Combined, evidence scoring | 66.5% | 42.9% | 0.276 | 65.3% | 0.0% | n/a | n/a |
+| Middleware, Gemini | 65.3% | 34.6% | 0.258 | 76.6% | 2.3% | 176 ms | 231 ms |
+| Middleware, evidence scoring | 66.8% | 35.7% | 0.176 | 65.3% | 0.0% | n/a | n/a |
+
+- **No better than evidence scoring.** Gemini calls 170 of 222 agent events human (it calls 52 automation tools). Accuracy is 1.5 points lower and it makes more errors on agents. Zero-shot, on one request, it does not close the local-agent gap.
+- **Option order does not matter here.** The API sorts option keys alphabetically before scoring, so a second run with the options reversed gave identical answers on all 1,331 rows.
+- **Calibration is moderate.** ECE is 0.254, close to evidence scoring (0.276). The probabilities are better than the tree models' but not good enough to replace the confidence values on their own.
+- **Latency** includes the internet round trip from the container, so it is an upper bound for a server near Google.
+- **Limits.** Zero-shot only, one prompt, three options, synthetic data, no crawler examples in the open rows. A different prompt or fine-tuning is not tested. The free tier caps tokens per minute (50,000), so the runner stays under 40,000 and retries on rate limits.
+
 ## Running the open models (plug and play)
 
 `packages/harness/pilot/run_model.py` scores the pilot rows with a model from `pilot/models.json` and writes predictions that `evaluate.py --predictions` compares with evidence scoring. It detects the hardware first (`pilot/hardware.py`): NVIDIA GPU, then Apple silicon, then CPU. A model runs only if the detected GPU has enough VRAM (24 GB for the open models). Otherwise the runner prints the smallest Hugging Face Jobs flavor that fits (for example `l4x1`) and stops.
@@ -158,7 +176,7 @@ Only synthetic harness rows (`trafficpulse.pilot.row/1`) go to a public dataset 
 
 ## Next steps
 
-1. Run the open models and Gemini through the pilot framework on a machine that can (see the table above), with the same hold-out rules.
+1. Run the open models through the pilot framework on a machine that can (see the table above), with the same hold-out rules. Gemini zero-shot is done.
 2. Add real-agent records (`harness serve`), undeclared crawler cells and multi-page visits, so the open subset covers crawlers and sessions.
 3. Calibrate on held-out data (nested folds or a separate calibration split) and measure inside the dashboard server.
 4. Pick the default by those numbers in Phase 4. Record the result in [DECISIONS.md](DECISIONS.md).

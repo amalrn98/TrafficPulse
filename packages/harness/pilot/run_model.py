@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -60,6 +61,49 @@ def build_request(row, reverse=False):
     }
 
 
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
+GEMINI_MODEL = "gemini-decision-1"
+GEMINI_MIN_INTERVAL = 0.4  # free tier: 200 requests/min
+GEMINI_TOKENS_PER_MIN = 40000  # free tier: 50,000 tokens/min; stay under it
+_token_log = []  # (time, tokens) for the last minute
+
+
+def throttle_tokens():
+    now = time.time()
+    while _token_log and now - _token_log[0][0] > 60:
+        _token_log.pop(0)
+    if sum(t for _, t in _token_log) >= GEMINI_TOKENS_PER_MIN:
+        time.sleep(max(1.0, 61 - (now - _token_log[0][0])))
+
+
+def build_gemini_request(row, reverse=False):
+    """Gemini Decisions API: the state is the shared input, the question is a `choice`."""
+    q = build_request(row, reverse)["questions"]
+    return {"model": GEMINI_MODEL, "input": json.dumps(row["state"], sort_keys=True), "questions": q}
+
+
+def post_gemini(body, timeout=60):
+    """The key comes from the environment's network secret (added by the proxy) or GEMINI_API_KEY."""
+    headers = {"content-type": "application/json"}
+    if os.environ.get("GEMINI_API_KEY"):
+        headers["x-goog-api-key"] = os.environ["GEMINI_API_KEY"]
+    for attempt in range(8):
+        throttle_tokens()
+        req = urllib.request.Request(GEMINI_URL, data=json.dumps(body).encode(), headers=headers)
+        try:
+            t0 = time.perf_counter()
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read())
+            data["_ms"] = (time.perf_counter() - t0) * 1000
+            _token_log.append((time.time(), int((data.get("usage") or {}).get("total_tokens", 0))))
+            return data
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 503) and attempt < 7:
+                time.sleep(15 * (attempt + 1) if e.code == 429 else 2 ** attempt)
+                continue
+            raise
+
+
 def post(url, body, timeout=120):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -93,6 +137,7 @@ def main():
     ap.add_argument("--rows", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", help="registry id (needs a pinned revision)")
+    ap.add_argument("--gemini", action="store_true", help="use the Gemini Decisions API (harness rows only; the free tier lets Google use the data)")
     ap.add_argument("--name", help="name for a server you run yourself")
     ap.add_argument("--base-url")
     ap.add_argument("--download", action="store_true", help="download the pinned revision and run the registry install commands")
@@ -103,6 +148,7 @@ def main():
     ap.add_argument("--reverse-order", action="store_true", help="list the options in reverse order")
     ap.add_argument("--warmup", type=int, default=5)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--resume", action="store_true", help="keep predictions already in --out and score only the rest")
     a = ap.parse_args()
     views = a.view or ["combined", "middleware"]
 
@@ -114,8 +160,8 @@ def main():
             raise SystemExit(f"Unknown model {a.model}")
         if not model.get("revision"):
             raise SystemExit(f"{a.model} has no pinned revision. Run resolve_revisions.py and commit models.json.")
-    elif not (a.name and a.base_url):
-        raise SystemExit("Give --model, or --name with --base-url.")
+    elif not (a.gemini or (a.name and a.base_url)):
+        raise SystemExit("Give --model, --gemini, or --name with --base-url.")
 
     hw = hardware.detect()
     if model and not hardware.fits(model, hw):
@@ -138,15 +184,32 @@ def main():
         wait_health(base, 900)
 
     try:
+        def ask(r):
+            if a.gemini:
+                time.sleep(GEMINI_MIN_INTERVAL)
+                return post_gemini(build_gemini_request(r, a.reverse_order))
+            return post(base + "/v1/systemone", build_request(r, a.reverse_order))
+
         for r in rows[: a.warmup]:
-            post(base + "/v1/systemone", build_request(r, a.reverse_order))
-        with open(a.out, "w") as out:
-            out.write(json.dumps({"type": "meta", "model": a.model or a.name, "repo": model and model["repo"], "revision": model and model["revision"], "hardware": hw, "order": list(reversed(CLASSES)) if a.reverse_order else CLASSES, "zero_shot": True, "latency": "client side, one request at a time, after warm-up; includes the local HTTP hop, excludes any network"}) + "\n")
+            ask(r)
+        done = set()
+        if a.resume and os.path.exists(a.out):
+            with open(a.out) as f:
+                for line in f:
+                    d = json.loads(line)
+                    if d.get("type") == "pred":
+                        done.add((d["runId"], d["visitId"], d["view"]))
+        with open(a.out, "a" if done else "w") as out:
+            if not done:
+              out.write(json.dumps({"type": "meta", "model": GEMINI_MODEL if a.gemini else (a.model or a.name), "repo": model and model["repo"], "revision": model and model["revision"], "hardware": hw, "order": list(reversed(CLASSES)) if a.reverse_order else CLASSES, "zero_shot": True, "latency": ("client side over the internet, one request at a time, after warm-up" if a.gemini else "client side, one request at a time, after warm-up; includes the local HTTP hop, excludes any network")}) + "\n")
             for i, r in enumerate(rows):
+                if (r["runId"], r["visitId"], r["view"]) in done:
+                    continue
                 t0 = time.perf_counter()
-                resp = post(base + "/v1/systemone", build_request(r, a.reverse_order))
-                ms = (time.perf_counter() - t0) * 1000
+                resp = ask(r)
+                ms = resp.get("_ms") or (time.perf_counter() - t0) * 1000
                 out.write(json.dumps({"type": "pred", "runId": r["runId"], "visitId": r["visitId"], "view": r["view"], "probs": probabilities(resp), "latency_ms": ms}) + "\n")
+                out.flush()
                 if i % 100 == 0:
                     print(f"{i}/{len(rows)}", file=sys.stderr, flush=True)
     finally:
