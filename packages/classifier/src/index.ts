@@ -11,4 +11,5 @@ export * from './referral';
 export * from './scoring/evidence';
 export * from './scoring/combine';
 export * from './facts/parse';
+export * from './session';
 export * from './client-environment';

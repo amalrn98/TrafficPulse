@@ -277,3 +277,58 @@ test('Database Persistence - Vendor and mode of declared agents are stored and g
   const row = overview.aiAgentModes.find((m) => m.mode === 'search_index');
   assert.ok(row && row.vendors.some((v) => v.vendorId === 'openai'));
 });
+
+test('Sessions - Requests from one visitor share a session whose label is revised over time', async () => {
+  const { attachToSession } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  const t0 = Date.now() - 10 * 60 * 1000;
+  const humanScores = { human_browser: 0.72, ai_agent: 0.12, automation_tool: 0.08, ai_crawler: 0.04, search_crawler: 0.04 };
+  const results = [];
+  for (let i = 0; i < 6; i++) {
+    const { event } = await dbStore.recordEvent({
+      siteId: siteB.id,
+      idempotencyKey: `idem_sess_${i}`,
+      timestamp: new Date(t0 + i * 4000).toISOString(),
+      path: `/page/${i}`,
+      method: 'GET',
+      actorType: 'human_browser',
+      activityType: 'page_view',
+      verificationStatus: 'inferred',
+      confidence: 0.72,
+      evidence: '[]',
+      trafficCategory: 'human',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+      ip: '198.51.100.0',
+      statusCode: 200,
+      isDemo: false,
+      scores: humanScores,
+      // The sensor ran on every page, but nobody touched the page
+      clientHints: { webdriver: false, interactionCount: 0 },
+    });
+    results.push(await attachToSession(event));
+  }
+  assert.strictEqual(new Set(results.map((r) => r.sessionId)).size, 1, 'one session');
+  assert.strictEqual(results[0].actorType, 'human_browser');
+  assert.notStrictEqual(results[5].actorType, 'human_browser');
+  assert.ok(results.some((r) => r.revised));
+
+  const stored = await prisma.session.findUnique({ where: { id: results[0].sessionId } });
+  assert.strictEqual(stored.eventCount, 6);
+  assert.ok(stored.revisionCount >= 1);
+  assert.strictEqual(JSON.parse(stored.revisions)[0].from, 'human_browser');
+  // Request labels are not changed
+  const events = await prisma.event.findMany({ where: { sessionId: stored.id } });
+  assert.ok(events.every((e) => e.actorType === 'human_browser'));
+
+  // A different visitor (other User-Agent) gets its own session
+  const { event: other } = await dbStore.recordEvent({
+    siteId: siteB.id, idempotencyKey: 'idem_sess_other', timestamp: new Date(t0).toISOString(), path: '/', method: 'GET',
+    actorType: 'human_browser', activityType: 'page_view', verificationStatus: 'inferred', confidence: 0.7, evidence: '[]',
+    trafficCategory: 'human', userAgent: 'Mozilla/5.0 (Macintosh) Safari/605.1.15', ip: '198.51.100.0', statusCode: 200, isDemo: false,
+  });
+  assert.notStrictEqual((await attachToSession(other)).sessionId, results[0].sessionId);
+
+  const overview = await dbStore.getOverview(siteB.id, false);
+  assert.ok(overview.sessions.total >= 2);
+  assert.ok(overview.sessions.revised >= 1);
+  assert.strictEqual(overview.sessions.recentRevisions[0].from, 'human_browser');
+});

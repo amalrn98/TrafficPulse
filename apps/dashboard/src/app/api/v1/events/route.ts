@@ -6,6 +6,7 @@ import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
 import { extractClientIp, maskIpAddress } from '@/lib/ip-utils';
+import { attachToSession, SessionAttachResult } from '@/lib/sessions';
 import { logger } from '@/lib/logger';
 import { metricsRegistry } from '@/lib/metrics';
 import { randomUUID } from 'crypto';
@@ -289,6 +290,17 @@ export async function POST(req: NextRequest) {
       agentMode: classification.agentMode,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
+
+    // 10. Layer 3: put the event in its session and revise the session label.
+    // A failure here never fails ingestion; the event is already stored.
+    let session: SessionAttachResult | undefined;
+    if (!isDuplicate) {
+      try {
+        session = await attachToSession(event);
+      } catch (err) {
+        logger.warn('Session update failed', { requestId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
 
     logger.info('Event ingested successfully', {
@@ -315,6 +327,9 @@ export async function POST(req: NextRequest) {
         inAppName: env?.app,
         vendorId: classification.vendorId,
         agentMode: classification.agentMode,
+        sessionId: session?.sessionId,
+        sessionActorType: session?.actorType,
+        sessionRevised: session?.revised,
         isDuplicate,
       },
       { status: isDuplicate ? 200 : 201, headers: corsHeaders }

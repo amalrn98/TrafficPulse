@@ -251,7 +251,7 @@ This table describes the code in this repository today.
 | Evidence scoring | Working | Hand-set weights (`packages/classifier/src/scoring/evidence.ts`). Scores are heuristic, not calibrated probabilities |
 | Known-facts cache | Working | Database table merged over bundled defaults, refreshed every 60 s, edited through `/api/v1/admin/known-facts` |
 | Agent test harness | Working | `packages/harness`: 106 matrix cells across 13 vendors, 5 modes and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
-| Session-level classification | Not started | Phase 2 |
+| Session-level classification | Working | Events from the same site, masked IP and User-Agent with no gap over 30 minutes form a session. The session label is judged from all its events (timing, crawl width, robots.txt, JS and interaction across pages) and revised as events arrive, with a revision history. Request labels are never changed. Not yet measured on multi-page harness visits |
 | Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
 | Review queue and learning loop | Not started | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
@@ -273,7 +273,7 @@ This table describes the code in this repository today.
 - [x] Store known facts (signatures, IP ranges, verified identifiers) in a cache the classifier can update without a code release.
 
 ### Phase 2: Sessions and ground truth
-- [ ] Session-level classification with label revision over time.
+- [x] Session-level classification with label revision over time.
 - [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
 - [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
@@ -428,7 +428,7 @@ Each classified event carries these fields.
 
 A visitor is counted as a human from an AI answer when `actorType` is `human_browser` and `referralType` is `ai_answer`.
 
-Planned addition: a session-level label that can be revised over time (Phase 2).
+Each event also belongs to a session (`sessionId`). The session has its own label (`actorType`, `confidence`, `decidedBy`, evidence) that is revised as more events arrive; past labels are kept in its revision history. The ingestion response returns `sessionActorType` and `sessionRevised`.
 
 ---
 

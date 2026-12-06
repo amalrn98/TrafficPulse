@@ -77,6 +77,7 @@ Production ingestion API (`POST /api/v1/events`):
 - Hashed API key authentication with SHA-256.
 - Idempotency deduplication preventing replayed telemetry from inflating statistics.
 - Automated data retention pruning (default 90 days).
+- Groups each stored event into a session (hash of site, masked IP and User-Agent; 30-minute gap) and recomputes the session label with `classifySession` from the classifier. Label changes are kept as revisions on the session; the event's own label is never changed (DEC-014).
 
 
 ### 5. Agent Test Harness (`packages/harness`, private)

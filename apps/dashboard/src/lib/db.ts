@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { getSessionOverview } from './sessions';
 import { TrafficCategory, ActorFamily, TrafficIntent, ActorType, VerificationStatus, ActivityType } from '@trafficpulse/classifier';
 import crypto from 'crypto';
 import { promisify } from 'util';
@@ -430,6 +431,7 @@ export class TrafficPulseDb {
         timestamp: { lt: cutoff },
       },
     });
+    await prisma.session.deleteMany({ where: { lastSeen: { lt: cutoff } } });
     return { count: res.count };
   }
 
@@ -440,6 +442,7 @@ export class TrafficPulseDb {
     const res = await prisma.event.deleteMany({
       where: { siteId },
     });
+    await prisma.session.deleteMany({ where: { siteId } });
     return { count: res.count };
   }
 
@@ -570,11 +573,12 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
-    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes] = await Promise.all([
+    const [mix, aiReferrals, aiReferralBreakdown, aiAgentModes, sessions] = await Promise.all([
       this.getTrafficMix(where),
       this.getAiReferrals(where),
       this.getAiReferralBreakdown(where),
       this.getAiAgentModes(where),
+      getSessionOverview(siteId, isDemo, startTime),
     ]);
 
     return {
@@ -587,6 +591,7 @@ export class TrafficPulseDb {
       aiReferralsByPlatform: aiReferralBreakdown.byPlatform,
       aiReferralsByApp: aiReferralBreakdown.byApp,
       aiAgentModes,
+      sessions,
       isDemo,
     };
   }
