@@ -7,6 +7,7 @@ import { attachToSession, SessionAttachResult } from './sessions';
 import { recordForReview } from './review';
 import { logger } from './logger';
 import { metricsRegistry } from './metrics';
+import { getClickHouseSink, rowFromEvent } from './clickhouse';
 import type { ValidatedIngestEvent } from './validation';
 
 /**
@@ -165,7 +166,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
   }
   metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
 
-  return {
+  const result: ProcessedEvent = {
     eventId: event.id,
     isDuplicate,
     actorType: classification.actorType,
@@ -184,4 +185,14 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     edgeSource: enrichment.edge?.source,
     session,
   };
+
+  // Optional analytics copy (masked IP only). Never fails ingestion.
+  if (!isDuplicate) {
+    try {
+      getClickHouseSink()?.add(rowFromEvent(event as Parameters<typeof rowFromEvent>[0], result));
+    } catch (err) {
+      logger.warn('ClickHouse enqueue failed', { requestId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return result;
 }
