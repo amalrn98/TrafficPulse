@@ -20,7 +20,8 @@ const saved = { key: process.env.ADMIN_API_KEY, priv: process.env.ALERT_ALLOW_PR
 let site, server, port;
 const received = [];
 let status = 200;
-const NOW = Date.UTC(2026, 1, 1, 12);
+// Recent: the retention test in another file prunes events older than 90 days.
+const NOW = Math.floor(Date.now() / 60_000) * 60_000 - 2 * 3600_000;
 const MIN = 60_000;
 
 async function addEvents(n, at, data = {}) {
