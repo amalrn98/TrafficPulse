@@ -58,6 +58,10 @@ IP addresses are masked before storage to minimize PII retention:
 The masked IP is stored. The original IP is used only for server-side CIDR verification
 during the request lifecycle and is not persisted.
 
+## Sessions
+
+Events are grouped into sessions without cookies or client-side identifiers. The session key is a SHA-256 hash of the site ID, the masked IP and the User-Agent. Raw IPs are never part of the key. A session ends after 30 minutes without an event. Sessions hold only derived data (label, scores, evidence codes and a revision history) and are deleted with the site's events and by the same retention pruning.
+
 ## Data Retention
 
 Default retention: 90 days. Events older than 90 days are automatically deleted.

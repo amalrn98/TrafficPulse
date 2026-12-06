@@ -1,0 +1,194 @@
+import { createHash } from 'node:crypto';
+import { ActorType, classifySession, SESSION_EVENT_LIMIT, SessionEventInput, SessionResult } from '@trafficpulse/classifier';
+import { prisma } from './prisma';
+
+/**
+ * Layer 3 storage: groups events into sessions and keeps a session label that is revised
+ * as requests arrive. Request labels are never changed.
+ *
+ * A session is the requests of one site with the same masked IP and User-Agent, with no
+ * gap over SESSION_GAP_MS. The key is a hash of values the event already stores, so
+ * sessions add no new identifier and set no cookie.
+ */
+
+export const SESSION_GAP_MS = 30 * 60 * 1000;
+/** Revisions kept per session (the count keeps growing). */
+export const MAX_REVISIONS = 20;
+const SENSOR_CACHE_MS = 5 * 60 * 1000;
+
+export interface SessionRevision {
+  at: string;
+  from: string;
+  to: string;
+  evidence: string[];
+}
+
+export interface SessionAttachResult {
+  sessionId: string;
+  actorType: ActorType;
+  confidence: number;
+  revised: boolean;
+}
+
+export function sessionKey(siteId: string, maskedIp: string | null | undefined, userAgent: string): string {
+  return createHash('sha256').update(`${siteId}\n${maskedIp || ''}\n${userAgent}`).digest('hex');
+}
+
+/** Builds the input classifySession needs from a stored event row. */
+export function toSessionInput(e: {
+  timestamp: Date;
+  path: string;
+  actorType: string;
+  verificationStatus: string;
+  confidence: number;
+  scores: string | null;
+  clientHints: string | null;
+}): SessionEventInput {
+  const hints = parseJson<Record<string, unknown>>(e.clientHints);
+  return {
+    timestamp: e.timestamp.getTime(),
+    path: e.path,
+    actorType: e.actorType as SessionEventInput['actorType'],
+    verificationStatus: e.verificationStatus as SessionEventInput['verificationStatus'],
+    confidence: e.confidence,
+    scores: parseJson<SessionEventInput['scores']>(e.scores) || undefined,
+    ranJs: !!hints,
+    interacted: !!hints && Number(hints.interactionCount || 0) > 2,
+  };
+}
+
+/** Appends a revision when the label changes. Pure, so it can be unit tested. */
+export function reviseSession(
+  previous: { actorType: string; eventCount: number; revisions: SessionRevision[] },
+  next: Pick<SessionResult, 'actorType' | 'evidence'>,
+  at: Date
+): { revised: boolean; revisions: SessionRevision[] } {
+  if (previous.eventCount === 0 || previous.actorType === next.actorType) {
+    return { revised: false, revisions: previous.revisions };
+  }
+  const revisions = [...previous.revisions, { at: at.toISOString(), from: previous.actorType, to: next.actorType, evidence: next.evidence }];
+  return { revised: true, revisions: revisions.slice(-MAX_REVISIONS) };
+}
+
+const sensorCache = new Map<string, { value: boolean; at: number }>();
+
+/** Whether the site sent browser-sensor events in the last day (cached for five minutes). */
+async function siteHasSensor(siteId: string): Promise<boolean> {
+  const hit = sensorCache.get(siteId);
+  if (hit && Date.now() - hit.at < SENSOR_CACHE_MS) return hit.value;
+  const found = await prisma.event.findFirst({
+    where: { siteId, clientHints: { not: null }, timestamp: { gte: new Date(Date.now() - 24 * 3600 * 1000) } },
+    select: { id: true },
+  });
+  sensorCache.set(siteId, { value: !!found, at: Date.now() });
+  if (sensorCache.size > 10_000) sensorCache.clear();
+  return !!found;
+}
+
+/**
+ * Puts a stored event into its session, then re-labels the session from its recent
+ * requests. Concurrent first requests of one visitor can open two sessions; the
+ * streaming pipeline (Phase 3) will serialize this per key.
+ */
+export async function attachToSession(event: {
+  id: string;
+  siteId: string;
+  timestamp: string | Date;
+  ip?: string | null;
+  userAgent: string;
+  isDemo: boolean;
+}): Promise<SessionAttachResult> {
+  const ts = new Date(event.timestamp);
+  const key = sessionKey(event.siteId, event.ip, event.userAgent);
+
+  let session = await prisma.session.findFirst({
+    where: {
+      siteId: event.siteId,
+      key,
+      isDemo: event.isDemo,
+      lastSeen: { gte: new Date(ts.getTime() - SESSION_GAP_MS) },
+      firstSeen: { lte: new Date(ts.getTime() + SESSION_GAP_MS) },
+    },
+    orderBy: { lastSeen: 'desc' },
+  });
+  if (!session) {
+    session = await prisma.session.create({
+      data: { siteId: event.siteId, key, firstSeen: ts, lastSeen: ts, isDemo: event.isDemo },
+    });
+  }
+  await prisma.event.update({ where: { id: event.id }, data: { sessionId: session.id } });
+
+  const rows = await prisma.event.findMany({
+    where: { sessionId: session.id },
+    orderBy: { timestamp: 'desc' },
+    take: SESSION_EVENT_LIMIT,
+    select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true },
+  });
+  const result = classifySession(rows.map(toSessionInput), { siteHasSensor: await siteHasSensor(event.siteId) });
+
+  const { revised, revisions } = reviseSession(
+    { actorType: session.actorType, eventCount: session.eventCount, revisions: parseJson<SessionRevision[]>(session.revisions) || [] },
+    result,
+    ts
+  );
+  const eventCount = await prisma.event.count({ where: { sessionId: session.id } });
+  await prisma.session.update({
+    where: { id: session.id },
+    data: {
+      firstSeen: ts < session.firstSeen ? ts : session.firstSeen,
+      lastSeen: ts > session.lastSeen ? ts : session.lastSeen,
+      eventCount,
+      actorType: result.actorType,
+      confidence: result.confidence,
+      decidedBy: result.decidedBy,
+      scores: JSON.stringify(result.scores),
+      evidence: JSON.stringify(result.evidence),
+      revisions: JSON.stringify(revisions),
+      revisionCount: session.revisionCount + (revised ? 1 : 0),
+    },
+  });
+  return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised };
+}
+
+export interface SessionOverview {
+  total: number;
+  mix: Record<string, number>;
+  /** Sessions whose label changed at least once. */
+  revised: number;
+  recentRevisions: Array<{ sessionId: string; from: string; to: string; at: string; eventCount: number }>;
+}
+
+export async function getSessionOverview(siteId: string | undefined, isDemo: boolean, since: Date): Promise<SessionOverview> {
+  const where: Record<string, unknown> = { isDemo, lastSeen: { gte: since } };
+  if (siteId) where.siteId = siteId;
+  const [grouped, revised, recent] = await Promise.all([
+    prisma.session.groupBy({ by: ['actorType'], where, _count: { id: true } }),
+    prisma.session.count({ where: { ...where, revisionCount: { gt: 0 } } }),
+    prisma.session.findMany({
+      where: { ...where, revisionCount: { gt: 0 } },
+      orderBy: { lastSeen: 'desc' },
+      take: 5,
+      select: { id: true, revisions: true, eventCount: true },
+    }),
+  ]);
+  const mix: Record<string, number> = {};
+  let total = 0;
+  for (const g of grouped) {
+    mix[g.actorType] = g._count.id;
+    total += g._count.id;
+  }
+  const recentRevisions = recent.flatMap((s) => {
+    const last = (parseJson<SessionRevision[]>(s.revisions) || []).slice(-1)[0];
+    return last ? [{ sessionId: s.id, from: last.from, to: last.to, at: last.at, eventCount: s.eventCount }] : [];
+  });
+  return { total, mix, revised, recentRevisions };
+}
+
+function parseJson<T>(s: string | null | undefined): T | null {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}

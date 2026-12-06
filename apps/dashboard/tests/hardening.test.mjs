@@ -132,3 +132,21 @@ test('declared AI agents are grouped by mode in the documented order', () => {
   assert.deepStrictEqual(rows.map((r) => [r.mode, r.count]), [['training_crawl', 3], ['search_index', 6], ['user_fetch', 2]]);
   assert.deepStrictEqual(rows[1].vendors.map((v) => v.vendorId), ['openai', 'perplexity']);
 });
+
+test('sessions: key uses stored values only, and labels are revised with history', () => {
+  const { sessionKey, reviseSession, MAX_REVISIONS } = jiti(resolve(root, 'src/lib/sessions.ts'));
+  const k = sessionKey('site1', '198.51.100.0', 'Mozilla/5.0');
+  assert.match(k, /^[0-9a-f]{64}$/);
+  assert.notStrictEqual(k, sessionKey('site2', '198.51.100.0', 'Mozilla/5.0'));
+
+  const at = new Date('2026-12-01T12:00:00Z');
+  // A new session is labeled, not revised
+  assert.strictEqual(reviseSession({ actorType: 'unknown', eventCount: 0, revisions: [] }, { actorType: 'human_browser', evidence: [] }, at).revised, false);
+  // Same label: no revision
+  assert.strictEqual(reviseSession({ actorType: 'human_browser', eventCount: 3, revisions: [] }, { actorType: 'human_browser', evidence: [] }, at).revised, false);
+  const r = reviseSession({ actorType: 'human_browser', eventCount: 3, revisions: [] }, { actorType: 'ai_agent', evidence: ['session:js_without_interaction'] }, at);
+  assert.strictEqual(r.revised, true);
+  assert.deepStrictEqual(r.revisions[0], { at: at.toISOString(), from: 'human_browser', to: 'ai_agent', evidence: ['session:js_without_interaction'] });
+  const many = Array.from({ length: MAX_REVISIONS }, (_, i) => ({ at: at.toISOString(), from: 'a', to: String(i), evidence: [] }));
+  assert.strictEqual(reviseSession({ actorType: 'x', eventCount: 1, revisions: many }, { actorType: 'y', evidence: [] }, at).revisions.length, MAX_REVISIONS);
+});

@@ -47,8 +47,23 @@ interface OverviewData {
   aiReferralsByPlatform?: Array<{ platform: string; count: number }>;
   aiReferralsByApp?: Array<{ app: string; inApp: boolean; count: number }>;
   aiAgentModes?: Array<{ mode: string; count: number; vendors: Array<{ vendorId: string; count: number }> }>;
+  sessions?: {
+    total: number;
+    mix: Record<string, number>;
+    revised: number;
+    recentRevisions: Array<{ sessionId: string; from: string; to: string; at: string; eventCount: number }>;
+  };
   isDemo?: boolean;
 }
+
+const ACTOR_LABELS: Record<string, string> = {
+  human_browser: 'Human',
+  ai_agent: 'AI agent',
+  ai_crawler: 'AI crawler',
+  search_crawler: 'Search crawler',
+  automation_tool: 'Automation',
+  unknown: 'Unknown',
+};
 
 const AGENT_MODE_LABELS: Record<string, string> = {
   training_crawl: 'Training crawl',
@@ -609,6 +624,34 @@ export default function DashboardPage() {
                 <p className="mt-3 text-[11px] text-slate-500">
                   Unknown means the evidence was too weak or conflicting to label the visit. Confidence values are heuristic until measured against labeled traffic.
                 </p>
+                {overview.sessions && overview.sessions.total > 0 && (
+                  <div className="mt-4 border-t border-slate-800/80 pt-3">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
+                      Sessions: {overview.sessions.total.toLocaleString()} ({overview.sessions.revised.toLocaleString()} relabeled)
+                    </h4>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                      {Object.entries(overview.sessions.mix)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([actor, count]) => (
+                          <span key={actor} className="text-slate-300">
+                            {ACTOR_LABELS[actor] || actor} <span className="font-mono text-slate-400">{count.toLocaleString()}</span>
+                          </span>
+                        ))}
+                    </div>
+                    {overview.sessions.recentRevisions.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {overview.sessions.recentRevisions.map((r) => (
+                          <li key={r.sessionId} className="flex justify-between text-[11px] text-slate-400">
+                            <span>
+                              {ACTOR_LABELS[r.from] || r.from} to {ACTOR_LABELS[r.to] || r.to}
+                            </span>
+                            <span className="font-mono">{r.eventCount} requests</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 {(overview.aiAgentModes || []).length > 0 && (
                   <div className="mt-4 border-t border-slate-800/80 pt-3">
                     <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Declared AI agents by mode</h4>

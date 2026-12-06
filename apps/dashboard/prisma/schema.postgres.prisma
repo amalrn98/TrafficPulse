@@ -17,6 +17,7 @@ model Site {
   isDemo         Boolean  @default(false)
   createdAt      DateTime @default(now())
   events         Event[]
+  sessions       Session[]
 
   @@index([isDemo])
   @@index([isRevoked])
@@ -62,6 +63,9 @@ model Event {
   // Phase 2 vendor coverage: vendor and mode of a declared AI agent
   vendorId           String?  // e.g. 'openai'
   agentMode          String?  // 'training_crawl' | 'search_index' | 'user_fetch' | 'browser_agent'
+  // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
+  sessionId          String?
+  session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
   // Request details
   userAgent          String
@@ -81,6 +85,32 @@ model Event {
   @@index([actorType])
   @@index([botIdentifier])
   @@index([siteId, referralType])
+  @@index([sessionId])
+}
+
+/// Layer 3: requests from one visitor (same site, masked IP and User-Agent, gaps under
+/// 30 minutes) with a session label that is revised as requests arrive.
+model Session {
+  id            String   @id @default(cuid())
+  siteId        String
+  site          Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  key           String   // SHA-256 of site id, masked IP and User-Agent; no new identifier
+  firstSeen     DateTime
+  lastSeen      DateTime
+  eventCount    Int      @default(0)
+  actorType     String   @default("unknown")
+  confidence    Float    @default(0.0)
+  decidedBy     String?  // 'verified_request' | 'session_evidence'
+  scores        String?  // JSON per-class session scores
+  evidence      String?  // JSON array of session evidence codes
+  revisions     String?  // JSON array of { at, from, to, evidence }, newest last
+  revisionCount Int      @default(0)
+  isDemo        Boolean  @default(false)
+  events        Event[]
+
+  @@index([siteId, key, lastSeen])
+  @@index([siteId, isDemo, lastSeen])
+  @@index([lastSeen])
 }
 
 /// Known facts the classifier checks first (Layer 1). Stored here so they can be added

@@ -436,6 +436,20 @@ components:
           enum: [training_crawl, search_index, user_fetch, browser_agent]
           description: How that vendor reaches the site with this agent.
           example: training_crawl
+        sessionId:
+          type: string
+          nullable: true
+          description: Session this event was grouped into (same site, masked IP and User-Agent, with no gap over 30 minutes). Absent for duplicates.
+        sessionActorType:
+          type: string
+          nullable: true
+          description: The session's current label, judged from all of its events. The event's own actorType is never changed.
+          example: human_browser
+        sessionRevised:
+          type: boolean
+          nullable: true
+          description: True when this event changed the session's label.
+          example: false
         isDuplicate:
           type: boolean
           example: false

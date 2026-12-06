@@ -26,6 +26,8 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [x] Record which integration tier sees each cell. Non-JS modes are visible only to middleware and CDN connectors. The harness records each tier's payload per event ([docs/HARNESS.md](docs/HARNESS.md)).
 - [x] Feed every cell into the test harness so the decision model is trained and measured on the whole matrix, not only on declared crawlers. Cells come from `packages/harness/src/vendors.ts`; modes without a profile are listed as gaps.
 - [ ] Confirm the `assumed` profiles with real agents (`harness serve`) and mark them `observed`.
+- [ ] Add multi-page visits to the harness so session judgment (DEC-014) is measured, then tune the session weights.
+- [ ] Serialize session creation so concurrent first requests from one visitor cannot open two sessions (Phase 3 pipeline).
 
 ## Backlog (not yet assigned to a phase)
 
