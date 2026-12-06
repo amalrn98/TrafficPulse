@@ -26,7 +26,12 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [x] Record which integration tier sees each cell. Non-JS modes are visible only to middleware and CDN connectors. The harness records each tier's payload per event ([docs/HARNESS.md](docs/HARNESS.md)).
 - [x] Feed every cell into the test harness so the decision model is trained and measured on the whole matrix, not only on declared crawlers. Cells come from `packages/harness/src/vendors.ts`; modes without a profile are listed as gaps.
 - [ ] Confirm the `assumed` profiles with real agents (`harness serve`) and mark them `observed`.
-- [ ] Add multi-page visits to the harness so session judgment (DEC-014) is measured, then tune the session weights.
+- [x] Add multi-page visits to the harness so session judgment (DEC-014) is measured (`harness sessions`, DEC-023). Tuning the weights is a separate step and waits for the two decisions below.
+- [ ] Decide how `js_without_interaction` should behave when behavior signals are off. The sensor then sends `interactionCount` 0 for everyone, so a person with JavaScript fires it and the session ends `unknown` (37 of 45 default-configuration human sessions in the simulated run). Options: skip the code when no site event carries behavior fields, or send a separate flag. Changes DEC-014 evidence, so it needs the owner's decision.
+- [ ] Decide how session re-scoring should treat a fast-path label under 0.60 (for example an unverified claimed ChatGPT-User, 0.55). It is re-scored from label and confidence only and ends `unknown`, so a lone declared agent request loses its label at session level.
+- [ ] Decide how session crawl evidence (`robots_txt`, `wide_crawl`) should treat search indexers, which are `ai_agent` (DEC-013). It currently ties `ai_crawler` and `search_crawler` against the indexer's own label and the session ends `unknown`.
+- [ ] Re-measure sessions with real-agent visits (several pages per agent) and replace the assumed page count, pace and robots.txt patterns. Add repeat page visits and revisits to the patterns.
+- [ ] Add a session view to `harness pilot-export` once session patterns are measured on real agents.
 - [ ] Serialize session creation so concurrent first requests from one visitor cannot open two sessions (Phase 3 pipeline).
 - [ ] Record real signed requests from ChatGPT agent and Google-Agent with `harness serve` and keep one as a test vector.
 - [ ] Track Web Bot Auth nonces so a signature cannot be replayed within its window (DEC-015).

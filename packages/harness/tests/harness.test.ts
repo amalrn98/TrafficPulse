@@ -17,6 +17,8 @@ import { rawGet } from '../src/requests';
 import { pilotGroup, pilotRows } from '../src/pilot';
 import { RUN_GROUPS, renderLinksHtml, runGroupsFor } from '../src/real-runs';
 import { inspectRecords, recordFlags } from '../src/inspect';
+import { planSession, patternFor, runSessions, seededRandom } from '../src/sessions';
+import { renderSessionsMarkdown, summarizeSessions } from '../src/sessions-report';
 
 test('matrix: every vendor has a cell or a gap for each of the five AI modes', () => {
   const { cells, gaps } = buildMatrix();
@@ -393,4 +395,40 @@ test('inspect: prints the label, evidence and sensor fields, and flags a browser
   assert.match(inspectRecords([noBeacon]), /CHECK: no_sensor_beacon/);
   // A record with only the middleware tier is handled
   assert.ok(inspectRecords([{ ...full, tiers: { ...full.tiers, browser_sensor: null }, predictions: { middleware: full.predictions.middleware } }]).includes('sensor: none'));
+});
+
+test('sessions: a plan is repeatable and follows the pattern', () => {
+  const a = planSession(patternFor('training_crawl', false), seededRandom('x'));
+  const b = planSession(patternFor('training_crawl', false), seededRandom('x'));
+  assert.deepStrictEqual(a, b);
+  assert.ok(a.robotsAt !== undefined && a.robotsAt < a.viewAt[0]);
+  assert.ok(a.viewAt.length >= 8 && a.viewAt.length <= 30);
+  assert.ok(a.viewAt.every((t, i) => i === 0 || t > a.viewAt[i - 1]));
+  const person = planSession(patternFor('human_visit', false), seededRandom('y'));
+  assert.strictEqual(person.robotsAt, undefined);
+});
+
+test('sessions: the control gives every mode the same pattern', () => {
+  const modes = ['training_crawl', 'human_visit', 'script', 'browser_agent'] as const;
+  const ids = new Set(modes.map((m) => patternFor(m, true).id));
+  assert.strictEqual(ids.size, 1);
+  assert.strictEqual(patternFor('script', true).robots, false);
+  assert.ok(modes.every((m) => patternFor(m, false).basis === 'assumed'));
+});
+
+test('sessions: one visitor identity per session, and the report reads the records', async () => {
+  const result = await runSessions({ filter: { vendors: ['none'], modes: ['human_visit', 'script'], platforms: ['linux', 'server'] }, sessionsPerCell: 2, runId: 'sess' });
+  assert.ok(result.records.length >= 4);
+  for (const r of result.records) {
+    assert.strictEqual(r.schema, 'trafficpulse.harness.session/1');
+    assert.strictEqual(r.provenance, 'simulated');
+    assert.ok(r.pageViews >= 1);
+    // A middleware-only site stores no sensor event; both tiers store at least as many
+    assert.ok(r.events.both_tiers >= r.events.middleware_only);
+  }
+  const summary = summarizeSessions(result.records);
+  assert.ok(summary.length >= 1);
+  const md = renderSessionsMarkdown(result.records);
+  assert.ok(md.includes('Site with middleware only') && md.includes('Site with middleware and browser sensor'));
+  assert.ok(!md.includes('—'));
 });
