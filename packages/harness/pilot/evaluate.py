@@ -395,14 +395,14 @@ def render(res, src):
             continue
         w(f"## Open models, zero-shot ({view} view)\n")
         w("Each model answers one `choice` question per request with the options in a fixed order. No fine-tuning. Latency is client side, one request at a time after warm-up. For a local model it is on the GPU shown and includes the local HTTP hop. For a hosted API it includes the internet round trip from the machine that ran it. Compared with evidence scoring on the same rows.\n")
-        w("| Model | Revision | GPU | Events | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |")
-        w("| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        w("| Model | Run on | Events | Accuracy | Macro-F1 | ECE | Agent called human | Human called non-human | p50 | p95 |")
+        w("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         first = next(iter(om.values()))
         b = first["baseline"]
-        w(f"| Evidence scoring (same rows) | n/a | n/a | {b['events']} | {pct(b['accuracy'])} | {pct(b['macro_f1'])} | {b['ece']:.3f} | {pct(b['agent_called_human'])} | {pct(b['human_called_nonhuman'])} | n/a | n/a |")
+        w(f"| Evidence scoring (same rows) | n/a | {b['events']} | {pct(b['accuracy'])} | {pct(b['macro_f1'])} | {b['ece']:.3f} | {pct(b['agent_called_human'])} | {pct(b['human_called_nonhuman'])} | n/a | n/a |")
         for name, e in om.items():
             m = e["model"]
-            w(f"| {name} | {(e['revision'] or 'n/a')[:10]} | {e['hardware']} | {m['events']} | {pct(m['accuracy'])} | {pct(m['macro_f1'])} | {m['ece']:.3f} | {pct(m['agent_called_human'])} | {pct(m['human_called_nonhuman'])} | {e['p50_ms']:.0f} ms | {e['p95_ms']:.0f} ms |")
+            w(f"| {name} | {e['hardware']} | {m['events']} | {pct(m['accuracy'])} | {pct(m['macro_f1'])} | {m['ece']:.3f} | {pct(m['agent_called_human'])} | {pct(m['human_called_nonhuman'])} | {e['p50_ms']:.0f} ms | {e['p95_ms']:.0f} ms |")
         w("")
     lat = res.get("latency")
     if lat:
