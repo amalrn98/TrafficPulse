@@ -217,6 +217,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // The event's id, used to drop a duplicate and to tell a retry from a replayed signature
+    const headerKey = (req.headers.get('x-idempotency-key') || '').trim();
+    const idempotencyKey =
+      payload.idempotencyKey || (headerKey && headerKey.length <= 128 ? headerKey : undefined);
+
     // 7. Server-side enrichment (ASN, reverse DNS, referral), then authoritative classification
     const classStart = performance.now();
     const facts = await knownFactsStore.get();
@@ -234,7 +239,7 @@ export async function POST(req: NextRequest) {
             method: payload.method,
             path: payload.path,
             atMs: payload.timestamp ? Date.parse(String(payload.timestamp)) || undefined : undefined,
-            eventId: payload.idempotencyKey || (req.headers.get('x-idempotency-key') || '').trim().slice(0, 128) || undefined,
+            eventId: idempotencyKey,
           }
         : undefined,
       facts,
@@ -257,9 +262,6 @@ export async function POST(req: NextRequest) {
     // 8. Privacy-preserving IP masking before persistence
     const maskedIp = maskIpAddress(clientIp);
 
-    const headerKey = (req.headers.get('x-idempotency-key') || '').trim();
-    const idempotencyKey =
-      payload.idempotencyKey || (headerKey && headerKey.length <= 128 ? headerKey : undefined);
 
     // 9. Persist
     const dbStart = performance.now();

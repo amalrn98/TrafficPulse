@@ -223,7 +223,7 @@ test('verifier: a nonce used twice inside its window is a replay; a retry of the
   assert.strictEqual((await v.verify(req('n4', 'e7')))?.status, 'verified');
   assert.strictEqual((await v.verify(req('n1', 'e8')))?.status, 'verified');
 
-  // After the window the signature itself is expired, and the entry is forgotten
+  // Once the signature is past its window it is `expired`, whatever the table holds
   nowMs += 10 * 60 * 1000;
   const late = await v.verify(req('n4', 'e9', NOW + 300));
   assert.strictEqual(late?.status, 'expired');

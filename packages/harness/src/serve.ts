@@ -72,7 +72,7 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
     let signature;
     const vh = visit.middleware?.payload.visitorHeaders as Record<string, string> | undefined;
     if (wba && vh && (readHeader(vh, 'signature') || readHeader(vh, 'signature-input'))) {
-      signature = await wba.verify({ headers: vh, authority: readHeader(vh, 'host') || undefined, method: visit.middleware!.payload.method, path: visit.middleware!.payload.path, atMs: Date.parse(String(visit.middleware!.payload.timestamp || '')) || Date.parse(visit.middleware!.receivedAt) || Date.now() }, getDefaultKnownFacts());
+      signature = await wba.verify({ headers: vh, authority: readHeader(vh, 'host') || undefined, method: visit.middleware!.payload.method, path: visit.middleware!.payload.path, atMs: Date.parse(String(visit.middleware!.payload.timestamp || '')) || Date.parse(visit.middleware!.receivedAt) || Date.now(), eventId: String(visit.middleware!.payload.idempotencyKey || '') || undefined }, getDefaultKnownFacts());
     }
     const record = buildRecord({
       visit,

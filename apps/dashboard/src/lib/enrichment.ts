@@ -90,7 +90,7 @@ export const asnHolder = g.__tpAsn ?? new AsnHolder();
 export const rdnsVerifier =
   g.__tpRdns ?? new RdnsVerifier({ timeoutMs: Number(process.env.RDNS_TIMEOUT_MS || 300) });
 export const webBotAuthVerifier =
-  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000) });
+  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000), nonceCapacity: Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000) });
 if (process.env.NODE_ENV !== 'production') {
   g.__tpAsn = asnHolder;
   g.__tpRdns = rdnsVerifier;
