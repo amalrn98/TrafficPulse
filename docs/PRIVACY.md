@@ -133,7 +133,7 @@ To verify a signed agent request (Web Bot Auth), the ingestion server fetches th
 
 ## Decision-Model Evaluation (Harness Only)
 
-The decision-model pilot uses synthetic traffic from the agent test harness. If you run the optional runner on Hugging Face Jobs, those synthetic rows go to a public dataset repo and are read by models published by third parties. No visitor data is involved. The runner refuses the review-queue export and any row that is not the harness schema. Real visitor data is never sent to a third party without opt-in.
+The decision-model pilot uses synthetic traffic from the agent test harness. If you run the optional runner against a hosted model, those synthetic rows go to that provider (the Gemini free tier lets Google use them). No visitor data is involved. The runner refuses the review-queue export and any row that is not the harness schema. Real visitor data is never sent to a third party without opt-in.
 
 ## Review Queue
 

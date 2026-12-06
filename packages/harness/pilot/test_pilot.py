@@ -66,11 +66,6 @@ class PilotRunner(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertIn("Refusing", p.stderr)
 
-    def test_refuses_a_model_without_a_pinned_revision(self):
-        p, _ = self.run_cli([row(1)], "--model", "ive-4b")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("no pinned revision", p.stderr)
-
 
 class GeminiRequest(unittest.TestCase):
     def test_request_shape_and_no_ids(self):
@@ -85,14 +80,6 @@ class GeminiRequest(unittest.TestCase):
 
 
 class Hardware(unittest.TestCase):
-    def test_fit_and_flavor(self):
-        m = {"min_vram_gb": 24}
-        self.assertTrue(hardware.fits(m, {"kind": "cuda", "vram_gb": 24}))
-        self.assertFalse(hardware.fits(m, {"kind": "cuda", "vram_gb": 16}))
-        self.assertFalse(hardware.fits(m, {"kind": "cpu", "vram_gb": 0}))
-        self.assertEqual(hardware.job_flavor(m), "l4x1")
-        self.assertEqual(hardware.job_flavor({"min_vram_gb": 40}), "l40sx1")
-
     def test_detect_returns_a_kind(self):
         self.assertIn(hardware.detect()["kind"], ("cuda", "mps", "cpu"))
 

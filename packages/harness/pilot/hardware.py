@@ -2,17 +2,14 @@
 """Hardware detection for the decision-model runner.
 
 Looks for an NVIDIA GPU (nvidia-smi, no torch needed), then Apple silicon, and falls back to
-CPU. The result decides which candidate models fit, and which Hugging Face Jobs flavor a remote
-run needs. Nothing here installs anything or sends data anywhere.
+CPU. The runner records the result next to each set of predictions, so a latency figure always
+says what it ran on. Nothing here installs anything or sends data anywhere.
 """
 import json
 import os
 import platform
 import shutil
 import subprocess
-
-# Hugging Face Jobs GPU flavors, smallest first, with the memory of one GPU in GB.
-JOB_FLAVORS = [("t4-small", 16), ("l4x1", 24), ("a10g-small", 24), ("l40sx1", 48), ("a100-large", 80), ("h200", 141)]
 
 
 def _ram_gb():
@@ -43,22 +40,6 @@ def detect():
     return info
 
 
-def fits(model, hw):
-    """True when a model's GPU requirement is met. Every open decision model here needs CUDA."""
-    return hw["kind"] == "cuda" and hw["vram_gb"] >= model["min_vram_gb"]
-
-
-def job_flavor(model):
-    """Smallest Hugging Face Jobs flavor with enough GPU memory for the model."""
-    for name, gb in JOB_FLAVORS:
-        if gb >= model["min_vram_gb"]:
-            return name
-    raise ValueError(f"No Jobs flavor has {model['min_vram_gb']} GB")
-
-
 if __name__ == "__main__":
     hw = detect()
     print(json.dumps(hw, indent=1))
-    reg = json.load(open(os.path.join(os.path.dirname(__file__), "models.json")))
-    for m in reg["models"]:
-        print(f"{m['id']}: {'fits here' if fits(m, hw) else 'does not fit here'}; Jobs flavor {job_flavor(m)}")

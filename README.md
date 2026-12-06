@@ -94,7 +94,7 @@ flowchart TD
     Session --> Model
 
     subgraph L4["Layer 4: Decision model (System One)"]
-        Model["Typed label + calibrated probability<br/>Candidates: Jev, Laya,<br/>Google / OpenAI Decisions APIs,<br/>gradient-boosted trees<br/>Chosen by measured results"]
+        Model["Typed label + calibrated probability<br/>Reference: Google Gemini Decisions API (opt-in),<br/>gradient-boosted trees<br/>Swap in any model you choose"]
     end
 
     Model --> Result
@@ -109,23 +109,19 @@ flowchart TD
 
 ### The decision model (System One)
 
-A "System One" decision model gives a fast, focused judgment instead of free-form text. It receives a structured summary of the evidence and returns a typed label with a probability. Several candidates will be compared on the same data:
+A "System One" decision model gives a fast, focused judgment instead of free-form text. It receives a structured summary of the evidence and returns a typed label with a probability. TrafficPulse keeps one reference setup and a plain interface, so you can use the model you prefer:
 
-| Candidate | What it is | Strengths | Concerns |
+| Option | What it is | Strengths | Concerns |
 | :--- | :--- | :--- | :--- |
-| **Jev (TypeSafe AI)** | A decision model that returns typed judgments with calibrated probabilities. Available as a hosted API and as an open-weight model (`JEV-27B-VL`) | Designed for exactly this kind of typed decision. Reported calibration could replace our heuristic confidence values with real probabilities | Published results are vendor-adjacent and need independent checks. About 40 ms per call (reported). The hosted API sends data to a third party. The open 27B model needs a GPU |
-| **Laya** | An open-weight, non-autoregressive System One decision model, released under Apache 2.0. Also available as a hosted API (Runware) | Apache 2.0 fits this repo's license. Can be self-hosted. Intended as a base to fine-tune, which suits training on our own traffic | English-focused (a multilingual variant exists). Its own documentation says it is a base to specialise, not a ready zero-shot classifier. An independent paper reports overconfidence (many wrong answers at 0.9+ confidence) and sensitivity to answer order and wording, so it needs fine-tuning and calibration checks. The small 421M version scores low on the general Jev Decision Index, so it only makes sense after fine-tuning |
-| **Open Jev-style models** (from the [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index)) | Hundreds of open-weight decision models ranked on private tests, with latency and calibration charts | Several open models in the 4B to 12B range score at or above hosted Jev on the index, so a self-hosted Layer 4 is realistic. The index gives a shortlist to test | The index measures general decision skill, not traffic classification. Each model has its own license (Gemma, Qwen and others), which must be checked |
-| **Google Gemini Decisions API** | Google's hosted decision endpoint, built on the Gemini Decision 1 model for closed-set choices | Large provider, multimodal input, reported low input price with no output-token charge | Hosted only, so visitor data leaves the customer's infrastructure (opt-in per customer). Each question is evaluated separately. Benchmark claims need checking on our data |
-| **OpenAI Decisions API** | OpenAI's hosted decision endpoint, released shortly before Google's | Same category, useful as a further comparison point | Hosted only, same privacy and verification concerns as above |
-| **Other System One decision models** | Any comparable model that becomes available | Added to the comparison as they appear | Each one is checked for license, self-hosting, latency and calibration before use |
+| **Google Gemini Decisions API** (reference) | Google's hosted decision endpoint, built on the Gemini Decision 1 model for closed-set choices | Large provider, low input price with no output-token charge, no GPU to run | Hosted only, so visitor data leaves the customer's infrastructure (opt-in per customer). Measured zero-shot on harness traffic, it was no better than evidence scoring (see [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md)) |
 | **Gradient-boosted trees** (LightGBM / XGBoost, exported to ONNX) | A small tabular model trained only on our own data | Target under 1 ms, runs anywhere, fully self-hosted, easy to inspect | Needs enough labeled data first. Calibration must be added and measured separately |
+| **Your own model** | Any model behind `POST /v1/systemone`, or a service with the same request and response shape | You choose the model, license and hosting | You measure it first, with the pilot runner in `packages/harness/pilot` |
 
 How it is used:
 
 - **Where it runs.** On the server after ingestion, once per session or new identifier, with the result cached. It is never added to the request path inside a customer's middleware.
 - **Hard evidence wins.** An IP inside a vendor's published range stays verified whatever the model says. The model decides only what layers 1 to 3 leave open.
-- **Chosen by measurement.** All candidates are tested on the same labeled TrafficPulse traffic. The one with the best accuracy and calibration becomes the default, and the others stay available as options.
+- **Chosen by measurement.** Any model is tested on the same labeled TrafficPulse traffic before it is used (the pilot runner does this). The one with the best accuracy and calibration becomes the default.
 - **Unsure means unknown.** When the model's probability is below a set threshold, the visit is labeled `unknown` and the identifier goes to the review queue.
 - **Swappable.** The decision model sits behind one interface, so a better model can replace it without changing the rest of the system. Where possible, TrafficPulse uses the shared System One protocol (`POST /v1/systemone`), which several providers support, so switching providers is mostly a configuration change.
 - **Calibrated confidence.** If the chosen model's probabilities prove calibrated on our traffic, they replace the current heuristic confidence values, and the dashboard reports them as measured probabilities.
@@ -140,13 +136,13 @@ Label sources for training and testing:
 ### Model choice and distribution (decided)
 
 1. **Baseline: gradient-boosted trees.** Trained on our labeled traffic and exported to ONNX. The model file is small (KB to a few MB), so it is stored in this repo.
-2. **Main candidate: a small open decision model.** Roughly 0.4B to 4B parameters, under a permissive license (Apache 2.0 or MIT preferred), shortlisted from the [Jev Decision Index](https://huggingface.co/spaces/multimodalart/jev-decision-index) and fine-tuned on our labeled traffic. It is free to run, self-hosted, and specialized for this one task.
-3. **Optional hosted add-ons.** Hosted Jev and the Google and OpenAI Decisions APIs, for customers who opt in. They charge per use and send data to a third party.
+2. **Reference hosted model: the Google Gemini Decisions API.** Opt-in per customer. It charges per use and sends data to a third party.
+3. **Your own model.** Any model behind the shared protocol can replace either of the above. Nothing else in the system changes.
 4. **Final pick by measurement.** Whichever performs best on our labeled traffic becomes the default.
 
 How the weights are shipped:
 - GitHub rejects files over 100 MB, so only the gradient-boosted model is stored in this repo.
-- Decision-model weights (including our fine-tuned versions) are published in a TrafficPulse model repo on Hugging Face. This repo pins the exact version by commit hash in its config.
+- Decision-model weights over 100 MB (including any fine-tuned versions) go in a model repo on Hugging Face. This repo pins the exact version by commit hash in its config.
 - `docker compose up` downloads the pinned weights on first start. A Docker image with the weights already included is also offered.
 - Before a model is adopted, its license, size and latency are checked and recorded.
 
@@ -282,9 +278,8 @@ This table describes the code in this repository today.
 - [x] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
 - [x] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
 - [x] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately. See [docs/VENDORS.md](docs/VENDORS.md): 19 vendors, with search index crawls as a fifth mode.
-- [x] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md): five Apache 2.0 models from 2B to 4.5B, plus the Google Gemini Decisions API.
 - [x] Early decision-model pilot, framework and gradient-boosted baseline: `harness pilot-export` writes a feature table from harness records, and `packages/harness/pilot/evaluate.py` trains gradient-boosted trees and logistic regression with whole vendors held out and compares them with the evidence-scoring classifier on accuracy, calibration and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md#pilot-results-phase-2). It is a report only: no default model is chosen and the classifier is unchanged.
-- [ ] Run Jev, Laya, the shortlisted open models and the Google Gemini Decisions API through the pilot framework. It needs a GPU machine, Hugging Face access and, for Gemini, an API key. Free-tier requests may be used by Google for training, so only test-harness traffic goes there, never customer traffic. Run it on real-agent harness records once they exist.
+- [x] Run the Google Gemini Decisions API through the pilot framework, zero-shot, on harness traffic only (free-tier requests may be used by Google, so no customer traffic). It scored 65.0% against 66.5% for evidence scoring. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md). Re-run it on real-agent harness records once they exist.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
 ### Phase 3: Edge signals and scale
@@ -293,7 +288,7 @@ This table describes the code in this repository today.
 - [ ] Live dashboard updates and integration-tier reporting per site.
 
 ### Phase 4: Learning and enterprise readiness
-- [ ] Decision model (System One): evaluate Jev, Laya, the Google and OpenAI Decisions APIs, other System One models and a gradient-boosted tree model on the same labeled TrafficPulse traffic, then make the best one the default. Fine-tune where the model supports it.
+- [ ] Decision model (System One): measure the Google Gemini Decisions API and a gradient-boosted tree model on the same labeled TrafficPulse traffic, make the best one the default, and keep the interface open for any other model. Fine-tune where the model supports it.
 - [ ] Replace heuristic confidence values with the decision model's probabilities once their calibration is measured.
 - [ ] Publish measured accuracy per integration tier.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
@@ -465,7 +460,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md): monorepo layout and request flow.
-- [Decision models](docs/DECISION_MODELS.md): shortlist of candidate decision models with license, size, latency and calibration.
+- [Decision models](docs/DECISION_MODELS.md): the reference decision model, how to plug in your own, and the pilot results.
 - [Configuration](docs/CONFIGURATION.md): environment variables and middleware options.
 - [Self-hosting](docs/SELF_HOSTING.md): Docker and production deployment.
 - [Privacy](docs/PRIVACY.md): data inventory, masking, retention and opt-out.
