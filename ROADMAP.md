@@ -37,7 +37,8 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Record real signed requests from ChatGPT agent and Google-Agent with `harness serve` and keep one as a test vector.
 - [x] Track Web Bot Auth nonces so a signature cannot be replayed within its window (DEC-015, DEC-029). In memory and per instance.
 - [ ] Share the Web Bot Auth nonce table between server instances, if a deployment runs more than one and real agents send nonces.
-- [ ] Bundle a User-Agent rule for Google-Agent once its exact string is confirmed.
+- [x] Bundle a User-Agent rule for Google-Agent (DEC-031).
+- [ ] Bundle Google's `user-triggered-agents.json` ranges so an unsigned Google-Agent request can be `verified`. The host is blocked in the build sandbox; fetch it from a machine that can reach it.
 - [ ] Replace the fixed review thresholds with the decision model's probability once Layer 4 exists (DEC-016).
 - [ ] Add TLS fingerprints to the review queue once a connector forwards them.
 - [x] Undeclared crawler cells (datacenter and residential) added (DEC-027). Their true label, `automation_tool`, is a choice; `unknown` is a fair answer.

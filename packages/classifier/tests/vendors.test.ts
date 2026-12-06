@@ -21,7 +21,7 @@ test('vendors: every vendor lists each of the five modes exactly once', () => {
 });
 
 test('vendors: declared agents match a User-Agent rule with the same family and category', () => {
-  const expectedCategory: Record<string, string> = { training_crawl: 'llm_training', search_index: 'ai_agent', user_fetch: 'ai_agent' };
+  const expectedCategory: Record<string, string> = { training_crawl: 'llm_training', search_index: 'ai_agent', user_fetch: 'ai_agent', browser_agent: 'ai_agent' };
   for (const v of AI_VENDORS) {
     for (const a of v.agents) {
       if (!a.identifier) continue;
@@ -97,4 +97,22 @@ test('classifier: declared agents carry the vendor and mode; search indexers kee
 test('docs/VENDORS.md is generated from the registry and up to date', () => {
   const doc = readFileSync(resolve(__dirname, '../../../../docs/VENDORS.md'), 'utf8');
   assert.strictEqual(doc, renderVendorCoverage() + '\n', 'run: node scripts/vendor-coverage.mjs');
+});
+
+test('Google-Agent: both documented User-Agent strings are declared browser agents, unverified without a signature or a range', () => {
+  const uas = [
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent) Chrome/131.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)',
+  ];
+  for (const userAgent of uas) {
+    const r = TrafficClassifier.classify({ userAgent, ip: '203.0.113.5' });
+    assert.strictEqual(r.actorType, 'ai_agent');
+    assert.strictEqual(r.botIdentifier, 'Google-Agent');
+    assert.strictEqual(r.agentMode, 'browser_agent');
+    assert.strictEqual(r.vendorId, 'google');
+    assert.strictEqual(r.verificationStatus, 'unverified');
+  }
+  // A plain Chrome User-Agent is not affected
+  const chrome = TrafficClassifier.classify({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', ip: '203.0.113.5' });
+  assert.notStrictEqual(chrome.botIdentifier, 'Google-Agent');
 });
