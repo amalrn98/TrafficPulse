@@ -76,7 +76,7 @@ What the numbers say:
 - **Referral and network type no longer help.** Before the control cells, adding the referral type lifted the trees from 73.5% to 86.9%, because no agent cell had a referrer. With agent cells that arrive from a search result, a social post or an AI answer, it adds almost nothing (60.0% to 60.7%). The same went for platform: with cloud agents on Windows and macOS, accuracy on Linux events rose from 23.5% to 45.3%.
 - **Probabilities are not usable as confidence.** Expected calibration error is low on `base` (0.036) only because the models are unsure everywhere (most predictions fall between 0.4 and 0.6, and they are right about half the time). With more features the error is 0.19 to 0.35. The evidence scores have 0.276. None of these can replace the confidence values (roadmap item in Phase 4).
 - **Speed is not the issue.** The 24 KB ONNX tree model runs in about 0.006 ms per row (one thread, Intel Xeon @ 2.30 GHz, 4 vCPU, Python ONNX Runtime). LightGBM's own Python predict takes 0.24 ms. Building the features costs more: `classify()` itself takes about 0.10 ms at p50 in Node on the same machine. Latency was not measured inside the dashboard server.
-- **What to do with it.** A model on single-request features will not close the local-agent gap. The planned answers are session judgment (DEC-014), signed requests (DEC-015), more sensor checks (Phase 2 item 8) and real-agent data. The open subset still has no crawler or search-crawler examples, and there are no real-agent records, so no model can be chosen from this data.
+- **What to do with it.** A model on single-request features will not close the local-agent gap. Session judgment (DEC-014), signed requests (DEC-015) and more sensor checks (DEC-021) are now built; the sensor checks moved only 25 simulated scripted-pointer events from `human_browser` to `unknown`. Real-agent data is the remaining answer. The open subset still has no crawler or search-crawler examples, and there are no real-agent records, so no model can be chosen from this data.
 
 ### How to run it
 
@@ -93,7 +93,7 @@ python3 -m venv .venv && .venv/bin/pip install -r pilot/requirements.txt
 .venv/bin/python pilot/evaluate.py
 ```
 
-The second step writes `data/pilot/report.md` (every table) and `data/pilot/results.json`. Both are ignored by git. Add `real_agent` files from `harness serve` to the `pilot-export` command to include real traffic, and read the report per provenance.
+The second step writes `data/pilot/report.md` (every table) and `data/pilot/results.json`. Both are ignored by git. Add `real_agent` files from `harness serve` to the `pilot-export` command to include real traffic, and read the report per provenance. `run_model.py` skips `real_agent` rows for every backend (DEC-022), so real rows are scored locally only, and `evaluate.py` scores a model only on the rows it answered. The report header still says the data is simulated; ignore that line when real rows are present.
 
 ### Gemini Decisions API, zero-shot
 
