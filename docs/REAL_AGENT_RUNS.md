@@ -29,7 +29,7 @@ Each URL redirects to a fresh visit, so every page view is recorded on its own. 
 
 | Run | Who | What to do | What to look at |
 | :--- | :--- | :--- | :--- |
-| 1 | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behavior signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. | Whether the pointer, environment and timing fields differ from a person's. The label the classifier gives. |
+| 1 | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behavior signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. Do not touch the mouse or keyboard while it works: with behavior on, your own pointer movement would be recorded as the agent's. | Whether the pointer, environment and timing fields differ from a person's. The label the classifier gives. |
 | 2 | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. | The first real values for people: speed variation, click check, window and navigator checks. Any false positive. |
 | 2b | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behavior. |
 | 3 | You, with ChatGPT agent | Ask it to open the `openai.browser_agent.linux` URL. | The signature status (`verified`, `invalid`, `unknown_key` and so on) and what else the agent sends. Keep one signed request as a test vector. |

@@ -30,8 +30,8 @@ class Mock(BaseHTTPRequestHandler):
         pass
 
 
-def row(i, schema="trafficpulse.pilot.row/1", hard=False):
-    return {"schema": schema, "view": "combined", "runId": "r", "visitId": f"v{i}", "cellId": "c", "baseline": {"hard": hard, "actorType": "human_browser", "confidence": 0.9, "scores": {"human_browser": 0.9}}, "label": {"actorType": "ai_agent"}, "state": {"user_agent": "UA", "headers": {}, "sensor": None, "signals": []}}
+def row(i, schema="trafficpulse.pilot.row/1", hard=False, provenance="simulated"):
+    return {"schema": schema, "provenance": provenance, "view": "combined", "runId": "r", "visitId": f"v{i}", "cellId": "c", "baseline": {"hard": hard, "actorType": "human_browser", "confidence": 0.9, "scores": {"human_browser": 0.9}}, "label": {"actorType": "ai_agent"}, "state": {"user_agent": "UA", "headers": {}, "sensor": None, "signals": []}}
 
 
 class PilotRunner(unittest.TestCase):
@@ -57,6 +57,18 @@ class PilotRunner(unittest.TestCase):
             # reversed options are sent in reverse order
             p, op = self.run_cli([row(1)], "--name", "mock", "--base-url", url, "--warmup", "0", "--reverse-order")
             self.assertEqual(json.loads(open(op).readline())["order"][0], "automation_tool")
+        finally:
+            srv.shutdown()
+
+    def test_skips_real_agent_rows_for_every_backend(self):
+        srv = HTTPServer(("127.0.0.1", 0), Mock)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_port}"
+            p, op = self.run_cli([row(1), row(2, provenance="real_agent"), row(3, provenance="real_agent")], "--name", "mock", "--base-url", url, "--warmup", "0")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual([json.loads(l)["visitId"] for l in list(open(op))[1:]], ["v1"])
+            self.assertIn("Skipped 2 real_agent rows", p.stderr)
         finally:
             srv.shutdown()
 

@@ -39,6 +39,7 @@ INSTRUCTIONS = "Who or what sent this web request? Use the user agent, the heade
 
 def load_rows(path, views):
     rows = []
+    skipped_real = 0
     with open(path) as f:
         for line in f:
             if not line.strip():
@@ -48,8 +49,15 @@ def load_rows(path, views):
                 raise SystemExit("Refusing review queue export input: it does not leave the instance.")
             if r.get("schema") != PILOT_SCHEMA:
                 raise SystemExit(f"Refusing input with schema {r.get('schema')!r}; expected {PILOT_SCHEMA}.")
+            if r.get("provenance") == "real_agent":
+                # Real-agent rows hold a real person's User-Agent and headers. They are scored
+                # locally with evaluate.py and never go to a decision model (DEC-022).
+                skipped_real += 1
+                continue
             if r["view"] in views and not r["baseline"]["hard"]:
                 rows.append(r)
+    if skipped_real:
+        print(f"Skipped {skipped_real} real_agent rows: they are not sent to a decision model (DEC-022).", file=sys.stderr)
     return rows
 
 

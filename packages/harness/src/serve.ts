@@ -68,11 +68,11 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
         rdns = { status: r.status, hostname: r.hostname, reason: r.reason };
       }
     }
-    // Signed requests: same check as the ingestion route, on the visitor's headers only.
+    // Signed requests: the same check as the ingestion route, at the time the request was made, on the visitor's headers only.
     let signature;
     const vh = visit.middleware?.payload.visitorHeaders as Record<string, string> | undefined;
     if (wba && vh && (readHeader(vh, 'signature') || readHeader(vh, 'signature-input'))) {
-      signature = await wba.verify({ headers: vh, authority: readHeader(vh, 'host') || undefined, method: visit.middleware!.payload.method, path: visit.middleware!.payload.path, atMs: Date.now() }, getDefaultKnownFacts());
+      signature = await wba.verify({ headers: vh, authority: readHeader(vh, 'host') || undefined, method: visit.middleware!.payload.method, path: visit.middleware!.payload.path, atMs: Date.parse(String(visit.middleware!.payload.timestamp || '')) || Date.parse(visit.middleware!.receivedAt) || Date.now() }, getDefaultKnownFacts());
     }
     const record = buildRecord({
       visit,
