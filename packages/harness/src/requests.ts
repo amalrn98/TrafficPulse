@@ -96,6 +96,7 @@ export function simulatedSensorPayload(cell: HarnessCell, path: string, userAgen
       hasChromeObject: chromium,
       hasPlugins: !mobile && !s.webdriver,
       screenConsistency: true,
+      ...environmentFields(userAgent, sequence),
       ...behaviorFields(s, mobile, sequence),
       viewportWidth: vp.width,
       viewportHeight: vp.height,
@@ -104,11 +105,27 @@ export function simulatedSensorPayload(cell: HarnessCell, path: string, userAgen
 }
 
 /**
+ * The environment checks and the timing number. A plain headless Chromium driven by Playwright
+ * reports every environment check as consistent (measured with the browser driver), so every
+ * profile does here. Stealth-patched or unusual headless builds are not in the matrix; the
+ * checks are covered by unit tests and need real-agent data. The timing is the range the
+ * browser driver measured (0.5 to 1.4 ms) and is the same for every profile.
+ */
+function environmentFields(userAgent: string, sequence: number): Record<string, boolean | number> {
+  return {
+    navigatorConsistency: true,
+    languagesPresent: true,
+    windowConsistency: true,
+    jsTimingMs: 0.5 + (sequence % 10) / 10,
+  };
+}
+
+/**
  * The sensor fields that depend on the site's behavior setting. With behavior off the tracker
  * sends no renderer, mouse or scroll entropy and counts no interaction, and the dwell time
  * has no relation to who the visitor is, so it follows one shared pattern here.
  */
-function behaviorFields(s: NonNullable<HarnessCell['sensor']>, mobile: boolean, sequence: number): Record<string, number | string | undefined> {
+function behaviorFields(s: NonNullable<HarnessCell['sensor']>, mobile: boolean, sequence: number): Record<string, number | string | boolean | undefined> {
   if (s.behavior === false) {
     return { interactionCount: 0, dwellTimeMs: 2000 + (sequence % 13) * 900 };
   }
@@ -118,12 +135,16 @@ function behaviorFields(s: NonNullable<HarnessCell['sensor']>, mobile: boolean, 
       ? 'Apple GPU'
       : 'ANGLE (Intel, Intel(R) UHD Graphics 620, OpenGL 4.6)';
   if (s.scripted) {
-    return { webglRenderer: renderer, mouseEntropy: 1.2 + (sequence % 3) / 10, scrollEntropy: 1, interactionCount: 5 + (sequence % 3), dwellTimeMs: 3000 + (sequence % 5) * 400 };
+    // Fixed step size and timing with a changing direction: some entropy, even speed. The pointer
+    // shape numbers are assumed values, not measured from a real agent.
+    return { webglRenderer: renderer, mouseEntropy: 1.2 + (sequence % 3) / 10, scrollEntropy: 1, interactionCount: 5 + (sequence % 3), dwellTimeMs: 3000 + (sequence % 5) * 400, pointerStraightness: 0.35 + (sequence % 5) / 25, pointerSpeedCv: 0.06 + (sequence % 4) / 60 };
   }
   return {
     webglRenderer: renderer,
     mouseEntropy: s.humanInteraction ? 1.6 + (sequence % 5) / 10 : 0,
     scrollEntropy: s.humanInteraction ? 1 : 0,
+    // Assumed values for a person: a curved path and uneven speed.
+    ...(s.humanInteraction ? { pointerStraightness: 0.45 + (sequence % 6) / 20, pointerSpeedCv: 0.45 + (sequence % 5) / 10, clickWithoutPointer: false } : {}),
     interactionCount: s.humanInteraction ? 6 + (sequence % 7) : 0,
     dwellTimeMs: s.humanInteraction ? 8000 + (sequence % 11) * 900 : 2100,
   };

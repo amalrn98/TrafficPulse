@@ -38,6 +38,7 @@
   var mouseCoords = [];
   var scrollCount = 0;
   var interactionCount = 0;
+  var clickWithoutPointer = false;
   var hasDispatched = false;
   var idempotencyKey = 'tp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
 
@@ -45,8 +46,13 @@
     window.addEventListener('mousemove', function(e) {
       interactionCount++;
       if (mouseCoords.length < 20) {
-        mouseCoords.push({ x: e.clientX, y: e.clientY });
+        mouseCoords.push({ x: e.clientX, y: e.clientY, t: Date.now() });
       }
+    }, { passive: true });
+
+    // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it
+    window.addEventListener('click', function(e) {
+      if (e.detail > 0 && mouseCoords.length < 2) clickWithoutPointer = true;
     }, { passive: true });
 
     window.addEventListener('scroll', function() {
@@ -85,6 +91,57 @@
     return Math.round(entropy * 100) / 100;
   }
 
+  // Straightness (net distance over path length) and the coefficient of variation of the speed
+  // between samples. Needs 5 samples. Behavior only.
+  function pointerShape() {
+    if (!isBehaviorEnabled || mouseCoords.length < 5) return {};
+    var path = 0;
+    var speeds = [];
+    for (var i = 1; i < mouseCoords.length; i++) {
+      var d = Math.sqrt(Math.pow(mouseCoords[i].x - mouseCoords[i - 1].x, 2) + Math.pow(mouseCoords[i].y - mouseCoords[i - 1].y, 2));
+      path += d;
+      speeds.push(d / Math.max(1, mouseCoords[i].t - mouseCoords[i - 1].t));
+    }
+    if (path === 0) return {};
+    var last = mouseCoords[mouseCoords.length - 1];
+    var net = Math.sqrt(Math.pow(last.x - mouseCoords[0].x, 2) + Math.pow(last.y - mouseCoords[0].y, 2));
+    var mean = 0;
+    for (var a = 0; a < speeds.length; a++) mean += speeds[a];
+    mean /= speeds.length;
+    var variance = 0;
+    for (var b = 0; b < speeds.length; b++) variance += (speeds[b] - mean) * (speeds[b] - mean);
+    variance /= speeds.length;
+    return {
+      straightness: Math.round(Math.min(1, net / path) * 1000) / 1000,
+      speedCv: mean > 0 ? Math.round(Math.sqrt(variance) / mean * 1000) / 1000 : undefined
+    };
+  }
+
+  // True when the navigator object looks unmodified: no own properties and native getters
+  function navigatorLooksNative(nav) {
+    try {
+      if (Object.getOwnPropertyNames(nav).length > 0) return false;
+      var proto = Object.getPrototypeOf(nav);
+      var names = ['webdriver', 'languages', 'plugins'];
+      for (var i = 0; i < names.length; i++) {
+        var desc = Object.getOwnPropertyDescriptor(proto, names[i]);
+        if (desc && desc.get && !/\[native code\]/.test(Function.prototype.toString.call(desc.get))) return false;
+      }
+      return true;
+    } catch(e) { return true; }
+  }
+
+  // Time of a short fixed loop in milliseconds. Recorded only, not scored.
+  function measureJsTiming() {
+    try {
+      var start = performance.now();
+      var x = 0;
+      for (var i = 0; i < 20000; i++) x += Math.sqrt(i);
+      var elapsed = performance.now() - start;
+      return x < 0 ? undefined : Math.round(elapsed * 10) / 10;
+    } catch(e) { return undefined; }
+  }
+
   function getWebGLRenderer() {
     if (!isBehaviorEnabled) return undefined;
     try {
@@ -111,6 +168,7 @@
   function collect() {
     var nav = navigator || {};
     var scr = screen || {};
+    var shape = pointerShape();
     return {
       siteId: siteId,
       idempotencyKey: idempotencyKey,
@@ -125,9 +183,16 @@
         hasChromeObject: !!window.chrome,
         hasPlugins: !!(nav.plugins && nav.plugins.length > 0),
         screenConsistency: scr.width > 0 && scr.height > 0,
+        navigatorConsistency: navigatorLooksNative(nav),
+        languagesPresent: !!(nav.languages && nav.languages.length > 0),
+        windowConsistency: window.outerWidth > 0 && window.outerHeight > 0 && window.outerWidth >= window.innerWidth && window.outerHeight >= window.innerHeight,
+        jsTimingMs: measureJsTiming(),
         webglRenderer: getWebGLRenderer(),
         mouseEntropy: isBehaviorEnabled ? calculateMouseEntropy() : undefined,
         scrollEntropy: isBehaviorEnabled ? (scrollCount > 0 ? 1 : 0) : undefined,
+        pointerStraightness: shape.straightness,
+        pointerSpeedCv: shape.speedCv,
+        clickWithoutPointer: isBehaviorEnabled ? clickWithoutPointer : undefined,
         interactionCount: interactionCount,
         dwellTimeMs: Date.now() - startTime,
         viewportWidth: window.innerWidth || 0,

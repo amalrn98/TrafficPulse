@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { applyAblation } from './ablation';
 import { dirname } from 'node:path';
 import {
   CLASSIFIER_VERSION,
@@ -162,6 +163,7 @@ function predict(
   const referral = detectReferral({ referer: payload.referer, utmSource: payload.utmSource, appPackage }, facts);
   const meta: RequestMetadata = {
     ...base,
+    clientSignals: applyAblation(base.clientSignals),
     ip: net.ip,
     enrichment: {
       network: net.network,

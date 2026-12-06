@@ -48,6 +48,12 @@ export async function openBrowserDriver(): Promise<BrowserDriver | null> {
       try {
         const page = await context.newPage();
         await page.goto(cellUrl(site.origin, path, cell), { referer: cell.referrer, waitUntil: 'load' });
+        if (cell.sensor?.scripted) {
+          // A real straight-line pointer script through the browser, so the sensor measures it.
+          await page.mouse.move(40, 60);
+          await page.mouse.move(400, 300, { steps: 12 });
+          await page.mouse.move(120, 500, { steps: 12 });
+        }
         // The sensor sends its beacon about 2 s after load.
         await site.waitFor(cell.id, visitId, ['middleware', 'browser_sensor'], 6000);
       } finally {
