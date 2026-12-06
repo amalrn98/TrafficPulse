@@ -1,12 +1,13 @@
 import { KnownFacts, getDefaultKnownFacts } from './facts/known-facts';
 import { ReferralType } from './facts/types';
+import { appPackageFrom } from './client-environment';
 
 export interface ReferralInfo {
   type: ReferralType;
   /** Normalized source name, e.g. "chatgpt" or "google". Absent for direct traffic. */
   source?: string;
   /** What produced the result. */
-  via: 'utm_source' | 'referrer' | 'none';
+  via: 'utm_source' | 'referrer' | 'app_package' | 'none';
   /** Referrer hostname, kept for "other" referrals. */
   host?: string;
 }
@@ -16,6 +17,11 @@ export interface ReferralInput {
   utmSource?: string;
   /** Hostname of the site itself, so internal navigation is not counted as a referral. */
   siteHost?: string;
+  /**
+   * Android package of the app whose WebView opened the page (X-Requested-With). Used
+   * only when there is no utm_source match and no referrer: WebViews often send neither.
+   */
+  appPackage?: string;
 }
 
 /**
@@ -32,7 +38,12 @@ export function detectReferral(input: ReferralInput, facts: KnownFacts = getDefa
   }
 
   const host = refererHost(input.referer);
-  if (!host) return { type: 'direct', via: 'none' };
+  if (!host) {
+    const pkg = input.appPackage ? appPackageFrom(input.appPackage) : undefined;
+    const fact = pkg ? facts.referrerForHost(pkg) : undefined;
+    if (fact) return { type: fact.type, source: fact.source, via: 'app_package', host: pkg };
+    return { type: 'direct', via: 'none' };
+  }
 
   if (input.siteHost) {
     const site = input.siteHost.trim().toLowerCase().replace(/^www\./, '');

@@ -35,10 +35,27 @@ export interface CellSummary {
   referral: string;
 }
 
+/**
+ * Client environment accuracy for visits from a person's device, grouped by how the page
+ * was opened. Read from the middleware view (the server sees every page view).
+ * - platformCorrect: detected OS equals the cell's platform
+ * - webviewCorrect: in-app browser detected exactly when the page opened in a WebView
+ * - appExpected / appNamed: WebView visits, and those where the app was named correctly
+ */
+export interface ClientEnvSummary {
+  linkOpen: string;
+  events: number;
+  platformCorrect: number;
+  webviewCorrect: number;
+  appExpected: number;
+  appNamed: number;
+}
+
 export interface HarnessSummary {
   events: number;
   byProvenance: Record<string, number>;
   modes: ModeSummary[];
+  clientEnv: ClientEnvSummary[];
   cells: CellSummary[];
   gaps: MatrixGap[];
 }
@@ -49,6 +66,7 @@ export function summarize(records: HarnessRecord[], gaps: MatrixGap[] = []): Har
   const byProvenance: Record<string, number> = {};
   const modes = new Map<TrafficMode, ModeSummary>();
   const cells = new Map<string, { s: CellSummary; votes: Record<View, Map<string, number>> }>();
+  const clientEnv = new Map<string, ClientEnvSummary>();
 
   for (const r of records) {
     byProvenance[r.provenance] = (byProvenance[r.provenance] || 0) + 1;
@@ -102,6 +120,21 @@ export function summarize(records: HarnessRecord[], gaps: MatrixGap[] = []): Har
       c.s.referral = p ? `${p.referralType}${p.referralSource ? `:${p.referralSource}` : ''}${ok ? '' : ' (wrong)'}` : '-';
     }
     modes.set(r.label.mode, m);
+
+    const client = r.predictions.middleware?.client;
+    if (client && r.label.platform !== 'server' && (r.label.mode === 'app_link_click' || r.label.mode === 'human_visit')) {
+      const linkOpen = r.label.inApp?.linkOpen || 'default_browser';
+      const e = clientEnv.get(linkOpen) || { linkOpen, events: 0, platformCorrect: 0, webviewCorrect: 0, appExpected: 0, appNamed: 0 };
+      const webview = linkOpen === 'android_webview' || linkOpen === 'ios_webview';
+      e.events++;
+      if (client.os === r.label.platform) e.platformCorrect++;
+      if (client.inApp === webview) e.webviewCorrect++;
+      if (webview && r.label.inApp?.app) {
+        e.appExpected++;
+        if (client.app === r.label.inApp.app) e.appNamed++;
+      }
+      clientEnv.set(linkOpen, e);
+    }
   }
 
   for (const c of cells.values()) {
@@ -115,6 +148,7 @@ export function summarize(records: HarnessRecord[], gaps: MatrixGap[] = []): Har
     events: records.length,
     byProvenance,
     modes: MODE_ORDER.filter((m) => modes.has(m)).map((m) => modes.get(m)!),
+    clientEnv: [...clientEnv.values()].sort((a, b) => a.linkOpen.localeCompare(b.linkOpen)),
     cells: [...cells.values()].map((c) => c.s).sort((a, b) => MODE_ORDER.indexOf(a.mode) - MODE_ORDER.indexOf(b.mode) || a.cellId.localeCompare(b.cellId)),
     gaps,
   };
@@ -164,6 +198,17 @@ export function renderMarkdown(s: HarnessSummary, title = 'Agent test harness re
     );
   }
   out.push('');
+
+  if (s.clientEnv.length) {
+    out.push('## Client environment', '');
+    out.push('Visits from a person\'s device (link clicks and human visits), middleware view, by how the page opened. "In-app right" means a WebView was detected exactly when the page opened in one. "App named" counts WebView visits where the app was named correctly.', '');
+    out.push('| Opened in | Events | Platform right | In-app right | App named |');
+    out.push('| :--- | ---: | ---: | ---: | ---: |');
+    for (const e of s.clientEnv) {
+      out.push(`| ${e.linkOpen} | ${e.events} | ${pct(e.platformCorrect, e.events)} | ${pct(e.webviewCorrect, e.events)} | ${e.appExpected ? `${pct(e.appNamed, e.appExpected)} (${e.appNamed}/${e.appExpected})` : '-'} |`);
+    }
+    out.push('');
+  }
 
   out.push('## By cell', '');
   out.push(`| Cell | Basis | Expected | ${VIEWS.map((v) => VIEW_LABEL[v]).join(' | ')} | Referral |`);

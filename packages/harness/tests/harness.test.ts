@@ -155,6 +155,21 @@ test('report: per-mode counts and referral accuracy', async () => {
   assert.strictEqual(m.referralCorrect, 3);
 });
 
+test('report: client environment by how the link opened', async () => {
+  const result = await runHarness({ filter: { vendors: ['openai'], modes: ['app_link_click'], platforms: ['android', 'ios'] }, runId: 'env' });
+  const s = summarize(result.records);
+  const wv = s.clientEnv.find((e) => e.linkOpen === 'android_webview')!;
+  assert.ok(wv.events > 0);
+  assert.strictEqual(wv.platformCorrect, wv.events);
+  assert.strictEqual(wv.webviewCorrect, wv.events);
+  assert.strictEqual(wv.appNamed, wv.appExpected, 'Android WebView names the app from X-Requested-With');
+  const ios = s.clientEnv.find((e) => e.linkOpen === 'ios_webview')!;
+  assert.strictEqual(ios.webviewCorrect, ios.events);
+  const click = result.records.find((r) => r.label.inApp?.linkOpen === 'android_webview')!;
+  assert.strictEqual(click.predictions.middleware?.client?.app, 'ChatGPT');
+  assert.match(renderMarkdown(s), /## Client environment/);
+});
+
 test('serve: real-agent visits are labeled from the URL and never store the address', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
   const out = join(dir, 'real.jsonl');

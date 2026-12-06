@@ -65,6 +65,18 @@ export interface ApprovedIdentifierFact {
   source: string;
 }
 
+/**
+ * An app whose in-app browser can be recognized. `package` matches the Android package
+ * name in X-Requested-With (sent by some Android WebViews). `ua_token` is a
+ * case-insensitive substring of the User-Agent, e.g. "FBAV/" or "Instagram".
+ */
+export interface InAppFact {
+  match: 'package' | 'ua_token';
+  value: string;
+  /** App name shown on the dashboard, e.g. "ChatGPT". */
+  app: string;
+}
+
 /** Input used to build a known-facts snapshot. Every field is optional. */
 export interface KnownFactsInput {
   referrers?: ReferrerFact[];
@@ -74,4 +86,5 @@ export interface KnownFactsInput {
   identifiers?: ApprovedIdentifierFact[];
   /** Extra vendor CIDRs keyed by actor family, added to the bundled ranges. */
   vendorCidrs?: Partial<Record<ActorFamily, string[]>>;
+  inApps?: InAppFact[];
 }

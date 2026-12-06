@@ -79,5 +79,6 @@ curl -X POST https://analytics.example.com/api/v1/admin/known-facts \
 | `rdns` | bot identifier, for example `Googlebot` | `actorFamily`, `suffixes` (for example `[".googlebot.com"]`) |
 | `vendor_cidr` | CIDR range | `actorFamily` |
 | `user_agent_token`, `ip_cidr`, `asn` | token, CIDR or AS number | `actorType`, `actorName`, optional `actorFamily` and `intent` |
+| `in_app` | Android package (for example `com.example.reader`) or User-Agent token (3 to 60 characters, matched as a case-insensitive substring) | `match` (`package` or `ua_token`), `app` (name shown on the dashboard) |
 
 Every fact is validated before it is stored. Ranges broader than IPv4 /8 or IPv6 /16 and User-Agent tokens shorter than 4 characters are refused. `PATCH` with `{ id, enabled }` turns a fact off; `DELETE ?id=` removes it.

@@ -97,3 +97,25 @@ test('traffic mix buckets split humans by AI referral and keep unknown separate'
   assert.strictEqual(trafficMixBucket('unknown', null), 'unknown');
   assert.strictEqual(trafficMixBucket('something_new', null), 'unknown');
 });
+
+test('humans from AI answers are broken down by platform and by app', () => {
+  const { summarizeAiReferralBreakdown } = jiti(resolve(root, 'src/lib/db.ts'));
+  const b = summarizeAiReferralBreakdown([
+    { clientOs: 'android', inAppBrowser: true, inAppName: 'ChatGPT', count: 4 },
+    { clientOs: 'ios', inAppBrowser: true, inAppName: null, count: 3 },
+    { clientOs: 'windows', inAppBrowser: false, inAppName: null, count: 5 },
+    { clientOs: 'android', inAppBrowser: false, inAppName: null, count: 1 },
+    { clientOs: null, inAppBrowser: false, inAppName: null, count: 2 },
+  ]);
+  assert.deepStrictEqual(b.byPlatform, [
+    { platform: 'android', count: 5 },
+    { platform: 'windows', count: 5 },
+    { platform: 'ios', count: 3 },
+    { platform: 'unknown', count: 2 },
+  ]);
+  assert.deepStrictEqual(b.byApp, [
+    { app: 'Browser', inApp: false, count: 8 },
+    { app: 'ChatGPT', inApp: true, count: 4 },
+    { app: 'Unknown app', inApp: true, count: 3 },
+  ]);
+});

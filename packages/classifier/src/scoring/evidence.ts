@@ -1,6 +1,7 @@
 import { ActorFamily, ClientTelemetrySignals, ReasonCode, REASON_CODES, RequestMetadata, ScoredClass } from '../types';
 import { KnownFacts } from '../facts/known-facts';
 import { readHeader } from '../headers';
+import { ClientEnvironment, describeClientEnvironment } from '../client-environment';
 
 /**
  * One piece of evidence. Each item adds weight (in log-odds points) to one or more
@@ -45,6 +46,10 @@ export const WEIGHTS = {
   missingBrowserHeaders: { automation_tool: 2.5, ai_agent: 1.0, human_browser: -2.0 },
   clientHintsOnNonChromium: { automation_tool: 1.5, ai_agent: 0.5, human_browser: -1.0 },
   platformMismatch: { automation_tool: 1.5, ai_agent: 1.0, human_browser: -1.5 },
+  mobileMismatch: { automation_tool: 1.0, ai_agent: 0.8, human_browser: -1.0 },
+  versionMismatch: { automation_tool: 1.0, ai_agent: 0.8, human_browser: -1.0 },
+  headlessBrand: { automation_tool: 3.0, ai_agent: 2.0, human_browser: -3.0 },
+  inAppBrowser: { human_browser: 0.5, automation_tool: -0.3 },
   missingFetchMetadata: { automation_tool: 1.0, ai_agent: 0.5, human_browser: -0.5 },
   wildcardAccept: { automation_tool: 0.8, ai_agent: 0.4, human_browser: -0.3 },
   fromHeader: { ai_crawler: 1.0, search_crawler: 0.5, automation_tool: 0.5, human_browser: -1.0 },
@@ -71,33 +76,14 @@ const SEARCH_VENDOR_FAMILIES = new Set<ActorFamily>(['Google', 'Microsoft', 'App
 const AGENT_UA_KEYWORDS = /\b(agent|assistant|operator|computer-use|computeruse)\b/i;
 
 export function isBrowserUa(ua: string): boolean {
-  return ua.includes('Mozilla/') && /(Chrome\/|Safari\/|Firefox\/|Edg\/|Gecko\/)/.test(ua);
+  if (!ua.includes('Mozilla/')) return false;
+  if (/(Chrome\/|Safari\/|Firefox\/|Edg\/|Gecko\/)/.test(ua)) return true;
+  // iOS in-app browsers (WKWebView) send no Safari/ token.
+  return /\((?:iPhone|iPad|iPod);/.test(ua) && /AppleWebKit\/\d/.test(ua) && /Mobile\/\w+/.test(ua);
 }
 
 function isChromiumUa(ua: string): boolean {
   return /(Chrome\/|Chromium\/|Edg\/|OPR\/)/.test(ua);
-}
-
-function uaPlatform(ua: string): string | undefined {
-  if (/Windows NT/.test(ua)) return 'windows';
-  if (/Android/.test(ua)) return 'android';
-  if (/iPhone|iPad|iPod/.test(ua)) return 'ios';
-  if (/Macintosh|Mac OS X/.test(ua)) return 'macos';
-  if (/CrOS/.test(ua)) return 'chromeos';
-  if (/Linux/.test(ua)) return 'linux';
-  return undefined;
-}
-
-function hintPlatform(value: string): string | undefined {
-  const v = value.replace(/"/g, '').trim().toLowerCase();
-  if (!v) return undefined;
-  if (v === 'windows') return 'windows';
-  if (v === 'macos') return 'macos';
-  if (v === 'android') return 'android';
-  if (v === 'ios') return 'ios';
-  if (v === 'chrome os' || v === 'chromeos') return 'chromeos';
-  if (v === 'linux') return 'linux';
-  return undefined;
 }
 
 /** True when the client signals show real interaction (pointer movement with variety). */
@@ -109,9 +95,10 @@ export function hasHumanInteraction(cs: ClientTelemetrySignals | undefined): boo
  * Collects evidence from one request. Pure: no I/O. Network and reverse-DNS facts
  * arrive pre-computed in meta.enrichment.
  */
-export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownFacts): EvidenceItem[] {
+export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownFacts, env?: ClientEnvironment): EvidenceItem[] {
   const items: EvidenceItem[] = [];
   const browser = isBrowserUa(ua);
+  const environment = env || describeClientEnvironment(ua, meta.headers, facts);
 
   // --- User-Agent shape ---
   if (browser) {
@@ -139,10 +126,20 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
       items.push({ id: 'client_hints_on_non_chromium_ua', reasonCode: REASON_CODES.HEADER_INCONSISTENT, weights: WEIGHTS.clientHintsOnNonChromium, actorName: 'Spoofed-Browser-Scraper' });
     }
 
-    const hinted = hintPlatform(h('sec-ch-ua-platform'));
-    const claimed = uaPlatform(ua);
-    if (browser && hinted && claimed && hinted !== claimed && !(hinted === 'linux' && claimed === 'android')) {
-      items.push({ id: 'platform_hint_mismatch', reasonCode: REASON_CODES.HEADER_INCONSISTENT, weights: WEIGHTS.platformMismatch, detail: `${claimed}!=${hinted}`, actorName: 'Spoofed-Browser-Scraper' });
+    if (browser) {
+      const mm = environment.mismatches;
+      if (mm.includes('platform')) {
+        items.push({ id: 'platform_hint_mismatch', reasonCode: REASON_CODES.HEADER_INCONSISTENT, weights: WEIGHTS.platformMismatch, detail: `${environment.os}!=${environment.hintOs}`, actorName: 'Spoofed-Browser-Scraper' });
+      }
+      if (mm.includes('mobile')) {
+        items.push({ id: 'mobile_hint_mismatch', reasonCode: REASON_CODES.HEADER_INCONSISTENT, weights: WEIGHTS.mobileMismatch, detail: `ua_mobile=${environment.mobile},hint_mobile=${environment.hintMobile}` });
+      }
+      if (mm.includes('version')) {
+        items.push({ id: 'browser_version_hint_mismatch', reasonCode: REASON_CODES.HEADER_INCONSISTENT, weights: WEIGHTS.versionMismatch });
+      }
+      if (mm.includes('headless_brand')) {
+        items.push({ id: 'headless_brand_in_client_hints', reasonCode: REASON_CODES.HEADLESS_CLIENT_HINT, weights: WEIGHTS.headlessBrand, actorName: 'Automated-Headless-Browser', actorFamily: 'HeadlessBrowser' });
+      }
     }
 
     // Chromium sends client hints and fetch metadata together. Seeing one without the
@@ -161,6 +158,11 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
     if (h('from')) {
       items.push({ id: 'from_header_present', weights: WEIGHTS.fromHeader, actorName: 'Undeclared-Crawler' });
     }
+  }
+
+  // --- In-app browser (recorded with a small weight: a person tapped a link in an app) ---
+  if (browser && environment.inApp) {
+    items.push({ id: 'in_app_browser', reasonCode: REASON_CODES.IN_APP_BROWSER, weights: WEIGHTS.inAppBrowser, detail: environment.app || environment.appPackage || environment.inAppBasis });
   }
 
   // --- Network ---

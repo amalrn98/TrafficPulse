@@ -36,6 +36,11 @@ export interface StoredEvent {
   asn?: number | null;
   networkType?: string | null;
   scores?: Record<string, number> | null;
+  clientOs?: string | null;
+  clientBrowser?: string | null;
+  clientMobile?: boolean | null;
+  inAppBrowser?: boolean;
+  inAppName?: string | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -49,6 +54,36 @@ export const TRAFFIC_MIX_BUCKETS = [
   'unknown',
 ] as const;
 export type TrafficMixBucket = (typeof TRAFFIC_MIX_BUCKETS)[number];
+
+export interface AiReferralBreakdown {
+  byPlatform: Array<{ platform: string; count: number }>;
+  byApp: Array<{ app: string; inApp: boolean; count: number }>;
+}
+
+/** Label for visits opened in a normal browser rather than an in-app browser. */
+export const NOT_IN_APP_LABEL = 'Browser';
+/** Label for in-app browsers whose app is not known (iOS WebViews, unknown Android packages). */
+export const UNKNOWN_APP_LABEL = 'Unknown app';
+
+/** Folds grouped rows into the platform and app breakdowns. Pure, so it can be unit tested. */
+export function summarizeAiReferralBreakdown(
+  rows: Array<{ clientOs: string | null; inAppBrowser: boolean; inAppName: string | null; count: number }>
+): AiReferralBreakdown {
+  const platforms = new Map<string, number>();
+  const apps = new Map<string, { app: string; inApp: boolean; count: number }>();
+  for (const r of rows) {
+    const platform = r.clientOs || 'unknown';
+    platforms.set(platform, (platforms.get(platform) || 0) + r.count);
+    const app = r.inAppBrowser ? r.inAppName || UNKNOWN_APP_LABEL : NOT_IN_APP_LABEL;
+    const cur = apps.get(app) || { app, inApp: r.inAppBrowser, count: 0 };
+    cur.count += r.count;
+    apps.set(app, cur);
+  }
+  return {
+    byPlatform: [...platforms.entries()].map(([platform, count]) => ({ platform, count })).sort((a, b) => b.count - a.count),
+    byApp: [...apps.values()].sort((a, b) => b.count - a.count),
+  };
+}
 
 /** Maps a stored actorType and referralType to one dashboard bucket. */
 export function trafficMixBucket(actorType: string, referralType?: string | null): TrafficMixBucket {
@@ -73,6 +108,8 @@ type EventRow = {
   statusCode: number; durationMs: number | null; clientHints: string | null; isDemo: boolean;
   referralType: string | null; referralSource: string | null; asn: number | null; networkType: string | null;
   scores: string | null;
+  clientOs: string | null; clientBrowser: string | null; clientMobile: boolean | null;
+  inAppBrowser: boolean; inAppName: string | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -115,6 +152,11 @@ function toStoredEvent(e: EventRow): StoredEvent {
     asn: e.asn,
     networkType: e.networkType,
     scores: safeJson<Record<string, number>>(e.scores),
+    clientOs: e.clientOs,
+    clientBrowser: e.clientBrowser,
+    clientMobile: e.clientMobile,
+    inAppBrowser: e.inAppBrowser,
+    inAppName: e.inAppName,
   };
 }
 
@@ -426,6 +468,11 @@ export class TrafficPulseDb {
         asn: event.asn ?? null,
         networkType: event.networkType || null,
         scores: event.scores ? JSON.stringify(event.scores) : null,
+        clientOs: event.clientOs || null,
+        clientBrowser: event.clientBrowser || null,
+        clientMobile: event.clientMobile ?? null,
+        inAppBrowser: event.inAppBrowser ?? false,
+        inAppName: event.inAppName || null,
       },
       });
     } catch (err: unknown) {
@@ -492,7 +539,11 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
-    const [mix, aiReferrals] = await Promise.all([this.getTrafficMix(where), this.getAiReferrals(where)]);
+    const [mix, aiReferrals, aiReferralBreakdown] = await Promise.all([
+      this.getTrafficMix(where),
+      this.getAiReferrals(where),
+      this.getAiReferralBreakdown(where),
+    ]);
 
     return {
       total,
@@ -501,6 +552,8 @@ export class TrafficPulseDb {
       humanSharePct,
       mix,
       aiReferrals,
+      aiReferralsByPlatform: aiReferralBreakdown.byPlatform,
+      aiReferralsByApp: aiReferralBreakdown.byApp,
       isDemo,
     };
   }
@@ -532,6 +585,21 @@ export class TrafficPulseDb {
     return grouped
       .map((g) => ({ source: g.referralSource || 'unknown', count: g._count.id }))
       .sort((a, b) => b.count - a.count);
+  }
+
+  /**
+   * Humans from AI answers by client platform, and by how the page was opened: the
+   * in-app browser of a named app, an unnamed in-app browser, or a normal browser.
+   */
+  public async getAiReferralBreakdown(where: Record<string, unknown>): Promise<AiReferralBreakdown> {
+    const grouped = await prisma.event.groupBy({
+      by: ['clientOs', 'inAppBrowser', 'inAppName'],
+      where: { ...where, actorType: 'human_browser', referralType: 'ai_answer' },
+      _count: { id: true },
+    });
+    return summarizeAiReferralBreakdown(
+      grouped.map((g) => ({ clientOs: g.clientOs, inAppBrowser: g.inAppBrowser, inAppName: g.inAppName, count: g._count.id }))
+    );
   }
 
   /**

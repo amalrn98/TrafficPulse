@@ -101,7 +101,27 @@ These are the profiles as we describe them, not real traffic. What they point to
 
 - **Non-JS modes are invisible to the sensor.** Training crawls and user fetches are seen only by the middleware, as expected.
 - **Browser agents are not recognized.** Agents in the person's own browser (Claude in Chrome, Comet, Copilot in Edge) are labeled human. Cloud agents are labeled `automation_tool` or `unknown`. Session judgment, signed-request verification (ChatGPT agent signs its requests) and more sensor checks are the planned answers (Phase 2 items 4, 5 and 8).
-- **iOS in-app WebView is not recognized as a browser** by the middleware (no `Safari/` token), so it is `unknown`. In-app detection (Phase 2 item 2) covers this.
+- **iOS in-app WebView is not recognized as a browser** by the middleware (no `Safari/` token), so it is `unknown`. Fixed in classifier 3.1.0 (see below).
 - **Missing referral facts:** `android-app://com.google.android.apps.bard` and `doubao.com` are not known AI referrers. Vendor coverage (Phase 2 item 3) adds them.
-- **In-app links without a referrer or `utm_source`** (Perplexity in a WebView, Le Chat and Perplexity on iOS) look like direct visits. The Android WebView sends the app package in `X-Requested-With`, which item 2 can use; iOS has no such marker.
-- **Headless Chromium names itself in client hints.** With the browser driver, `sec-ch-ua` contains `"HeadlessChrome"` even when the User-Agent is overridden, and its version can differ from the version in the User-Agent. Both are consistency checks for Phase 2 item 8.
+- **In-app links without a referrer or `utm_source`** (Perplexity in a WebView, Le Chat and Perplexity on iOS) look like direct visits. The Android WebView sends the app package in `X-Requested-With`, which classifier 3.1.0 uses; iOS has no such marker.
+- **Headless Chromium names itself in client hints.** With the browser driver, `sec-ch-ua` contains `"HeadlessChrome"` even when the User-Agent is overridden, and its version can differ from the version in the User-Agent. Classifier 3.1.0 checks both: a `HeadlessChrome` brand and a version mismatch are now evidence.
+
+### After client environment detection (classifier 3.1.0-evidence)
+
+Same simulated run after Phase 2 item 2:
+
+| Mode | Middleware correct | Referral correct |
+| :--- | ---: | ---: |
+| Link click from an AI app | 100% (was 98%) | 81% (was 79%) |
+
+| Opened in | Events | Platform right | In-app right | App named |
+| :--- | ---: | ---: | ---: | ---: |
+| Android WebView | 2 | 100% | 100% | 2 of 2 |
+| Android Custom Tab | 6 | 100% | 100% | - |
+| Default browser | 58 | 100% | 100% | - |
+| iOS SFSafariViewController | 6 | 100% | 100% | - |
+| iOS WebView | 1 | 100% | 100% | 0 of 1 |
+
+- The iOS WebView is now a human visit. The app cannot be named, because iOS sends no package and the profile adds no app token.
+- Perplexity in an Android WebView is now attributed from `X-Requested-With`.
+- Remaining referral misses: Gemini (`android-app://` referrer) and Doubao lack known facts (item 3). Custom Tabs and Safari view controllers that send neither a referrer nor `utm_source` cannot be attributed by any tier; they open in the real browser engine and look like a direct visit.
