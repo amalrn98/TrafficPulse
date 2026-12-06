@@ -448,4 +448,8 @@ test('matrix: claim and undeclared-crawler cells use the pattern they imitate (D
   assert.ok(cells.some((c) => c.id === 'agent.browser_agent.linux.cloud' && c.label.actorType === 'ai_agent' && c.ipSource === 'datacenter'));
   assert.throws(() => patternFor('script', false, 'no_such_pattern'));
   assert.strictEqual(buildMatrix().cells.length, 148);
+  // No real agent belongs on a claim or undeclared-crawler cell, and run 4 has the Linux cloud cell
+  const grouped = new Set(RUN_GROUPS.flatMap((g) => g.cellIds));
+  assert.ok([...grouped].every((id) => !id.startsWith('claim.') && !id.startsWith('crawler.')));
+  assert.ok(RUN_GROUPS.find((g) => g.id === 'run4')!.cellIds.includes('agent.browser_agent.linux.cloud'));
 });

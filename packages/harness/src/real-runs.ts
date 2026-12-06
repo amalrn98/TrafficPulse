@@ -61,8 +61,8 @@ export const RUN_GROUPS: RunGroup[] = [
   {
     id: 'run4',
     title: 'Run 4: a hosted browser agent in the cloud',
-    instruction: 'Use a hosted browser agent that runs in a cloud machine and ask it to open the page. Windows or macOS only; a Linux cloud agent has no cell without a vendor.',
-    cellIds: ['agent.browser_agent.windows.cloud', 'agent.browser_agent.macos.cloud'],
+    instruction: 'Use a hosted browser agent that runs in a cloud machine and ask it to open the page. Pick the cell for the machine it runs on: Linux, Windows or macOS.',
+    cellIds: ['agent.browser_agent.linux.cloud', 'agent.browser_agent.windows.cloud', 'agent.browser_agent.macos.cloud'],
   },
 ];
 
