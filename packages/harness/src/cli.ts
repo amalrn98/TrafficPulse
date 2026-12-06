@@ -61,6 +61,9 @@ serve:
   --asn-db <file>              iptoasn.com table for network type
   --no-rdns                    Skip reverse-DNS checks
   --out <file.jsonl>           Default data/harness/<runId>-real.jsonl
+  --forward-url <url> --forward-site-id <id>
+                               Also send each visit (middleware and sensor payloads) to a TrafficPulse dashboard, with the
+                               API key in HARNESS_FORWARD_API_KEY. The dashboard records both as integration tier 2
 `;
 
 function parseArgs(argv: string[]): { cmd: string; positional: string[]; flags: Record<string, string | boolean> } {
@@ -234,7 +237,17 @@ async function main(): Promise<number> {
       }
       const runId = str(flags['run-id']) || newRunId();
       const out = resolve(str(flags.out) || `data/harness/${runId}-real.jsonl`);
+      let forward;
+      if (str(flags['forward-url'])) {
+        const apiKey = process.env.HARNESS_FORWARD_API_KEY || '';
+        if (!str(flags['forward-site-id']) || !apiKey) {
+          log('--forward-url needs --forward-site-id and the HARNESS_FORWARD_API_KEY environment variable.');
+          return 2;
+        }
+        forward = { url: str(flags['forward-url'])!, siteId: str(flags['forward-site-id'])!, apiKey };
+      }
       const server = await serveForAgents({
+        forward,
         port: Number(str(flags.port) || 8787),
         host: str(flags.host),
         runId,
