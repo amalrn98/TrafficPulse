@@ -4,6 +4,7 @@ import { gunzipSync } from 'zlib';
 import { KnownFacts, RequestEnrichment, detectReferral, ReferralInfo, EdgeEvidence } from '@trafficpulse/classifier';
 import { AsnDatabase, describeNetwork, NetworkInfo, RdnsVerifier, WebBotAuthVerifier } from '@trafficpulse/classifier/server';
 import { logger } from './logger';
+import { RedisNonceStore } from './redis-nonce-store';
 
 /**
  * Server-side lookups that run before classification (Layer 2 inputs):
@@ -90,7 +91,17 @@ export const asnHolder = g.__tpAsn ?? new AsnHolder();
 export const rdnsVerifier =
   g.__tpRdns ?? new RdnsVerifier({ timeoutMs: Number(process.env.RDNS_TIMEOUT_MS || 300) });
 export const webBotAuthVerifier =
-  g.__tpWba ?? new WebBotAuthVerifier({ timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000), nonceCapacity: Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000) });
+  g.__tpWba ??
+  new WebBotAuthVerifier({
+    timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000),
+    nonceCapacity: Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000),
+    // With REDIS_URL set, nonces are shared between instances (DEC-035); set
+    // WEB_BOT_AUTH_NONCE_STORE=memory to keep them per process anyway.
+    nonceStore:
+      process.env.REDIS_URL && process.env.WEB_BOT_AUTH_NONCE_STORE !== 'memory' && Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000) > 0
+        ? new RedisNonceStore(process.env.REDIS_URL, undefined, Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000))
+        : undefined,
+  });
 if (process.env.NODE_ENV !== 'production') {
   g.__tpAsn = asnHolder;
   g.__tpRdns = rdnsVerifier;
