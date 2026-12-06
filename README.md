@@ -258,7 +258,7 @@ This table describes the code in this repository today.
 | Review queue and learning loop | Working | Phase 2 |
 | TLS / HTTP2 fingerprints via CDN connectors | Not started | Phase 3 |
 | Streaming pipeline and analytics database | Not started | Phase 3 |
-| Decision model (System One) | Not started | Phase 4 |
+| Decision model (System One) | Pilot only | Phase 2 pilot compares gradient-boosted trees with the evidence scorer on harness data and reports the result. No model runs in the product. The default is chosen in Phase 4 |
 
 **Known limitation of the current classifier:** a browser-based AI agent that runs a real browser, hides automation flags and connects from a residential or mobile IP still looks like a person. Agents that connect from an AI vendor's published range or from a datacenter are now scored as agents or automation. Declared crawlers such as GPTBot, ClaudeBot and PerplexityBot are verified by IP range or reverse DNS. Agents that sign their requests (ChatGPT agent, some Google-Agent requests) are verified by signature when a server-side integration is installed. Session judgment and edge fingerprints (Phase 3) target the remaining gap.
 
@@ -283,7 +283,8 @@ This table describes the code in this repository today.
 - [x] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
 - [x] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately. See [docs/VENDORS.md](docs/VENDORS.md): 19 vendors, with search index crawls as a fifth mode.
 - [x] Shortlist small open decision models from the Jev Decision Index and record each one's license, size and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md): five Apache 2.0 models from 2B to 4.5B, plus the Google Gemini Decisions API.
-- [ ] Early decision-model pilot: run Jev, Laya, the shortlisted open models and the Google Gemini Decisions API (its free tier covers 10,000 requests a day, enough for test-harness traffic) on test-harness and verified-bot traffic to check accuracy and calibration before Phase 4. Free-tier requests may be used by Google for training, so only test-harness traffic goes there, never customer traffic.
+- [x] Early decision-model pilot, framework and gradient-boosted baseline: `harness pilot-export` writes a feature table from harness records, and `packages/harness/pilot/evaluate.py` trains gradient-boosted trees and logistic regression with whole vendors held out and compares them with the evidence-scoring classifier on accuracy, calibration and latency. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md#pilot-results-phase-2). It is a report only: no default model is chosen and the classifier is unchanged.
+- [ ] Run Jev, Laya, the shortlisted open models and the Google Gemini Decisions API through the pilot framework. It needs a GPU machine, Hugging Face access and, for Gemini, an API key. Free-tier requests may be used by Google for training, so only test-harness traffic goes there, never customer traffic. Run it on real-agent harness records once they exist.
 - [ ] Additional browser-sensor checks (JS execution timing, environment consistency).
 
 ### Phase 3: Edge signals and scale
