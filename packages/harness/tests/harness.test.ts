@@ -499,7 +499,7 @@ test('serve: the records endpoint is off by default and needs the bearer token',
 test('serve: the client address is the entry the trusted hops select, never a client-supplied one', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
   const addresses: Record<number, string | undefined> = {};
-  for (const hops of [1, 2]) {
+  for (const hops of [1, 2, 4]) {
     const server = await serveForAgents({ port: 0, runId: `xff${hops}`, outPath: join(dir, `x${hops}.jsonl`), rdns: false, webBotAuth: false, settleMs: 100, trustForwardedFor: true, forwardedHops: hops, filter: { vendors: ['openai'], modes: ['training_crawl'] } });
     try {
       const target = server.urls[0];
@@ -515,4 +515,6 @@ test('serve: the client address is the entry the trusted hops select, never a cl
   rmSync(dir, { recursive: true, force: true });
   assert.strictEqual(addresses[1], '198.51.100.7');
   assert.strictEqual(addresses[2], '203.0.113.9');
+  // Too few entries: none of the forwarded values is used, the connection's own address is
+  assert.ok(addresses[4] && !['6.6.6.6', '203.0.113.9', '198.51.100.7'].includes(addresses[4]), String(addresses[4]));
 });

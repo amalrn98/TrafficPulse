@@ -45,7 +45,7 @@ export interface TestSiteOptions {
   /**
    * With trustForwardedFor: how many proxies of your own sit in front of the site. The client
    * address is the entry that many places from the right (1 = rightmost). Entries to its left
-   * are client-controlled and never used. A header with fewer entries gives no address.
+   * are client-controlled and never used. A header with fewer entries is ignored and the connection's own address is used.
    */
   forwardedHops?: number;
   /**
@@ -197,6 +197,7 @@ export class TestSite {
     if (typeof raw !== 'string') return;
     const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
     const hops = Math.max(1, Math.floor(this.opts.forwardedHops ?? 1));
+    // Too few entries: blank the header, so the middleware uses the connection's own address.
     req.headers['x-forwarded-for'] = parts.length >= hops ? parts[parts.length - hops] : '';
   }
 
