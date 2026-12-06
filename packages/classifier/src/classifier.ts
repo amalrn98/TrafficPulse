@@ -84,8 +84,7 @@ export class TrafficClassifier {
     // Layer 1a: network identifiers approved by a person (hard evidence)
     // ---------------------------------------------------------------
     const approved = facts.matchIdentifiers(ua, meta.ip, meta.enrichment?.network?.asn, [meta.enrichment?.edge?.ja4, meta.enrichment?.edge?.ja3]);
-    const networkFact =
-      approved.find((f) => f.kind === 'ip_cidr') || approved.find((f) => f.kind === 'asn') || approved.find((f) => f.kind === 'tls_fingerprint');
+    const networkFact = approved.find((f) => f.kind === 'ip_cidr') || approved.find((f) => f.kind === 'asn');
     if (networkFact) {
       const identity = identityFromFact(networkFact);
       const isCidr = networkFact.kind === 'ip_cidr';
@@ -115,6 +114,28 @@ export class TrafficClassifier {
     const uaFact = approved.find((f) => f.kind === 'user_agent_token');
     if (rule || uaFact) {
       return TrafficClassifier.classifyDeclared(meta, facts, rule ? identityFromRule(rule) : identityFromFact(uaFact!), nowIso);
+    }
+
+    // ---------------------------------------------------------------
+    // Layer 1d: TLS fingerprint approved by a person. Last on the fast path, so it only
+    // decides what a signature, a published range, reverse DNS and a declared identity
+    // leave open. Many clients share one JA4 (every program on the same HTTP library),
+    // so it must never override hard evidence.
+    // ---------------------------------------------------------------
+    const fpFact = approved.find((f) => f.kind === 'tls_fingerprint');
+    if (fpFact) {
+      const identity = identityFromFact(fpFact);
+      return build({
+        identity,
+        activityType: activityForActor(identity.actorType, identity.intent),
+        verificationStatus: 'inferred',
+        verifiedOrigin: false,
+        confidence: CONFIDENCE.approvedNetwork,
+        evidence: [`approved_identifier:${fpFact.kind}:${fpFact.value}`],
+        reasonCodes: [REASON_CODES.APPROVED_IDENTIFIER],
+        decidedBy: 'fast_path',
+        nowIso,
+      });
     }
 
     // ---------------------------------------------------------------

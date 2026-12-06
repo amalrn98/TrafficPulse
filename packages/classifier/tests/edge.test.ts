@@ -74,7 +74,7 @@ test('fingerprintKey prefers JA4 and normalizers are strict', () => {
   assert.strictEqual(normalizeTlsVersion('SSLv3'), undefined);
 });
 
-test('an approved tls_fingerprint fact labels a request, as inferred and below an IP range', () => {
+test('an approved tls_fingerprint fact labels a request the other layers leave open, as inferred', () => {
   const parsed = parseKnownFact({ kind: 'tls_fingerprint', value: JA4.toUpperCase(), data: { actorType: 'automation_tool', actorName: 'Example HTTP client' }, source: 'review_queue' });
   assert.ok(parsed.ok);
   if (!parsed.ok) return;
@@ -96,4 +96,38 @@ test('an approved tls_fingerprint fact labels a request, as inferred and below a
 test('parseKnownFact rejects a bad tls_fingerprint value', () => {
   const r = parseKnownFact({ kind: 'tls_fingerprint', value: 'not-a-fingerprint', data: { actorType: 'ai_agent', actorName: 'X' } });
   assert.strictEqual(r.ok, false);
+});
+
+test('an approved fingerprint never overrides hard evidence', () => {
+  const parsed = parseKnownFact({ kind: 'tls_fingerprint', value: JA4, data: { actorType: 'automation_tool', actorName: 'Shared HTTP library' }, source: 'review_queue' });
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  const facts = KnownFacts.defaults().merge(parsed.input);
+  const edge = { source: 'fastly' as const, ja4: JA4 };
+
+  // A declared GPTBot from its published range stays verified.
+  const gpt = TrafficClassifier.classify(
+    { userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)', ip: '74.7.227.10', enrichment: { edge } },
+    facts
+  );
+  assert.strictEqual(gpt.verificationStatus, 'verified');
+  assert.strictEqual(gpt.actorType, 'ai_crawler');
+
+  // A declared crawler without verification keeps its declared identity.
+  const declared = TrafficClassifier.classify(
+    { userAgent: 'Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)', ip: '198.51.100.9', enrichment: { edge } },
+    facts
+  );
+  assert.strictEqual(declared.actorType, 'ai_crawler');
+
+  // A verified signature stays verified.
+  const signed = TrafficClassifier.classify(
+    {
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/128.0 Safari/537.36',
+      enrichment: { edge, signature: { status: 'verified', agent: 'https://chatgpt.com', keyid: 'k1' } },
+    },
+    facts
+  );
+  assert.strictEqual(signed.verificationStatus, 'verified');
+  assert.notStrictEqual(signed.actorType, 'automation_tool');
 });

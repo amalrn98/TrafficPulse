@@ -12,6 +12,8 @@
  * TLS extensions, so a JA3 hash of one browser changes from connection to connection.
  */
 
+import { readHeader } from './headers';
+
 export const EDGE_SOURCES = ['cloudflare', 'fastly', 'akamai', 'other'] as const;
 export type EdgeSource = (typeof EDGE_SOURCES)[number];
 
@@ -119,12 +121,7 @@ export function parseEdgeHeaders(get: (name: string) => string | undefined | nul
 /** Same as parseEdgeHeaders for a plain record of forwarded headers. */
 export function parseEdgeFromRecord(headers: Record<string, string | string[] | undefined> | undefined): EdgeEvidence | undefined {
   if (!headers) return undefined;
-  const lower: Record<string, string> = {};
-  for (const [k, v] of Object.entries(headers)) {
-    const s = Array.isArray(v) ? v[0] : v;
-    if (typeof s === 'string') lower[k.toLowerCase()] = s;
-  }
-  return parseEdgeHeaders((n) => lower[n]);
+  return parseEdgeHeaders((n) => readHeader(headers, n));
 }
 
 /** The parts of Cloudflare's request.cf object that carry handshake data. */

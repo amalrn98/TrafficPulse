@@ -21,7 +21,7 @@ Each value is checked against a strict format and dropped when it does not match
 
 - The ingestion API reads these headers only from a request with a valid API key (a server-side integration). The browser sensor cannot send them.
 - A visitor can send a `tp-ja4` header to your origin. The CDN rule must overwrite or remove every incoming `tp-*` header. The Cloudflare Worker wrapper does this itself: it drops every incoming copy and sets the values from `request.cf`.
-- The Next.js and Express middleware forward `tp-*` headers as they arrive, because they sit behind your CDN. Do not use them on a path where a visitor can reach the origin without passing the CDN.
+- The Next.js and Express middleware drop `tp-*` headers by default. Set `trustEdgeHeaders: true` only when the CDN rule overwrites them and the origin cannot be reached without passing the CDN. Otherwise a visitor could send a fake fingerprint (and a fake `tp-edge` value).
 
 ## Cloudflare
 
@@ -50,7 +50,7 @@ sub vcl_recv {
 }
 ```
 
-Your origin integration (Express or Next.js middleware) then forwards the headers. The `tp-h2` header can stay empty.
+Your origin integration (Express or Next.js middleware, with `trustEdgeHeaders: true`) then forwards the headers. The `tp-h2` header can stay empty.
 
 ## Akamai
 
@@ -60,9 +60,9 @@ Field names and plan requirements were checked against each vendor's published d
 
 ## What the fingerprints do today
 
-- They are stored on the event (`edgeSource`, `ja4`, `ja3`, `h2Fingerprint`, `tlsVersion`, `alpn`) and counted toward the integration tier of a site (see [DEC-033](DECISIONS.md)).
+- They are stored on the event (`edgeSource`, `ja4`, `ja3`, `h2Fingerprint`, `tlsVersion`, `alpn`). Reporting which tier each site uses comes with the live dashboard work (Phase 3 item 3). On plans without Bot Management, Cloudflare gives only the TLS version and protocol, so a site should count as Tier 3 only when a fingerprint is present.
 - A request that is unsure and comes from a non-browser User-Agent or a datacenter network enters the review queue as a `tls_fingerprint` item after `REVIEW_MIN_COUNT` sightings. A fingerprint on an ordinary browser request is never queued, so a fingerprint shared by a whole browser family cannot flood the queue (the rule DEC-016 uses for User-Agents).
-- A person can approve a fingerprint with a label. That writes a known fact of kind `tls_fingerprint` (also accepted at `/api/v1/admin/known-facts`). A later request with that JA4 (or JA3) is labeled on the fast path as `inferred`, below an IP range and the same as an approved network.
+- A person can approve a fingerprint with a label. That writes a known fact of kind `tls_fingerprint` (also accepted at `/api/v1/admin/known-facts`). A later request with that JA4 (or JA3) is labeled on the fast path as `inferred`, but only when nothing stronger decides it. An approved fingerprint is checked after a signed request, a published IP range, reverse DNS and a declared identity, because many clients share one JA4 (every program on the same HTTP library) and it must never override hard evidence.
 - They carry no weight in evidence scoring. A weight needs labeled edge traffic, which does not exist yet.
 
 ## Not tested yet

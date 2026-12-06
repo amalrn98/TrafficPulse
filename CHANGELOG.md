@@ -9,7 +9,7 @@ First public version. Versions start at 0.1.0 rather than 1.0.0 because the clas
 
 ### Phase 3
 
-- **edge connectors (Tier 3)**: Classifier 3.5.0-evidence. New `edge` module with strict parsers for JA4, JA3, HTTP/2 fingerprint, TLS version and ALPN, a Cloudflare adapter for `request.cf` (used by the Worker wrapper, which drops visitor-sent `tp-*` headers), and `tp-*` forwarded headers for Fastly and Akamai rules. Six new event columns, a `tls_fingerprint` review item kind (queued only for unsure non-browser or datacenter requests) and a `tls_fingerprint` known-fact kind that labels a request on the fast path as `inferred`. No scoring weight. Fixture-tested only (DEC-033, docs/EDGE.md).
+- **edge connectors (Tier 3)**: Classifier 3.5.0-evidence. New `edge` module with strict parsers for JA4, JA3, HTTP/2 fingerprint, TLS version and ALPN, a Cloudflare adapter for `request.cf` (used by the Worker wrapper, which drops visitor-sent `tp-*` headers), and `tp-*` forwarded headers for Fastly and Akamai rules. Six new event columns, a `tls_fingerprint` review item kind (queued only for unsure non-browser or datacenter requests) and a `tls_fingerprint` known-fact kind that labels a request the other layers leave open as `inferred`. An approved fingerprint is checked after signatures, published ranges, reverse DNS and declared identities. The Express and Next.js middleware drop `tp-*` headers unless `trustEdgeHeaders` is set. No scoring weight. Fixture-tested only (DEC-033, docs/EDGE.md).
 
 ### Phase 2
 

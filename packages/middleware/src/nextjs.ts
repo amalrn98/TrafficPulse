@@ -12,6 +12,13 @@ export interface NextMiddlewareOptions {
    * deployments where clients can reach the server directly.
    */
   trustForwardedFor?: boolean;
+  /**
+   * Forward the tp-* edge fingerprint headers (JA4, JA3, HTTP/2, TLS version, ALPN) that a CDN
+   * rule sets (docs/EDGE.md). Default false: the headers are dropped, because a visitor who
+   * can reach the origin could send them. Turn it on only when the CDN overwrites them and
+   * the origin is not reachable without passing the CDN.
+   */
+  trustEdgeHeaders?: boolean;
   timeoutMs?: number;
   maxRetries?: number;
   onClassified?: (req: Request, classification: ClassificationResult) => void | Response;
@@ -108,7 +115,7 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
           userAgent: ua,
           referer: req.headers.get('referer') || undefined,
           clientIp: ip || undefined,
-          visitorHeaders: pickVisitorHeaders((n) => req.headers.get(n) || undefined),
+          visitorHeaders: pickVisitorHeaders((n) => req.headers.get(n) || undefined, { trustEdgeHeaders: options.trustEdgeHeaders }),
           utmSource: pickUtmSource(req.url),
           timestamp: new Date().toISOString(),
         };

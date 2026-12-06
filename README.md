@@ -10,7 +10,7 @@
   <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
 </p>
 
-> **Project status: early stage.** This README states plainly what works today and where TrafficPulse is going. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is layered: known facts and verified identities first, then weighted evidence scoring, then session judgment, with Web Bot Auth, a review queue and an agent test harness. The decision model is a pilot report only and no model runs in the product. CDN connectors and the streaming pipeline are not started. See [Current State](#current-state) and [Roadmap](#roadmap).
+> **Project status: early stage.** This README states plainly what works today and where TrafficPulse is going. The ingestion pipeline, middleware, browser sensor and dashboard work. The classifier is layered: known facts and verified identities first, then weighted evidence scoring, then session judgment, with Web Bot Auth, a review queue and an agent test harness. The decision model is a pilot report only and no model runs in the product. CDN connectors are built and tested on fixtures only; the streaming pipeline is not started. See [Current State](#current-state) and [Roadmap](#roadmap).
 
 ---
 
@@ -170,7 +170,7 @@ The strongest signals are not visible everywhere. TLS handshakes, for example, e
 | :--- | :--- | :--- | :--- |
 | **1. Browser sensor** | One `<script>` tag | JS execution, automation flags, opt-in interaction signals, referrer | Good for humans, weak on agents and non-JS crawlers |
 | **2. App middleware** | Next.js, Express or Cloudflare Workers package | Full headers, client IP, ASN, reverse DNS, non-JS crawlers | Medium |
-| **3. CDN / edge connector** | A Cloudflare Worker, or a Fastly or Akamai rule, copies the handshake data into headers ([docs/EDGE.md](docs/EDGE.md)) | TLS (JA3/JA4) and HTTP/2 fingerprints, full request logs | Strong |
+| **3. CDN / edge connector** | A Cloudflare Worker, or a Fastly or Akamai rule, copies the handshake data into headers ([docs/EDGE.md](docs/EDGE.md)) | TLS (JA3/JA4) and HTTP/2 fingerprints, TLS version, ALPN | Strong |
 
 Tiers can be combined. A site running tiers 1 and 2 gets both server-side and browser-side evidence for the same visit.
 

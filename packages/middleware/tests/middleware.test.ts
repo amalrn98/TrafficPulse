@@ -278,3 +278,54 @@ test('Cloudflare Worker sends edge evidence from request.cf and drops visitor-su
     server.close();
   }
 });
+
+async function captureIngest(run: (apiHost: string) => Promise<void> | void): Promise<any> {
+  const { createServer } = await import('node:http');
+  let resolveBody: (v: any) => void = () => {};
+  const got = new Promise<any>((r) => (resolveBody = r));
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      res.writeHead(201).end('{}');
+      resolveBody(JSON.parse(body));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as { port: number }).port;
+  try {
+    await run(`http://127.0.0.1:${port}`);
+    return await Promise.race([got, new Promise((_r, rej) => setTimeout(() => rej(new Error('no event received')), 3000))]);
+  } finally {
+    server.close();
+  }
+}
+
+const EDGE_REQUEST_HEADERS = {
+  'user-agent': 'curl/8.4.0',
+  'tp-edge': 'fastly',
+  'tp-ja4': 't13d1516h2_8daaf6152771_b0da82dd1658',
+  accept: '*/*',
+};
+
+test('Express middleware drops tp-* edge headers unless trustEdgeHeaders is on', async () => {
+  for (const trust of [false, true]) {
+    const body = await captureIngest((apiHost) => {
+      const mw = createTrafficPulseMiddleware({ siteId: 'site_exp_edge', apiKey: 'k', apiHost, maxRetries: 0, trustEdgeHeaders: trust });
+      mw({ method: 'GET', url: '/x', socket: { remoteAddress: '198.51.100.7' }, headers: { ...EDGE_REQUEST_HEADERS } }, { setHeader: () => {} }, () => {});
+    });
+    assert.strictEqual(body.visitorHeaders.accept, '*/*');
+    assert.strictEqual(body.visitorHeaders['tp-ja4'], trust ? EDGE_REQUEST_HEADERS['tp-ja4'] : undefined, `trust=${trust}`);
+    assert.strictEqual(body.visitorHeaders['tp-edge'], trust ? 'fastly' : undefined);
+  }
+});
+
+test('Next.js middleware drops tp-* edge headers unless trustEdgeHeaders is on', async () => {
+  for (const trust of [false, true]) {
+    const body = await captureIngest(async (apiHost) => {
+      const mw = withTrafficPulse({ siteId: 'site_next_edge', apiKey: 'k', apiHost, maxRetries: 0, trustEdgeHeaders: trust });
+      await mw(new Request('https://example.com/x', { headers: { ...EDGE_REQUEST_HEADERS } }), { waitUntil: () => {} });
+    });
+    assert.strictEqual(body.visitorHeaders['tp-ja4'], trust ? EDGE_REQUEST_HEADERS['tp-ja4'] : undefined, `trust=${trust}`);
+  }
+});
