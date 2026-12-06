@@ -37,7 +37,8 @@ Getting AI traffic right depends on covering every way each vendor reaches a sit
 - [ ] Finish closing the human-interaction gap the scripted-agent control found. Scripts with a straight path or constant speed are now scored as scripted (DEC-021); a script that varies both like a person still passes. Measure this with real agents and, if needed, add more pointer measures (acceleration, pauses, click position).
 - [ ] Record real-agent harness data and rerun the pilot per provenance. Until then the pilot only checks the pipeline. The tooling and runbook exist (docs/REAL_AGENT_RUNS.md); the runs have to be made on a machine with a public URL.
 - [ ] Add a stealth-patched browser option to the harness browser driver, marked `driven_browser`, to measure the environment checks on a patched headless browser. It cannot go through `serve`, which marks everything `real_agent`.
-- [ ] Decide whether `real_agent` rows may go to a hosted decision model. DEC-019 covers synthetic harness rows only, and real rows hold the owner's User-Agent and headers.
+- [ ] Add a vendor-`none` Linux cloud agent cell to the matrix. Most hosted browser agents run Linux, so run 4 has no cell for them (changes the DEC-018 matrix, so it needs the owner's approval).
+- [ ] Revisit DEC-022 (real-agent rows stay local) before the Phase 4 run of a hosted model on real labeled traffic.
 - [ ] Measure model latency inside the dashboard server (ONNX Runtime for Node), not in Python.
 - [ ] Calibrate on held-out data (nested folds or a separate calibration split) before any model probability replaces a confidence value.
 - [x] Remove the harness shortcuts the pilot found: agent cells with AI, search and social referrers, scripted pointer movement, cloud agents off Linux and people without behavior signals (DEC-018). Confirm these assumed profiles with real agents.

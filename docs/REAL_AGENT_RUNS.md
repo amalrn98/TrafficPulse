@@ -30,10 +30,10 @@ Each URL redirects to a fresh visit, so every page view is recorded on its own. 
 | Run | Who | What to do | What to look at |
 | :--- | :--- | :--- | :--- |
 | 1 | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behavior signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. Do not touch the mouse or keyboard while it works: with behavior on, your own pointer movement would be recorded as the agent's. | Whether the pointer, environment and timing fields differ from a person's. The label the classifier gives. |
-| 2 | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. | The first real values for people: speed variation, click check, window and navigator checks. Any false positive. |
-| 2b | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behavior. |
+| 2 | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. Use the row for each device's operating system, because the label claims the platform. | The first real values for people: speed variation, click check, window and navigator checks. Any false positive. |
+| 2b | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behavior. The label also says how the link opened (WebView, Custom Tab or Safari view), and you cannot always know. Treat that part as a claim: check the in-app status and `X-Requested-With` in `inspect`, and drop the visit if it does not match. |
 | 3 | You, with ChatGPT agent | Ask it to open the `openai.browser_agent.linux` URL. | The signature status (`verified`, `invalid`, `unknown_key` and so on) and what else the agent sends. Keep one signed request as a test vector. |
-| 4 | You, with a hosted browser agent in the cloud | Ask it to open a `.cloud` URL for Windows or macOS. | Whether any environment check fires on a real cloud agent. |
+| 4 | You, with a hosted browser agent in the cloud | Ask it to open a `.cloud` URL for Windows or macOS. | Whether any environment check fires on a real cloud agent. Most hosted agents run Linux, and there is no Linux cloud cell without a vendor, so check the User-Agent in `inspect` and drop visits whose operating system does not match the cell. |
 
 The cells in each group were chosen so that the label is true for a real visit. Cells whose label claims a search, social or AI-answer referrer, and cells for people on a default install with behavior off, are left out. An agent opened on a bare URL sends no referrer, and the test site always turns behavior on.
 
@@ -66,8 +66,8 @@ npm run harness -- pilot-export data/harness/simulated.jsonl data/harness/driven
 .venv/bin/python pilot/evaluate.py
 ```
 
-Read the report per provenance. Run `evaluate.py` locally only. Do not send `real_agent` rows to the Gemini runner: DEC-019 covers synthetic harness rows, and real rows hold your own User-Agent and headers. Whether they may go to a hosted model is a decision for the project owner and is not written down yet.
+Read the report per provenance. Run `evaluate.py` locally. The decision-model runner skips `real_agent` rows (DEC-022): real rows hold your own User-Agent and headers, and the project owner decided they stay local.
 
 ## Privacy
 
-Records keep the network facts, never the address. They do hold the User-Agent and the allowlisted headers of your devices. They stay in the ignored `data/` folder. Do not commit or share them. Keep the links file private too.
+Records keep the network facts, never the address. `run_model.py` skips `real_agent` rows for every backend (DEC-022), so real rows are scored locally only. They do hold the User-Agent and the allowlisted headers of your devices. They stay in the ignored `data/` folder. Do not commit or share them. Keep the links file private too.
