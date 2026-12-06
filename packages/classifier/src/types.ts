@@ -39,6 +39,7 @@ export type ActorFamily =
   | 'Amazon'
   | 'CommonCrawl'
   | 'Apple'
+  | 'Mistral'
   | 'AutonomousAgent'
   | 'HeadlessBrowser'
   | 'DeveloperTool'
@@ -93,6 +94,19 @@ export const REASON_CODES = {
   EMPTY_USER_AGENT: 'EMPTY_USER_AGENT',
   CONFLICTING_SIGNALS: 'CONFLICTING_SIGNALS',
   UNKNOWN_CLIENT: 'UNKNOWN_CLIENT',
+  // Evidence-scoring codes (Phase 1)
+  RDNS_VERIFIED: 'RDNS_VERIFIED',
+  RDNS_FAILED: 'RDNS_FAILED',
+  APPROVED_IDENTIFIER: 'APPROVED_IDENTIFIER',
+  DATACENTER_IP: 'DATACENTER_IP',
+  VPN_PROXY_IP: 'VPN_PROXY_IP',
+  RESIDENTIAL_IP: 'RESIDENTIAL_IP',
+  AI_VENDOR_IP: 'AI_VENDOR_IP',
+  SEARCH_VENDOR_IP: 'SEARCH_VENDOR_IP',
+  HEADER_INCONSISTENT: 'HEADER_INCONSISTENT',
+  BROWSER_ENVIRONMENT_INCONSISTENT: 'BROWSER_ENVIRONMENT_INCONSISTENT',
+  AI_REFERRAL: 'AI_REFERRAL',
+  LOW_EVIDENCE: 'LOW_EVIDENCE',
 } as const;
 
 export type ReasonCode = typeof REASON_CODES[keyof typeof REASON_CODES];
@@ -124,7 +138,44 @@ export interface RequestMetadata {
   path?: string;
   headers?: Record<string, string | string[] | undefined>;
   clientSignals?: ClientTelemetrySignals;
+  /**
+   * Results of server-side lookups done before classification (ASN, reverse DNS,
+   * referral). The middleware leaves this empty; the ingestion server fills it in.
+   */
+  enrichment?: RequestEnrichment;
 }
+
+/** Network facts about the client IP (see @trafficpulse/classifier/server describeNetwork). */
+export interface NetworkEvidence {
+  networkType: 'datacenter' | 'vpn_proxy' | 'residential_or_mobile' | 'unknown';
+  asn?: number;
+  org?: string;
+  basis?: string;
+}
+
+/** Forward-confirmed reverse DNS result (see @trafficpulse/classifier/server RdnsVerifier). */
+export interface RdnsEvidence {
+  status: 'verified' | 'failed' | 'not_applicable' | 'error';
+  hostname?: string;
+  reason?: string;
+}
+
+export interface ReferralEvidence {
+  type: 'ai_answer' | 'search' | 'social' | 'other' | 'direct';
+  source?: string;
+}
+
+export interface RequestEnrichment {
+  network?: NetworkEvidence;
+  rdns?: RdnsEvidence;
+  referral?: ReferralEvidence;
+}
+
+/** Classes the evidence scorer assigns scores to. */
+export type ScoredClass = Exclude<ActorType, 'unknown'>;
+
+/** Which layer produced the label. */
+export type DecisionLayer = 'fast_path' | 'evidence_scoring';
 
 /**
  * Structured epistemic classification result.
@@ -149,4 +200,10 @@ export interface ClassificationResult {
   intent: TrafficIntent;
   verifiedOrigin: boolean;
   signals: string[];
+
+  // Evidence-scoring details (absent on fallback results built by the middleware)
+  /** Layer that decided the label. */
+  decidedBy?: DecisionLayer;
+  /** Heuristic per-class scores from evidence scoring (sum to 1). Not calibrated probabilities. */
+  scores?: Partial<Record<ScoredClass, number>>;
 }

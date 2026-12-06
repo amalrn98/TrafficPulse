@@ -203,3 +203,39 @@ test('Resilience - Dispatch utility terminates cleanly on network connection ref
   completed = true;
   assert.strictEqual(completed, true, 'Dispatch utility must resolve without throwing');
 });
+
+test('pickVisitorHeaders forwards the allowlisted headers and drops everything else', async () => {
+  const { pickVisitorHeaders } = await import('../src/dispatch');
+  const source: Record<string, string | string[]> = {
+    'accept': 'text/html',
+    'accept-language': 'en-US',
+    'sec-ch-ua': '"Chromium";v="128"',
+    'sec-ch-ua-platform': '"Windows"',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-dest': 'document',
+    'signature-agent': '"https://agent.example"',
+    'cookie': 'session=secret',
+    'authorization': 'Bearer secret',
+    'x-custom': 'nope',
+    'via': ['1.1 proxy-a', '1.1 proxy-b'],
+  };
+  const out = pickVisitorHeaders((n) => source[n]);
+  assert.strictEqual(out['sec-fetch-mode'], 'navigate');
+  assert.strictEqual(out['sec-ch-ua-platform'], '"Windows"');
+  assert.strictEqual(out['signature-agent'], '"https://agent.example"');
+  assert.strictEqual(out['via'], '1.1 proxy-a, 1.1 proxy-b');
+  assert.strictEqual(out['cookie'], undefined);
+  assert.strictEqual(out['authorization'], undefined);
+  assert.strictEqual(out['x-custom'], undefined);
+
+  const long = pickVisitorHeaders((n) => (n === 'accept' ? 'a'.repeat(2000) : undefined));
+  assert.strictEqual(long['accept'].length, 512);
+});
+
+test('pickUtmSource reads only utm_source from the URL', async () => {
+  const { pickUtmSource } = await import('../src/dispatch');
+  assert.strictEqual(pickUtmSource('https://example.com/a?utm_source=chatgpt.com&token=abc'), 'chatgpt.com');
+  assert.strictEqual(pickUtmSource('/a?utm_source=perplexity'), 'perplexity');
+  assert.strictEqual(pickUtmSource('/a?ref=x'), undefined);
+  assert.strictEqual(pickUtmSource(undefined), undefined);
+});

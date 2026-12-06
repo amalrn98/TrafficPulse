@@ -31,6 +31,91 @@ export interface StoredEvent {
   durationMs?: number | null;
   clientHints?: Record<string, unknown> | null;
   isDemo: boolean;
+  referralType?: string | null;
+  referralSource?: string | null;
+  asn?: number | null;
+  networkType?: string | null;
+  scores?: Record<string, number> | null;
+}
+
+/** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
+export const TRAFFIC_MIX_BUCKETS = [
+  'ai_crawler',
+  'ai_agent',
+  'search_crawler',
+  'automation_tool',
+  'human_from_ai',
+  'human_other',
+  'unknown',
+] as const;
+export type TrafficMixBucket = (typeof TRAFFIC_MIX_BUCKETS)[number];
+
+/** Maps a stored actorType and referralType to one dashboard bucket. */
+export function trafficMixBucket(actorType: string, referralType?: string | null): TrafficMixBucket {
+  switch (actorType) {
+    case 'ai_crawler':
+    case 'ai_agent':
+    case 'search_crawler':
+    case 'automation_tool':
+      return actorType;
+    case 'human_browser':
+      return referralType === 'ai_answer' ? 'human_from_ai' : 'human_other';
+    default:
+      return 'unknown';
+  }
+}
+
+type EventRow = {
+  id: string; siteId: string; idempotencyKey: string | null; timestamp: Date; path: string; method: string;
+  actorType: string; actorName: string | null; activityType: string; verificationStatus: string; confidence: number;
+  evidence: string | null; trafficCategory: string; botIdentifier: string | null; actorFamily: string | null;
+  intent: string | null; verifiedOrigin: boolean; userAgent: string; ip: string | null; referer: string | null;
+  statusCode: number; durationMs: number | null; clientHints: string | null; isDemo: boolean;
+  referralType: string | null; referralSource: string | null; asn: number | null; networkType: string | null;
+  scores: string | null;
+};
+
+function safeJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function toStoredEvent(e: EventRow): StoredEvent {
+  return {
+    id: e.id,
+    siteId: e.siteId,
+    idempotencyKey: e.idempotencyKey,
+    timestamp: e.timestamp.toISOString(),
+    path: e.path,
+    method: e.method,
+    actorType: e.actorType as ActorType,
+    actorName: e.actorName,
+    activityType: e.activityType as ActivityType,
+    verificationStatus: e.verificationStatus as VerificationStatus,
+    confidence: e.confidence,
+    evidence: e.evidence,
+    trafficCategory: e.trafficCategory as TrafficCategory,
+    botIdentifier: e.botIdentifier,
+    actorFamily: e.actorFamily as ActorFamily,
+    intent: e.intent as TrafficIntent,
+    verifiedOrigin: e.verifiedOrigin,
+    userAgent: e.userAgent,
+    ip: e.ip,
+    referer: e.referer,
+    statusCode: e.statusCode,
+    durationMs: e.durationMs,
+    clientHints: safeJson<Record<string, unknown>>(e.clientHints),
+    isDemo: e.isDemo,
+    referralType: e.referralType,
+    referralSource: e.referralSource,
+    asn: e.asn,
+    networkType: e.networkType,
+    scores: safeJson<Record<string, number>>(e.scores),
+  };
 }
 
 export interface SiteRecord {
@@ -303,32 +388,7 @@ export class TrafficPulseDb {
 
       if (existing) {
         return {
-          event: {
-            id: existing.id,
-            siteId: existing.siteId,
-            idempotencyKey: existing.idempotencyKey,
-            timestamp: existing.timestamp.toISOString(),
-            path: existing.path,
-            method: existing.method,
-            actorType: existing.actorType as ActorType,
-            actorName: existing.actorName,
-            activityType: existing.activityType as ActivityType,
-            verificationStatus: existing.verificationStatus as VerificationStatus,
-            confidence: existing.confidence,
-            evidence: existing.evidence,
-            trafficCategory: existing.trafficCategory as TrafficCategory,
-            botIdentifier: existing.botIdentifier,
-            actorFamily: existing.actorFamily as ActorFamily,
-            intent: existing.intent as TrafficIntent,
-            verifiedOrigin: existing.verifiedOrigin,
-            userAgent: existing.userAgent,
-            ip: existing.ip,
-            referer: existing.referer,
-            statusCode: existing.statusCode,
-            durationMs: existing.durationMs,
-            clientHints: existing.clientHints ? JSON.parse(existing.clientHints) : null,
-            isDemo: existing.isDemo,
-          },
+          event: toStoredEvent(existing),
           isDuplicate: true,
         };
       }
@@ -361,6 +421,11 @@ export class TrafficPulseDb {
         durationMs: event.durationMs ?? null,
         clientHints: event.clientHints ? JSON.stringify(event.clientHints) : null,
         isDemo: event.isDemo,
+        referralType: event.referralType || null,
+        referralSource: event.referralSource || null,
+        asn: event.asn ?? null,
+        networkType: event.networkType || null,
+        scores: event.scores ? JSON.stringify(event.scores) : null,
       },
       });
     } catch (err: unknown) {
@@ -384,32 +449,7 @@ export class TrafficPulseDb {
     }
 
     return {
-      event: {
-        id: created.id,
-        siteId: created.siteId,
-        idempotencyKey: created.idempotencyKey,
-        timestamp: created.timestamp.toISOString(),
-        path: created.path,
-        method: created.method,
-        actorType: created.actorType as ActorType,
-        actorName: created.actorName,
-        activityType: created.activityType as ActivityType,
-        verificationStatus: created.verificationStatus as VerificationStatus,
-        confidence: created.confidence,
-        evidence: created.evidence,
-        trafficCategory: created.trafficCategory as TrafficCategory,
-        botIdentifier: created.botIdentifier,
-        actorFamily: created.actorFamily as ActorFamily,
-        intent: created.intent as TrafficIntent,
-        verifiedOrigin: created.verifiedOrigin,
-        userAgent: created.userAgent,
-        ip: created.ip,
-        referer: created.referer,
-        statusCode: created.statusCode,
-        durationMs: created.durationMs,
-        clientHints: created.clientHints ? JSON.parse(created.clientHints) : null,
-        isDemo: created.isDemo,
-      },
+      event: toStoredEvent(created),
       isDuplicate: false,
     };
   }
@@ -452,13 +492,46 @@ export class TrafficPulseDb {
     const aiSharePct = total > 0 ? Math.round((aiTotal / total) * 100) : 0;
     const humanSharePct = total > 0 ? Math.round((counts.human / total) * 100) : 0;
 
+    const [mix, aiReferrals] = await Promise.all([this.getTrafficMix(where), this.getAiReferrals(where)]);
+
     return {
       total,
       categories: counts,
       aiSharePct,
       humanSharePct,
+      mix,
+      aiReferrals,
       isDemo,
     };
+  }
+
+  /**
+   * Counts events per dashboard bucket: AI crawlers, AI agents, search crawlers,
+   * automation, humans from AI answers, other humans and unknown.
+   */
+  public async getTrafficMix(where: Record<string, unknown>): Promise<Record<TrafficMixBucket, number>> {
+    const grouped = await prisma.event.groupBy({
+      by: ['actorType', 'referralType'],
+      where,
+      _count: { id: true },
+    });
+    const mix = Object.fromEntries(TRAFFIC_MIX_BUCKETS.map((b) => [b, 0])) as Record<TrafficMixBucket, number>;
+    for (const g of grouped) {
+      mix[trafficMixBucket(g.actorType, g.referralType)] += g._count.id;
+    }
+    return mix;
+  }
+
+  /** Humans who arrived from AI answers, broken down by source (chatgpt, perplexity, ...). */
+  public async getAiReferrals(where: Record<string, unknown>): Promise<Array<{ source: string; count: number }>> {
+    const grouped = await prisma.event.groupBy({
+      by: ['referralSource'],
+      where: { ...where, actorType: 'human_browser', referralType: 'ai_answer' },
+      _count: { id: true },
+    });
+    return grouped
+      .map((g) => ({ source: g.referralSource || 'unknown', count: g._count.id }))
+      .sort((a, b) => b.count - a.count);
   }
 
   /**
@@ -573,32 +646,7 @@ export class TrafficPulseDb {
       take: limit,
     });
 
-    return events.map((e) => ({
-      id: e.id,
-      siteId: e.siteId,
-      idempotencyKey: e.idempotencyKey,
-      timestamp: e.timestamp.toISOString(),
-      path: e.path,
-      method: e.method,
-      actorType: e.actorType as ActorType,
-      actorName: e.actorName,
-      activityType: e.activityType as ActivityType,
-      verificationStatus: e.verificationStatus as VerificationStatus,
-      confidence: e.confidence,
-      evidence: e.evidence,
-      trafficCategory: e.trafficCategory as TrafficCategory,
-      botIdentifier: e.botIdentifier,
-      actorFamily: e.actorFamily as ActorFamily,
-      intent: e.intent as TrafficIntent,
-      verifiedOrigin: e.verifiedOrigin,
-      userAgent: e.userAgent,
-      ip: e.ip,
-      referer: e.referer,
-      statusCode: e.statusCode,
-      durationMs: e.durationMs,
-      clientHints: e.clientHints ? JSON.parse(e.clientHints) : null,
-      isDemo: e.isDemo,
-    }));
+    return events.map(toStoredEvent);
   }
 
   /**

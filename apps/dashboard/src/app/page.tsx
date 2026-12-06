@@ -42,8 +42,20 @@ interface OverviewData {
   };
   aiSharePct: number;
   humanSharePct: number;
+  mix?: Record<string, number>;
+  aiReferrals?: Array<{ source: string; count: number }>;
   isDemo?: boolean;
 }
+
+const MIX_ROWS: Array<{ key: string; label: string; color: string }> = [
+  { key: 'ai_crawler', label: 'AI crawlers', color: 'bg-purple-500' },
+  { key: 'ai_agent', label: 'AI agents', color: 'bg-cyan-500' },
+  { key: 'search_crawler', label: 'Search crawlers', color: 'bg-blue-500' },
+  { key: 'automation_tool', label: 'Automation', color: 'bg-amber-500' },
+  { key: 'human_from_ai', label: 'Humans from AI answers', color: 'bg-teal-400' },
+  { key: 'human_other', label: 'Other humans', color: 'bg-emerald-500' },
+  { key: 'unknown', label: 'Unknown', color: 'bg-slate-500' },
+];
 
 interface ActorStat {
   name: string;
@@ -550,6 +562,52 @@ export default function DashboardPage() {
                   {(overview.categories.generic_bot + overview.categories.search_engine).toLocaleString()}
                 </div>
                 <div className="mt-2 text-[11px] text-amber-400/80">Search & headless bots</div>
+              </div>
+            </div>
+
+            {/* Traffic mix and AI referrals */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2 bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-sm">
+                <h3 className="text-sm font-semibold text-slate-200 mb-4">Traffic mix (24h)</h3>
+                <div className="space-y-2.5">
+                  {MIX_ROWS.map((row) => {
+                    const count = overview.mix?.[row.key] || 0;
+                    const pct = overview.total > 0 ? Math.round((count / overview.total) * 1000) / 10 : 0;
+                    return (
+                      <div key={row.key} className="flex items-center gap-3 text-xs">
+                        <span className="w-44 text-slate-300">{row.label}</span>
+                        <div className="flex-1 h-2 rounded bg-slate-800 overflow-hidden">
+                          <div className={`h-2 ${row.color}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="w-24 text-right font-mono text-slate-400">
+                          {count.toLocaleString()} ({pct}%)
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  Unknown means the evidence was too weak or conflicting to label the visit. Confidence values are heuristic until measured against labeled traffic.
+                </p>
+              </div>
+
+              <div className="bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-sm">
+                <h3 className="text-sm font-semibold text-slate-200 mb-1">Humans from AI answers</h3>
+                <div className="text-2xl font-bold text-teal-300 tracking-tight mb-3">
+                  {(overview.mix?.human_from_ai || 0).toLocaleString()}
+                </div>
+                {(overview.aiReferrals || []).length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No visits from AI answers in this window.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {(overview.aiReferrals || []).map((r) => (
+                      <li key={r.source} className="flex justify-between text-xs">
+                        <span className="text-slate-300 capitalize">{r.source.replace(/_/g, ' ')}</span>
+                        <span className="font-mono text-slate-400">{r.count.toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
 

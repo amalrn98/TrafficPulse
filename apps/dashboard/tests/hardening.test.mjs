@@ -68,3 +68,32 @@ test('validation strips query strings and fragments from path and referer', () =
   assert.strictEqual(r.data.path, '/a/b');
   assert.strictEqual(r.data.referer, 'https://e.com/p');
 });
+
+test('validation keeps only allowlisted visitor headers and a clean utm_source', () => {
+  const r = validateIngestPayload({
+    siteId: 's1',
+    utmSource: 'ChatGPT.com',
+    visitorHeaders: {
+      'sec-fetch-mode': 'navigate',
+      'sec-ch-ua-platform': '"macOS"',
+      cookie: 'session=1',
+      authorization: 'Bearer x',
+      accept: 7,
+    },
+  });
+  assert.strictEqual(r.data.utmSource, 'chatgpt.com');
+  assert.deepStrictEqual(r.data.visitorHeaders, { 'sec-ch-ua-platform': '"macOS"', 'sec-fetch-mode': 'navigate' });
+
+  const bad = validateIngestPayload({ siteId: 's1', utmSource: '<script>' });
+  assert.strictEqual(bad.data.utmSource, undefined);
+});
+
+test('traffic mix buckets split humans by AI referral and keep unknown separate', () => {
+  const { trafficMixBucket } = jiti(resolve(root, 'src/lib/db.ts'));
+  assert.strictEqual(trafficMixBucket('human_browser', 'ai_answer'), 'human_from_ai');
+  assert.strictEqual(trafficMixBucket('human_browser', 'search'), 'human_other');
+  assert.strictEqual(trafficMixBucket('human_browser', null), 'human_other');
+  assert.strictEqual(trafficMixBucket('ai_agent', 'ai_answer'), 'ai_agent');
+  assert.strictEqual(trafficMixBucket('unknown', null), 'unknown');
+  assert.strictEqual(trafficMixBucket('something_new', null), 'unknown');
+});

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TrafficClassifier } from '@trafficpulse/classifier';
+import { knownFactsStore } from '@/lib/known-facts-store';
+import { enrichRequest } from '@/lib/enrichment';
 import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
 import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
@@ -128,8 +130,9 @@ export async function POST(req: NextRequest) {
   // 3. Schema validation & sanitization (client-supplied classification fields are discarded here)
   const validation = validateIngestPayload(
     rawBody,
-    req.headers.get('user-agent') || undefined,
-    req.headers.get('referer') || undefined
+    req.headers.get('user-agent') || undefined
+    // The transport Referer is the page that sent the beacon (or nothing for server
+    // integrations), never the visitor's referrer, so it is not used as a fallback.
   );
   if (validation.error || !validation.data) {
     logger.warn('Event rejected: schema validation failure', {
@@ -212,16 +215,29 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 7. Authoritative server-side classification
+    // 7. Server-side enrichment (ASN, reverse DNS, referral), then authoritative classification
     const classStart = performance.now();
-    const classification = TrafficClassifier.classify({
+    const facts = await knownFactsStore.get();
+    const { enrichment, network, referral } = await enrichRequest({
       userAgent: payload.userAgent,
       ip: clientIp || undefined,
-      method: payload.method,
-      path: payload.path,
-      headers: headerRecord,
-      clientSignals: payload.clientSignals,
+      referer: payload.referer,
+      utmSource: payload.utmSource,
+      siteHost: site.domain,
+      facts,
     });
+    const classification = TrafficClassifier.classify(
+      {
+        userAgent: payload.userAgent,
+        ip: clientIp || undefined,
+        method: payload.method,
+        path: payload.path,
+        headers: headerRecord,
+        clientSignals: payload.clientSignals,
+        enrichment,
+      },
+      facts
+    );
     metricsRegistry.recordClassificationLatencyMs(performance.now() - classStart);
 
     // 8. Privacy-preserving IP masking before persistence
@@ -244,7 +260,7 @@ export async function POST(req: NextRequest) {
       activityType: classification.activityType,
       verificationStatus: classification.verificationStatus,
       confidence: classification.confidence,
-      evidence: JSON.stringify(classification.reasonCodes),
+      evidence: JSON.stringify(classification.evidence),
       trafficCategory: classification.category,
       botIdentifier: classification.botIdentifier,
       actorFamily: classification.actorFamily,
@@ -257,6 +273,11 @@ export async function POST(req: NextRequest) {
       durationMs: payload.durationMs,
       clientHints: payload.clientSignals,
       isDemo: site.isDemo,
+      referralType: referral.type,
+      referralSource: referral.source,
+      asn: network.asn,
+      networkType: network.networkType,
+      scores: classification.scores,
     });
     metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
     metricsRegistry.recordIngestRequest(isDuplicate ? 'duplicate' : 'success', classification.actorType);
@@ -278,6 +299,8 @@ export async function POST(req: NextRequest) {
         verificationStatus: classification.verificationStatus,
         category: classification.category,
         confidence: classification.confidence,
+        decidedBy: classification.decidedBy,
+        referralType: referral.type,
         isDuplicate,
       },
       { status: isDuplicate ? 200 : 201, headers: corsHeaders }

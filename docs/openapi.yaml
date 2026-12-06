@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: TrafficPulse Ingestion and Analytics API
   description: High-throughput, privacy-preserving event ingestion and telemetry analytics for the agentic web.
-  version: 1.0.0
+  version: 0.1.0
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -118,6 +118,145 @@ paths:
         '204':
           description: Preflight response. `Access-Control-Allow-Origin` is present only for an allowed origin.
 
+  /api/v1/admin/known-facts:
+    get:
+      summary: List known facts
+      description: Lists stored known facts (newest first, up to 1000) and the cache status.
+      operationId: listKnownFacts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/KnownFactKind'
+        - name: enabled
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: Stored facts, cache status and the accepted kinds.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KnownFact'
+                  store:
+                    type: object
+                    properties:
+                      facts: { type: integer }
+                      invalidRows: { type: integer }
+                      loadedAt: { type: string, format: date-time, nullable: true }
+                  kinds:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KnownFactKind'
+        '400':
+          description: Unknown kind.
+        '401':
+          description: Missing or invalid admin key.
+    post:
+      summary: Create or update a known fact
+      description: >-
+        Validates the fact and stores it (an existing fact with the same kind and value is replaced and re-enabled).
+        It applies on this instance at once and on other instances within KNOWN_FACTS_REFRESH_SEC.
+        See docs/CONFIGURATION.md for the data each kind takes.
+      operationId: saveKnownFact
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, value, data]
+              properties:
+                kind:
+                  $ref: '#/components/schemas/KnownFactKind'
+                value:
+                  type: string
+                  maxLength: 200
+                  example: chat.example-ai.com
+                data:
+                  type: object
+                  example: { type: ai_answer, source: example-ai }
+                source:
+                  type: string
+                  pattern: '^[a-z0-9_.-]{1,40}$'
+                  example: admin_api
+      responses:
+        '201':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  fact:
+                    $ref: '#/components/schemas/KnownFact'
+        '400':
+          description: Invalid JSON or a fact that fails validation (for example a range wider than IPv4 /8).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid admin key.
+    patch:
+      summary: Enable or disable a known fact
+      operationId: setKnownFactEnabled
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, enabled]
+              properties:
+                id: { type: string }
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: Updated.
+        '400':
+          description: Body is not `{ id, enabled }`.
+        '401':
+          description: Missing or invalid admin key.
+        '404':
+          description: No fact with this id.
+    delete:
+      summary: Delete a known fact
+      operationId: deleteKnownFact
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted.
+        '400':
+          description: Missing id.
+        '401':
+          description: Missing or invalid admin key.
+        '404':
+          description: No fact with this id.
+
   /api/metrics:
     get:
       summary: Prometheus Metrics Exposition
@@ -192,7 +331,16 @@ components:
           example: Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)
         referer:
           type: string
-          example: https://google.com
+          description: >-
+            The visitor's previous page (document.referrer or the visitor's Referer header). Query strings and
+            fragments are removed. The ingestion request's own Referer header is ignored.
+          example: https://chatgpt.com/
+        utmSource:
+          type: string
+          maxLength: 128
+          pattern: '^[a-z0-9._-]+$'
+          description: The `utm_source` value of the visited URL, lowercased. Takes priority over the referrer for referral detection.
+          example: chatgpt.com
         statusCode:
           type: integer
           example: 200
@@ -209,7 +357,11 @@ components:
           example: 203.0.113.9
         visitorHeaders:
           type: object
-          description: Visitor request headers (`accept`, `accept-language`, `sec-ch-ua`) forwarded by a server-side integration. Used only with a valid API key.
+          description: >-
+            Visitor request headers forwarded by a server-side integration. Used only with a valid API key. Accepted
+            names: accept, accept-language, accept-encoding, sec-ch-ua, sec-ch-ua-mobile, sec-ch-ua-platform,
+            sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-user, upgrade-insecure-requests, from, via,
+            signature, signature-input, signature-agent. Values are cut to 512 characters (2048 for signature headers).
           additionalProperties:
             type: string
         clientSignals:
@@ -249,9 +401,36 @@ components:
         confidence:
           type: number
           example: 0.95
+        decidedBy:
+          type: string
+          enum: [fast_path, evidence_scoring]
+          description: Which layer decided. `fast_path` is a known fact or verified identity; `evidence_scoring` is the weighted evidence.
+          example: fast_path
+        referralType:
+          type: string
+          enum: [ai_answer, search, social, other, direct]
+          description: Where the visit came from, from `utmSource` and `referer`.
+          example: direct
         isDuplicate:
           type: boolean
           example: false
+
+    KnownFactKind:
+      type: string
+      enum: [referrer, utm_source, hosting_asn, rdns, vendor_cidr, user_agent_token, ip_cidr, asn]
+
+    KnownFact:
+      type: object
+      properties:
+        id: { type: string }
+        kind:
+          $ref: '#/components/schemas/KnownFactKind'
+        value: { type: string, example: chat.example-ai.com }
+        data: { type: object, example: { type: ai_answer, source: example-ai } }
+        source: { type: string, example: admin_api }
+        enabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     ErrorResponse:
       type: object

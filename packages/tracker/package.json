@@ -1,6 +1,6 @@
 {
   "name": "@trafficpulse/tracker",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Ultra-lightweight (<3KB) privacy-first client telemetry and behavioral sensor for TrafficPulse",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

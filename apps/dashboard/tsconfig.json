@@ -21,7 +21,8 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@trafficpulse/classifier": ["../../packages/classifier/src/index"]
+      "@trafficpulse/classifier": ["../../packages/classifier/src/index"],
+      "@trafficpulse/classifier/server": ["../../packages/classifier/src/server/index"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

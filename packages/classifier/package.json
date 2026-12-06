@@ -1,6 +1,6 @@
 {
   "name": "@trafficpulse/classifier",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Evidence-based, epistemic traffic classifier for the agentic web",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -8,17 +8,22 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./server": {
+      "types": "./dist/src/server/index.d.ts",
+      "default": "./dist/src/server/index.js"
     }
   },
   "files": [
-    "dist/src"
+    "dist/src",
+    "dist/data"
   ],
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --test dist/tests/classifier.test.js dist/tests/evaluation.test.js"
+    "test": "node --test dist/tests/*.test.js"
   },
   "keywords": [
     "bot-detection",

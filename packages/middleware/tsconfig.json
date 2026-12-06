@@ -11,8 +11,14 @@
     "forceConsistentCasingInFileNames": true,
     "baseUrl": ".",
     "paths": {
-      "@trafficpulse/classifier": ["../classifier/src/index"]
-    }
+      "@trafficpulse/classifier": [
+        "../classifier/src/index"
+      ]
+    },
+    "resolveJsonModule": true
   },
-  "include": ["src/**/*", "tests/**/*"]
+  "include": [
+    "src/**/*",
+    "tests/**/*"
+  ]
 }

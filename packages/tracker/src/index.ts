@@ -26,6 +26,10 @@ export interface CollectedTelemetry {
   path: string;
   method: string;
   userAgent: string;
+  /** document.referrer of the page view (query strings are removed by the server). */
+  referer?: string;
+  /** utm_source of the page URL, if present. */
+  utmSource?: string;
   timestamp: string;
   clientSignals: {
     webdriver: boolean;
@@ -302,6 +306,27 @@ export class TrafficPulseTracker {
     return undefined;
   }
 
+  /** The visitor's referrer for this page view, or undefined for direct visits. */
+  public static readReferrer(): string | undefined {
+    try {
+      const r = typeof document !== 'undefined' ? document.referrer : '';
+      return r ? r.slice(0, 2048) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** utm_source of the current page URL, or undefined. */
+  public static readUtmSource(): string | undefined {
+    try {
+      if (typeof location === 'undefined' || !location.search) return undefined;
+      const v = new URLSearchParams(location.search).get('utm_source');
+      return v ? v.slice(0, 128) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   public collectSignals(): CollectedTelemetry {
     const nav = typeof navigator !== 'undefined' ? navigator : ({} as Navigator);
     const win = typeof window !== 'undefined' ? window : ({} as Window);
@@ -319,6 +344,8 @@ export class TrafficPulseTracker {
       path: typeof location !== 'undefined' ? location.pathname : '/',
       method: 'GET',
       userAgent: nav.userAgent || '',
+      referer: TrafficPulseTracker.readReferrer(),
+      utmSource: TrafficPulseTracker.readUtmSource(),
       timestamp: new Date().toISOString(),
       clientSignals: {
         webdriver,

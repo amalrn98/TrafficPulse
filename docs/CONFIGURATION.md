@@ -21,6 +21,12 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `RETENTION_DAYS` | Number | `90` | Automatic data retention lifecycle limit in days. Events older than this are purged. |
 | `PORT` | Number | `3000` | HTTP port on which the dashboard server listens. |
 | `NODE_ENV` | String | `development` | Runtime environment (`production`, `development`, or `test`). |
+| `ASN_DB_PATH` | String | `data/asn/ip2asn-combined.tsv.gz` | Path to the iptoasn.com IP-to-ASN table (gzipped or plain TSV), relative to the working directory. Used for datacenter, VPN and residential IP detection. Without it, network type is `unknown` and those signals are skipped. |
+| `ASN_DB_URL` | String | `https://iptoasn.com/data/ip2asn-combined.tsv.gz` | Where to download the table from. |
+| `ASN_DB_AUTO_DOWNLOAD` | Boolean | `true` | When the table is missing, download it once in the background on first start. Set `false` for air-gapped installs and run `node scripts/refresh-asn-db.mjs` instead (for example from a daily cron job). The server re-reads the file within 10 minutes of it changing. |
+| `RDNS_ENABLED` | Boolean | `true` | Forward-confirmed reverse DNS for declared crawlers that publish it. Set `false` if the server cannot make DNS queries. |
+| `RDNS_TIMEOUT_MS` | Number | `300` | Timeout for each reverse and forward DNS lookup. Results are cached for 24 hours (failures for 1 hour). |
+| `KNOWN_FACTS_REFRESH_SEC` | Number | `60` | How often each instance re-reads the known-facts table. Changes made through the admin API apply on the receiving instance at once. |
 
 ## Middleware Configuration
 
@@ -52,3 +58,26 @@ Attributes accepted by the `<script>` tag or constructor options for `TrafficPul
 | `data-enable-behavior` | Boolean | `false` | Opt-in to mouse/scroll entropy and WebGL telemetry (GDPR/ePrivacy compliant). |
 | `data-disable-biometrics` | Boolean | `true` | *Deprecated alias* for backward compatibility. |
 
+
+## Known facts
+
+Known facts are the classifier's first layer: referrer hosts, `utm_source` values, hosting networks, reverse-DNS rules, vendor IP ranges and approved identifiers. The bundled defaults live in `packages/classifier/src/facts/defaults.ts`. Facts stored in the database are merged over them and apply without a release.
+
+Manage them with the admin API (needs `ADMIN_API_KEY`):
+
+```bash
+curl -X POST https://analytics.example.com/api/v1/admin/known-facts \
+  -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"kind":"referrer","value":"chat.example-ai.com","data":{"type":"ai_answer","source":"example-ai"}}'
+```
+
+| Kind | Value | Data |
+| :--- | :--- | :--- |
+| `referrer` | hostname | `type` (`ai_answer`, `search`, `social`), `source` |
+| `utm_source` | lowercase value | `type`, `source` |
+| `hosting_asn` | AS number | `kind` (`cloud`, `hosting`, `vpn_proxy`), optional `org` |
+| `rdns` | bot identifier, for example `Googlebot` | `actorFamily`, `suffixes` (for example `[".googlebot.com"]`) |
+| `vendor_cidr` | CIDR range | `actorFamily` |
+| `user_agent_token`, `ip_cidr`, `asn` | token, CIDR or AS number | `actorType`, `actorName`, optional `actorFamily` and `intent` |
+
+Every fact is validated before it is stored. Ranges broader than IPv4 /8 or IPv6 /16 and User-Agent tokens shorter than 4 characters are refused. `PATCH` with `{ id, enabled }` turns a fact off; `DELETE ?id=` removes it.

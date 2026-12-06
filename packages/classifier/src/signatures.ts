@@ -190,6 +190,62 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.95,
   },
   {
+    pattern: /claude-user/i,
+    identifier: 'Claude-User',
+    category: 'ai_agent',
+    actorFamily: 'Anthropic',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /claude-searchbot/i,
+    identifier: 'Claude-SearchBot',
+    category: 'ai_agent',
+    actorFamily: 'Anthropic',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /perplexity-user/i,
+    identifier: 'Perplexity-User',
+    category: 'ai_agent',
+    actorFamily: 'Perplexity',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /mistralai-user/i,
+    identifier: 'MistralAI-User',
+    category: 'ai_agent',
+    actorFamily: 'Mistral',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /meta-externalfetcher/i,
+    identifier: 'Meta-ExternalFetcher',
+    category: 'ai_agent',
+    actorFamily: 'Meta',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /google-cloudvertexbot/i,
+    identifier: 'Google-CloudVertexBot',
+    category: 'ai_agent',
+    actorFamily: 'Google',
+    intent: 'rag_inference',
+    confidence: 0.97,
+  },
+  {
+    pattern: /ai2bot/i,
+    identifier: 'AI2Bot',
+    category: 'llm_training',
+    actorFamily: 'GenericCrawler',
+    intent: 'pre_training',
+    confidence: 0.97,
+  },
+  {
     pattern: /autogpt|langchain|crewai|browser-use|multion|llamaindex/i,
     identifier: 'Autonomous-Agent-Swarm',
     category: 'ai_agent',
@@ -260,6 +316,23 @@ export const BOT_RULES: BotRule[] = [
 
   // ==========================================
   // 4. GENERIC SCRAPERS, HEADLESS AUTOMATION & LIBS
+  {
+    pattern: /googleother/i,
+    identifier: 'GoogleOther',
+    category: 'search_engine',
+    actorFamily: 'Google',
+    intent: 'seo_index',
+    confidence: 0.97,
+  },
+  {
+    pattern: /petalbot/i,
+    identifier: 'PetalBot',
+    category: 'search_engine',
+    actorFamily: 'GenericCrawler',
+    intent: 'seo_index',
+    confidence: 0.95,
+  },
+
   // ==========================================
   {
     pattern: /headlesschrome/i,

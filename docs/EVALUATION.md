@@ -26,12 +26,16 @@ Confidence values in TrafficPulse are heuristic scores, not calibrated probabili
 
 | Evidence Tier | Max Confidence | Justification |
 |:---|:---|:---|
-| CIDR-verified identity | 0.95 | Network origin confirmed against published ranges |
-| Signature match, no CIDR | 0.75 | Declared identity only; User-Agent can be forged |
-| Signature match, IP outside CIDRs | 0.55 | Claimed identity conflicts with network origin |
-| Behavioral inference only | 0.85-0.90 | Client-side signals can be fabricated |
-| Header anomaly heuristic | 0.75 | Correlative, not definitive |
-| Empty or unrecognized | 0.30-0.40 | Minimal evidence |
+| Declared identity verified by IP range or reverse DNS | 0.95 | Network origin confirmed against the vendor's published data |
+| Approved identifier (stored fact) | 0.90 | A person approved it, but the request is not otherwise verified |
+| Approved IP range or AS number | 0.80 | Network-level fact; other clients can share the network |
+| Evidence scoring, no declared identity | 0.90 | Several independent signals agree |
+| Signature match, not checked / scored claim | 0.75 | Declared identity only; User-Agent can be forged |
+| Signature match, IP outside the vendor's ranges or reverse DNS failed | 0.55 | Claimed identity conflicts with network origin |
+| Scores too close to call (`unknown`) | 0.40 | The evidence does not separate the classes |
+| Empty or unrecognized request | 0.30 | Minimal evidence |
+
+For evidence scoring, confidence is the top class's score, capped by the tier above. The weights in `packages/classifier/src/scoring/evidence.ts` are set by hand. They will be replaced by measured values once labeled traffic exists (Phase 2 and Phase 4).
 
 Confidence never exceeds what the evidence tier allows. High confidence does not mean statistical calibration.
 

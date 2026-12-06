@@ -1,5 +1,5 @@
-import { TrafficClassifier, ClassificationResult } from '@trafficpulse/classifier';
-import { dispatchEventWithRetry, pickVisitorHeaders } from './dispatch';
+import { TrafficClassifier, ClassificationResult, CLASSIFIER_VERSION } from '@trafficpulse/classifier';
+import { dispatchEventWithRetry, pickVisitorHeaders, pickUtmSource } from './dispatch';
 
 export interface CloudflareWorkerOptions {
   siteId: string;
@@ -41,7 +41,7 @@ export function trafficPulseWorker(
         confidenceType: 'heuristic',
         evidence: [],
         reasonCodes: [],
-        classifierVersion: '1.0.0',
+        classifierVersion: CLASSIFIER_VERSION,
         classifiedAt: new Date().toISOString(),
         category: 'generic_bot',
         actorFamily: 'Unknown',
@@ -72,6 +72,7 @@ export function trafficPulseWorker(
         referer: request.headers.get('referer') || undefined,
         clientIp: ip || undefined,
         visitorHeaders: pickVisitorHeaders((n) => request.headers.get(n) || undefined),
+        utmSource: pickUtmSource(request.url),
         timestamp: new Date().toISOString(),
       };
 

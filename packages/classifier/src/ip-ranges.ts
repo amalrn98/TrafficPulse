@@ -1,11 +1,13 @@
 import { ActorFamily } from './types';
 
-import { readFileSync, existsSync } from 'fs';
-import { join } from 'path';
+// Imported statically so every bundler (Next.js, Workers, esbuild) includes the data.
+// Reading it from disk at runtime failed inside bundled servers, which silently
+// turned IP verification off.
+import ipRangeData from '../data/ip-ranges.json';
 
 /**
  * CIDR blocks and IP ranges for major crawler and AI organizations.
- * Data is loaded from packages/classifier/data/ip-ranges.json.
+ * Data lives in packages/classifier/data/ip-ranges.json.
  * Refresh the data file with: node scripts/refresh-ip-ranges.mjs
  */
 export interface ProviderRangeInfo {
@@ -28,43 +30,21 @@ interface IpRangeDataFile {
   }>;
 }
 
-function loadVerifiedNetworks(): Record<string, ProviderRangeInfo> {
-  const candidatePaths = [
-    join(__dirname, '..', '..', 'data', 'ip-ranges.json'),
-    join(__dirname, '..', 'data', 'ip-ranges.json'),
-    join(process.cwd(), 'packages', 'classifier', 'data', 'ip-ranges.json'),
-    join(process.cwd(), 'data', 'ip-ranges.json'),
-  ];
-
-  for (const p of candidatePaths) {
-    if (existsSync(p)) {
-      try {
-        const raw = readFileSync(p, 'utf-8');
-        const data: IpRangeDataFile = JSON.parse(raw);
-        const result: Record<string, ProviderRangeInfo> = {};
-        for (const [key, vendor] of Object.entries(data.vendors)) {
-          result[key] = {
-            actorFamily: vendor.actorFamily as ActorFamily,
-            organization: vendor.organization,
-            cidrs: vendor.cidrs,
-            source: vendor.sourceUrl,
-            lastUpdated: vendor.fetchedAt,
-          };
-        }
-        return result;
-      } catch {
-        // Continue fallback search
-      }
-    }
+function loadVerifiedNetworks(data: IpRangeDataFile): Record<string, ProviderRangeInfo> {
+  const result: Record<string, ProviderRangeInfo> = {};
+  for (const [key, vendor] of Object.entries(data.vendors || {})) {
+    result[key] = {
+      actorFamily: vendor.actorFamily as ActorFamily,
+      organization: vendor.organization,
+      cidrs: vendor.cidrs,
+      source: vendor.sourceUrl,
+      lastUpdated: vendor.fetchedAt,
+    };
   }
-
-  // Fail safe: with no range data nothing can be "verified". Stale or hand-written
-  // fallback ranges would mark arbitrary traffic as verified, so none are shipped.
-  console.warn('[trafficpulse/classifier] ip-ranges.json not found; IP verification is disabled');
-  return {};
+  return result;
 }
 
-export const VERIFIED_NETWORKS: Record<string, ProviderRangeInfo> = loadVerifiedNetworks();
+export const VERIFIED_NETWORKS: Record<string, ProviderRangeInfo> = loadVerifiedNetworks(ipRangeData as IpRangeDataFile);
 
 /**
  * Parses an IPv4 string into a 32-bit unsigned integer.

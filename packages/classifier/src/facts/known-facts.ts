@@ -1,0 +1,216 @@
+import { ActorFamily } from '../types';
+import { BOT_RULES, BotRule } from '../signatures';
+import { VERIFIED_NETWORKS, matchIpToCidrs } from '../ip-ranges';
+import {
+  DEFAULT_HOSTING_ASNS,
+  DEFAULT_RDNS,
+  DEFAULT_REFERRERS,
+  DEFAULT_UTM_SOURCES,
+} from './defaults';
+import {
+  ApprovedIdentifierFact,
+  HostingAsnFact,
+  KnownFactsInput,
+  RdnsFact,
+  ReferrerFact,
+  UtmFact,
+} from './types';
+
+const MAX_TOKEN_LENGTH = 200;
+
+/**
+ * An immutable, indexed set of known facts used by the classifier.
+ *
+ * Build one with KnownFacts.defaults() (bundled data only) or merge database facts on
+ * top with defaults().merge(input). The classifier only reads from it, so a server can
+ * swap in a new snapshot at any time without locking.
+ */
+export class KnownFacts {
+  readonly botRules: readonly BotRule[];
+  readonly referrers: readonly ReferrerFact[];
+  readonly rdns: readonly RdnsFact[];
+  readonly identifiers: readonly ApprovedIdentifierFact[];
+  readonly vendorCidrs: Readonly<Partial<Record<ActorFamily, readonly string[]>>>;
+
+  private readonly referrerByHost: Map<string, ReferrerFact>;
+  private readonly utmByValue: Map<string, UtmFact>;
+  private readonly hostingByAsn: Map<number, HostingAsnFact>;
+  private readonly rdnsByIdentifier: Map<string, RdnsFact>;
+  private readonly uaTokens: ApprovedIdentifierFact[];
+  private readonly cidrIdentifiers: ApprovedIdentifierFact[];
+  private readonly asnIdentifiers: Map<number, ApprovedIdentifierFact>;
+
+  private constructor(
+    private readonly input: Required<KnownFactsInput>,
+    botRules: BotRule[]
+  ) {
+    this.botRules = botRules;
+    this.referrers = input.referrers;
+    this.rdns = input.rdns;
+    this.identifiers = input.identifiers;
+    this.vendorCidrs = input.vendorCidrs;
+
+    this.referrerByHost = new Map();
+    for (const r of input.referrers) this.referrerByHost.set(normalizeHost(r.domain), r);
+
+    this.utmByValue = new Map();
+    for (const u of input.utmSources) this.utmByValue.set(u.value.trim().toLowerCase(), u);
+
+    this.hostingByAsn = new Map();
+    for (const h of input.hostingAsns) this.hostingByAsn.set(h.asn, h);
+
+    this.rdnsByIdentifier = new Map();
+    for (const rule of input.rdns) {
+      for (const id of rule.identifiers) this.rdnsByIdentifier.set(id.toLowerCase(), rule);
+    }
+
+    this.uaTokens = [];
+    this.cidrIdentifiers = [];
+    this.asnIdentifiers = new Map();
+    for (const f of input.identifiers) {
+      if (f.kind === 'user_agent_token') {
+        const token = f.value.trim().toLowerCase();
+        if (token.length >= 3 && token.length <= MAX_TOKEN_LENGTH) this.uaTokens.push({ ...f, value: token });
+      } else if (f.kind === 'ip_cidr') {
+        this.cidrIdentifiers.push(f);
+      } else if (f.kind === 'asn') {
+        const asn = parseAsn(f.value);
+        if (asn !== null) this.asnIdentifiers.set(asn, f);
+      }
+    }
+  }
+
+  /** Bundled facts only. */
+  static defaults(): KnownFacts {
+    return new KnownFacts(
+      {
+        referrers: [...DEFAULT_REFERRERS],
+        utmSources: [...DEFAULT_UTM_SOURCES],
+        rdns: [...DEFAULT_RDNS],
+        hostingAsns: [...DEFAULT_HOSTING_ASNS],
+        identifiers: [],
+        vendorCidrs: {},
+      },
+      [...BOT_RULES]
+    );
+  }
+
+  /**
+   * Returns a new snapshot with extra facts added. Later facts override earlier ones
+   * with the same key (referrer domain, utm value, ASN or rDNS identifier).
+   */
+  merge(extra: KnownFactsInput): KnownFacts {
+    const vendorCidrs: Partial<Record<ActorFamily, string[]>> = {};
+    for (const [family, cidrs] of Object.entries(this.input.vendorCidrs)) {
+      vendorCidrs[family as ActorFamily] = [...(cidrs || [])];
+    }
+    for (const [family, cidrs] of Object.entries(extra.vendorCidrs || {})) {
+      const key = family as ActorFamily;
+      vendorCidrs[key] = [...(vendorCidrs[key] || []), ...(cidrs || [])];
+    }
+    return new KnownFacts(
+      {
+        referrers: [...this.input.referrers, ...(extra.referrers || [])],
+        utmSources: [...this.input.utmSources, ...(extra.utmSources || [])],
+        rdns: [...this.input.rdns, ...(extra.rdns || [])],
+        hostingAsns: [...this.input.hostingAsns, ...(extra.hostingAsns || [])],
+        identifiers: [...this.input.identifiers, ...(extra.identifiers || [])],
+        vendorCidrs,
+      },
+      [...this.botRules]
+    );
+  }
+
+  /** Finds the referrer fact for a hostname, checking parent domains too. */
+  referrerForHost(host: string): ReferrerFact | undefined {
+    let h = normalizeHost(host);
+    while (h) {
+      const hit = this.referrerByHost.get(h);
+      if (hit) return hit;
+      const dot = h.indexOf('.');
+      if (dot === -1) return undefined;
+      h = h.slice(dot + 1);
+      if (!h.includes('.')) return undefined; // never match a bare TLD
+    }
+    return undefined;
+  }
+
+  utmFact(value: string): UtmFact | undefined {
+    return this.utmByValue.get(value.trim().toLowerCase());
+  }
+
+  hostingAsn(asn: number | undefined): HostingAsnFact | undefined {
+    return asn === undefined ? undefined : this.hostingByAsn.get(asn);
+  }
+
+  rdnsRuleFor(identifier: string | undefined): RdnsFact | undefined {
+    return identifier ? this.rdnsByIdentifier.get(identifier.toLowerCase()) : undefined;
+  }
+
+  /**
+   * Checks the bundled vendor IP ranges plus any ranges added at runtime.
+   */
+  matchVendorRange(ip: string | undefined, family: ActorFamily): { matches: boolean; matchedCidr?: string; published: boolean } {
+    const bundled = VERIFIED_NETWORKS[family]?.cidrs || [];
+    const extra = this.vendorCidrs[family] || [];
+    const all = extra.length ? [...bundled, ...extra] : bundled;
+    if (!ip || all.length === 0) return { matches: false, published: all.length > 0 };
+    return { ...matchIpToCidrs(ip, all), published: true };
+  }
+
+  /**
+   * Finds which vendor's published range contains this IP, if any. Used to spot
+   * undeclared traffic from an AI vendor's network (for example a browser-based agent
+   * that sends a normal Chrome User-Agent).
+   */
+  vendorFamilyForIp(ip: string | undefined): { family: ActorFamily; matchedCidr: string } | undefined {
+    if (!ip) return undefined;
+    const families = new Set<ActorFamily>([
+      ...(Object.values(VERIFIED_NETWORKS).map((n) => n.actorFamily) as ActorFamily[]),
+      ...(Object.keys(this.vendorCidrs) as ActorFamily[]),
+    ]);
+    for (const family of families) {
+      const m = this.matchVendorRange(ip, family);
+      if (m.matches && m.matchedCidr) return { family, matchedCidr: m.matchedCidr };
+    }
+    return undefined;
+  }
+
+  /** Approved identifiers that match this request, most specific kind first. */
+  matchIdentifiers(ua: string, ip: string | undefined, asn: number | undefined): ApprovedIdentifierFact[] {
+    const hits: ApprovedIdentifierFact[] = [];
+    if (ip) {
+      for (const f of this.cidrIdentifiers) {
+        if (matchIpToCidrs(ip, [f.value]).matches) hits.push(f);
+      }
+    }
+    if (ua) {
+      const lower = ua.toLowerCase();
+      for (const f of this.uaTokens) {
+        if (lower.includes(f.value)) hits.push(f);
+      }
+    }
+    if (asn !== undefined) {
+      const f = this.asnIdentifiers.get(asn);
+      if (f) hits.push(f);
+    }
+    return hits;
+  }
+}
+
+function normalizeHost(host: string): string {
+  return host.trim().toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+}
+
+export function parseAsn(value: string | number): number | null {
+  const n = typeof value === 'number' ? value : Number(String(value).trim().replace(/^as/i, ''));
+  return Number.isInteger(n) && n > 0 && n < 4294967296 ? n : null;
+}
+
+let defaultFacts: KnownFacts | undefined;
+
+/** Shared default snapshot (built once). */
+export function getDefaultKnownFacts(): KnownFacts {
+  if (!defaultFacts) defaultFacts = KnownFacts.defaults();
+  return defaultFacts;
+}

@@ -97,6 +97,17 @@
     return undefined;
   }
 
+  function readReferrer() {
+    try { return document.referrer ? document.referrer.slice(0, 2048) : undefined; } catch(e) { return undefined; }
+  }
+
+  function readUtmSource() {
+    try {
+      var m = /[?&]utm_source=([^&#]*)/.exec(location.search || '');
+      return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).slice(0, 128) : undefined;
+    } catch(e) { return undefined; }
+  }
+
   function collect() {
     var nav = navigator || {};
     var scr = screen || {};
@@ -106,6 +117,8 @@
       path: location.pathname || '/',
       method: 'GET',
       userAgent: nav.userAgent || '',
+      referer: readReferrer(),
+      utmSource: readUtmSource(),
       timestamp: new Date().toISOString(),
       clientSignals: {
         webdriver: !!nav.webdriver,

@@ -35,3 +35,8 @@ Thumbs.db
 .idea/
 .vscode/
 coverage/
+
+# Downloaded data (ASN table, model weights)
+data/asn/
+apps/dashboard/data/asn/
+models/cache/

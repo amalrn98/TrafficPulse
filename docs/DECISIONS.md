@@ -33,3 +33,23 @@ This document records architectural decisions, trade-offs, and defaults adopted 
 - **Context**: Express consumers use CommonJS require(). Next.js and Cloudflare Workers use ESM import.
 - **Decision**: The middleware package ships a single CJS build (the TypeScript compiler outputs CommonJS via module: CommonJS in tsconfig). This works for both require() (CJS) and bundlers that resolve the exports map (ESM consumers bundled by webpack/turbopack/esbuild). A true dual ESM/CJS build requires additional tooling (tsup or esbuild) which adds build complexity. Current approach is documented as CJS-only for Node environments; bundlers handle ESM consumers automatically.
 - **Status**: Accepted (Phase 1). Full dual build deferred to Phase 8 when changesets and build tooling are established.
+
+### DEC-007: Evidence Scoring Before a Learned Model
+- **Context**: The first classifier stopped at the first matching rule, so one weak signal could decide the label and conflicting signals were never weighed.
+- **Decision**: Keep a fast path for known facts and verified identities. Everything else goes through weighted evidence scoring with a softmax over five classes, a 0.60 minimum score and a 0.15 margin before a label is given. The weights are hand-set and every signal is listed in the event's evidence, so the decision can be read and audited. The decision model (Layer 4) replaces the hand-set weights once labeled traffic exists.
+- **Status**: Accepted (Phase 1).
+
+### DEC-008: Offline ASN Table from iptoasn.com
+- **Context**: Datacenter versus residential detection needs an IP-to-ASN lookup on every request. Online lookup services add latency, cost and a third party that sees visitor IPs.
+- **Decision**: Use the public-domain iptoasn.com combined table, loaded in memory and searched with a binary search. It is downloaded on first start (or by `scripts/refresh-asn-db.mjs`), checked for size before it replaces the old copy, and not committed to the repository. Network type comes from a list of hosting and VPN AS numbers that can be extended through known facts. Without the table, network signals are skipped rather than guessed.
+- **Status**: Accepted (Phase 1).
+
+### DEC-009: Server-Side Referral Detection
+- **Context**: "Humans from AI answers" needs the visitor's referrer and `utm_source`. The ingestion request's own `Referer` header belongs to the page that sent the beacon, not to the visitor's previous page.
+- **Decision**: The browser sensor and middleware send the visitor's referrer and `utm_source` in the payload. The server ignores the transport `Referer` header. `utm_source` wins over the referrer host, the referrer host is matched against known facts with a parent-domain walk, and navigation within the same site counts as direct.
+- **Status**: Accepted (Phase 1).
+
+### DEC-010: Known Facts in the Database, Defaults in Code
+- **Context**: New AI products, referrer domains and crawler ranges appear faster than releases.
+- **Decision**: Bundled defaults stay in code so the classifier works with no database. Facts stored in the `KnownFact` table are validated row by row, merged over the defaults and reloaded every 60 seconds. Invalid rows are skipped and counted, never applied. Overly broad facts (ranges wider than IPv4 /8 or IPv6 /16, short User-Agent tokens) are refused.
+- **Status**: Accepted (Phase 1).
