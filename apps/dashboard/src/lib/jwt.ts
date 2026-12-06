@@ -50,6 +50,11 @@ export async function verifyJwt(token: string, keys: KeySource, check: JwtCheck)
   if (!alg) throw new Error(`jwt: algorithm ${String(header.alg)} not allowed`);
   const key = await keys.getKey(header.kid);
   if (!key) throw new Error('jwt: unknown key');
+  // The header picks the algorithm, so the key must be of the matching type: an EC key is never
+  // used for RS256, and ES256 needs a P-256 key.
+  const type = key.asymmetricKeyType;
+  const keyFits = alg.ec ? type === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1' : alg.pss ? type === 'rsa' || type === 'rsa-pss' : type === 'rsa';
+  if (!keyFits) throw new Error(`jwt: key does not match algorithm ${String(header.alg)}`);
   const data = Buffer.from(`${parts[0]}.${parts[1]}`);
   const sig = b64url(parts[2]);
   const ok = crypto.verify(
@@ -94,6 +99,8 @@ export class JwksKeySource implements KeySource {
     for (const k of jwks.keys || []) {
       if (k.use && k.use !== 'sig') continue;
       if (k.kty !== 'RSA' && k.kty !== 'EC') continue;
+      // A key the provider pinned to an algorithm this verifier does not accept is never used.
+      if (k.alg && !ALGS[k.alg]) continue;
       try {
         const obj = crypto.createPublicKey({ key: k as crypto.JsonWebKey, format: 'jwk' });
         next.set(k.kid || '', obj);

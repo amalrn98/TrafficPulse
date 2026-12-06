@@ -76,6 +76,8 @@ test('jwt: RS256 and ES256 verify; wrong key, issuer, audience, expiry and alg n
   await assert.rejects(verifyJwt(sign(good({ aud: 'other' }), rsa.privateKey), ks, chk), /audience/);
   await assert.rejects(verifyJwt(sign(good({ exp: now() - 3600 }), rsa.privateKey), ks, chk), /expired/);
   await assert.rejects(verifyJwt(sign(good(), rsa.privateKey, 'nope'), ks, chk), /unknown key/);
+  // A header naming RS256 with the EC key's id is refused before any signature check.
+  await assert.rejects(verifyJwt(sign(good(), ec.privateKey, 'k2', 'ES256').replace(/^[^.]+/, Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k2' })).toString('base64url')), ks, chk), /does not match/);
   const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify(good())).toString('base64url')}.`;
   await assert.rejects(verifyJwt(none, ks, chk), /not allowed/);
   const hs = `${Buffer.from('{"alg":"HS256","kid":"k1"}').toString('base64url')}.${Buffer.from(JSON.stringify(good())).toString('base64url')}.abc`;

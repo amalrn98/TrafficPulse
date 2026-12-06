@@ -100,7 +100,9 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
   // only about requests the fast path and hard evidence left open, and never blocks ingestion:
   // an error or a timeout leaves the evidence-scoring label.
   const decision = getDecisionConfig();
-  if (decision && classification.decidedBy === 'evidence_scoring') {
+  // A retry of an event already stored is dropped as a duplicate below, so the model is not
+  // asked (a remote model is billed per call and receives visitor data).
+  if (decision && classification.decidedBy === 'evidence_scoring' && !(idempotencyKey && (await dbStore.hasEvent(site.id, idempotencyKey)))) {
     const input = buildDecisionInput(meta, facts, { networkType: network.networkType });
     if (!input.hardEvidence) {
       const ctl = new AbortController();

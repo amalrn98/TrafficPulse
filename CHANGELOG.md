@@ -7,6 +7,16 @@ See [Conventional Commits](https://www.conventionalcommits.org/) for commit guid
 
 First public version. Versions start at 0.1.0 rather than 1.0.0 because the classifier has not been measured on real labeled traffic yet. Until 1.0.0, a minor version can contain breaking changes.
 
+### Final review fixes
+- Sessions: an event's session lookup, the event link and the session revision now run under one lock (and one Postgres advisory lock), so two events of a new visit can no longer create two sessions. Events without an IP get their own session key.
+- Ingestion API: requests with an API key are no longer counted against the per-IP limit before the key is checked; invalid keys still are. The middleware retries a 429, waiting for Retry-After up to 5 seconds.
+- Review queue: approving an item checks that it belongs to one of the caller's sites, and approving a user agent, ASN or TLS fact needs `facts:write`.
+- Middleware: `/robots.txt` is no longer ignored by default, since crawlers read it first.
+- Pipeline: a retried event with the same idempotency key does not call the decision model again.
+- Tracker: a single-page app view is flushed before a back navigation, and later views send their own path and no referrer.
+- SSO: a JWT is refused when its key type does not match the header algorithm; JWKS keys pinned to an algorithm this verifier does not accept are skipped.
+- Alerts: webhook URLs on NAT64 (64:ff9b::), site-local (fec0::/10) and IPv4-compatible (::a.b.c.d) addresses are refused.
+
 ### Phase 4
 
 - **classifier (real-agent run 2)**: Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) are hosting networks; network names with "clouds" or "cdn" plus digits count as hosting; the bare `node` and `undici` User-Agents are script HTTP clients. No weights changed (DEC-045, docs/REAL_AGENT_RUNS.md).

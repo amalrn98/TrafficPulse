@@ -34,10 +34,10 @@ export interface NextFetchEventLike {
  * Strictly fail-open: any classifier error or network failure will never break the host site.
  */
 export function withTrafficPulse(options: NextMiddlewareOptions) {
+  // /robots.txt is reported: a fetch of it is session evidence for a crawler.
   const ignored = options.ignoredPaths || [
     '/_next',
     '/favicon.ico',
-    '/robots.txt',
     '/sitemap.xml',
     '/api/v1/events',
   ];

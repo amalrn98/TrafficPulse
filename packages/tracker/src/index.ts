@@ -65,6 +65,10 @@ export class TrafficPulseTracker {
   private clickWithoutPointer: boolean = false;
   private lastPointerType: string | undefined;
   private hasDispatched: boolean = false;
+  /** Path of the page view being measured; kept so an SPA view can be sent after the URL changed. */
+  private pagePath: string | undefined = typeof location !== 'undefined' ? location.pathname : undefined;
+  /** document.referrer belongs to the first page view only; later SPA views come from this site. */
+  private isFirstView: boolean = true;
   private currentIdempotencyKey: string = '';
   private isDestroyed: boolean = false;
   private origPushState?: typeof history.pushState;
@@ -257,9 +261,7 @@ export class TrafficPulseTracker {
     if (origPushState && typeof history !== 'undefined') {
       this.origPushState = origPushState;
       const wrapper = (...args: Parameters<typeof history.pushState>) => {
-        // Send the page view being left if its beacon has not gone out yet. This runs before
-        // pushState, while location still shows that page. (On popstate the URL has already
-        // changed, so an unsent view there is still dropped.)
+        // Send the page view being left if its beacon has not gone out yet.
         if (!this.hasDispatched && !this.isDestroyed) this.flush();
         origPushState.apply(history, args);
         this.handleSpaNavigation();
@@ -269,6 +271,8 @@ export class TrafficPulseTracker {
     }
 
     const popstateHandler = () => {
+      // The URL has already changed; pagePath still names the page being left.
+      if (!this.hasDispatched && !this.isDestroyed) this.flush();
       this.handleSpaNavigation();
     };
     this.addTrackedListener(window, 'popstate', popstateHandler);
@@ -276,6 +280,8 @@ export class TrafficPulseTracker {
 
   private handleSpaNavigation(): void {
     this.hasDispatched = false;
+    this.isFirstView = false;
+    this.pagePath = typeof location !== 'undefined' ? location.pathname : undefined;
     this.startTime = Date.now();
     this.mouseCoords = [];
     this.scrollDeltas = [];
@@ -438,10 +444,10 @@ export class TrafficPulseTracker {
     return {
       siteId: this.config.siteId,
       idempotencyKey: this.currentIdempotencyKey,
-      path: typeof location !== 'undefined' ? location.pathname : '/',
+      path: this.pagePath ?? (typeof location !== 'undefined' ? location.pathname : '/'),
       method: 'GET',
       userAgent: nav.userAgent || '',
-      referer: TrafficPulseTracker.readReferrer(),
+      referer: this.isFirstView ? TrafficPulseTracker.readReferrer() : undefined,
       utmSource: TrafficPulseTracker.readUtmSource(),
       timestamp: new Date().toISOString(),
       clientSignals: {
