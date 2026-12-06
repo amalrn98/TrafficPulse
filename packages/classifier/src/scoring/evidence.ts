@@ -101,14 +101,12 @@ function isChromiumUa(ua: string): boolean {
 }
 
 /**
- * True when the pointer path looks scripted: nearly straight, or moving at an almost constant
- * speed. People rarely do either over five or more samples. Needs the behavior fields.
+ * True when the pointer moves at an almost constant speed (variation 0.15 or less over five or
+ * more samples), which a person rarely does. Needs the behavior fields. Path straightness is
+ * recorded but not used: a person's first aimed movement is often nearly straight.
  */
 export function hasScriptedPointer(cs: ClientTelemetrySignals | undefined): boolean {
-  if (!cs) return false;
-  const straight = cs.pointerStraightness !== undefined && cs.pointerStraightness >= 0.97;
-  const even = cs.pointerSpeedCv !== undefined && cs.pointerSpeedCv <= 0.15;
-  return straight || even;
+  return !!cs && cs.pointerSpeedCv !== undefined && cs.pointerSpeedCv <= 0.15;
 }
 
 /** True when the client signals show real interaction (pointer movement with variety, and not a scripted path). */
@@ -242,7 +240,7 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
       items.push({ id: 'desktop_chrome_without_plugins', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.desktopChromeNoPlugins, actorFamily: 'HeadlessBrowser' });
     }
     if (hasScriptedPointer(cs)) {
-      items.push({ id: 'pointer_path_scripted', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.scriptedPointerPath, detail: `straightness=${cs.pointerStraightness},speed_cv=${cs.pointerSpeedCv}` });
+      items.push({ id: 'pointer_path_scripted', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.scriptedPointerPath, detail: `speed_cv=${cs.pointerSpeedCv}` });
     }
     if (cs.clickWithoutPointer === true) {
       items.push({ id: 'click_without_pointer_path', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.clickWithoutPointerPath });

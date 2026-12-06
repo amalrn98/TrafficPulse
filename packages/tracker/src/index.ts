@@ -63,6 +63,7 @@ export class TrafficPulseTracker {
   private scrollDeltas: number[] = [];
   private interactionCount: number = 0;
   private clickWithoutPointer: boolean = false;
+  private lastPointerType: string | undefined;
   private hasDispatched: boolean = false;
   private currentIdempotencyKey: string = '';
   private isDestroyed: boolean = false;
@@ -193,10 +194,18 @@ export class TrafficPulseTracker {
     // Interaction listeners (only if behavior is enabled)
     if (this.isBehaviorEnabled()) {
       // Mouse movement (throttled to 20 samples maximum)
+      // Touch and pen taps send compatibility mouse events: they are not a pointer path, so they
+      // are not sampled and do not count as a click without a path.
+      const pointerHandler = (e: Event) => {
+        this.lastPointerType = (e as PointerEvent).pointerType;
+      };
+      this.addTrackedListener(window, 'pointermove', pointerHandler, { passive: true, capture: true });
+      this.addTrackedListener(window, 'pointerdown', pointerHandler, { passive: true, capture: true });
+
       const mouseHandler = (e: Event) => {
         const me = e as MouseEvent;
         this.interactionCount++;
-        if (this.mouseCoords.length < 20) {
+        if (this.mouseCoords.length < 20 && this.isMousePointer()) {
           this.mouseCoords.push({ x: me.clientX, y: me.clientY, t: Date.now() });
         }
       };
@@ -204,7 +213,7 @@ export class TrafficPulseTracker {
 
       // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it.
       const clickHandler = (e: Event) => {
-        if ((e as MouseEvent).detail > 0 && this.mouseCoords.length < 2) this.clickWithoutPointer = true;
+        if ((e as MouseEvent).detail > 0 && this.isMousePointer() && this.mouseCoords.length < 2) this.clickWithoutPointer = true;
       };
       this.addTrackedListener(window, 'click', clickHandler, { passive: true });
 
@@ -264,6 +273,7 @@ export class TrafficPulseTracker {
     this.scrollDeltas = [];
     this.interactionCount = 0;
     this.clickWithoutPointer = false;
+    this.lastPointerType = undefined;
     this.currentIdempotencyKey = this.generateIdempotencyKey();
 
     setTimeout(() => {
@@ -326,6 +336,11 @@ export class TrafficPulseTracker {
     const mean = speeds.reduce((a, b) => a + b, 0) / speeds.length;
     const variance = speeds.reduce((a, b) => a + (b - mean) * (b - mean), 0) / speeds.length;
     return { straightness: Math.min(1, net / path), speedCv: mean > 0 ? Math.sqrt(variance) / mean : undefined };
+  }
+
+  /** False after a touch or pen event; true for a mouse, or when the browser sent no pointer event. */
+  private isMousePointer(): boolean {
+    return this.lastPointerType !== 'touch' && this.lastPointerType !== 'pen';
   }
 
   /** True when the navigator object looks unmodified: no own properties, native getters. */
@@ -409,8 +424,8 @@ export class TrafficPulseTracker {
     const shape = behaviorEnabled ? this.calculatePointerShape() : {};
     const navigatorConsistency = TrafficPulseTracker.navigatorLooksNative(nav);
     const languagesPresent = !!((nav as any).languages && (nav as any).languages.length > 0);
-    const windowConsistency =
-      (win.outerWidth ?? 0) > 0 && (win.outerHeight ?? 0) > 0 && (win.outerWidth ?? 0) >= (win.innerWidth ?? 0) && (win.outerHeight ?? 0) >= (win.innerHeight ?? 0);
+    // Headless builds can report an outer window of 0. Outer versus inner size is not compared: page zoom changes it.
+    const windowConsistency = (win.outerWidth ?? 0) > 0 && (win.outerHeight ?? 0) > 0;
 
     return {
       siteId: this.config.siteId,

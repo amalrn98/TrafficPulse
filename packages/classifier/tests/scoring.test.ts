@@ -243,9 +243,10 @@ test('Sensor checks: a scripted pointer path is not human interaction, even with
   assert.strictEqual(person.actorType, 'human_browser');
 });
 
-test('Sensor checks: a very straight path is scripted too, and a click with no pointer path is recorded', () => {
-  const straight = sensorResult({ mouseEntropy: 0.5, interactionCount: 6, pointerStraightness: 0.99, pointerSpeedCv: 0.6 });
-  assert.ok(has(straight, 'pointer_path_scripted'));
+test('Sensor checks: path straightness is recorded without weight, and a click with no pointer path is scored', () => {
+  const straight = sensorResult({ mouseEntropy: 1.8, interactionCount: 6, pointerStraightness: 0.99, pointerSpeedCv: 0.6 });
+  assert.ok(!has(straight, 'pointer_path_scripted'));
+  assert.ok(has(straight, 'human_interaction_biometrics_detected'));
   assert.ok(has(sensorResult({ clickWithoutPointer: true }), 'click_without_pointer_path'));
 });
 

@@ -39,20 +39,28 @@
   var scrollCount = 0;
   var interactionCount = 0;
   var clickWithoutPointer = false;
+  var lastPointerType;
   var hasDispatched = false;
   var idempotencyKey = 'tp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
 
   if (isBehaviorEnabled) {
+    // Touch and pen taps send compatibility mouse events: they are not a pointer path, so they are
+    // not sampled and do not count as a click without a path
+    function onPointer(e) { lastPointerType = e.pointerType; }
+    window.addEventListener('pointermove', onPointer, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onPointer, { passive: true, capture: true });
+    function isMousePointer() { return lastPointerType !== 'touch' && lastPointerType !== 'pen'; }
+
     window.addEventListener('mousemove', function(e) {
       interactionCount++;
-      if (mouseCoords.length < 20) {
+      if (mouseCoords.length < 20 && isMousePointer()) {
         mouseCoords.push({ x: e.clientX, y: e.clientY, t: Date.now() });
       }
     }, { passive: true });
 
     // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it
     window.addEventListener('click', function(e) {
-      if (e.detail > 0 && mouseCoords.length < 2) clickWithoutPointer = true;
+      if (e.detail > 0 && isMousePointer() && mouseCoords.length < 2) clickWithoutPointer = true;
     }, { passive: true });
 
     window.addEventListener('scroll', function() {
@@ -185,7 +193,7 @@
         screenConsistency: scr.width > 0 && scr.height > 0,
         navigatorConsistency: navigatorLooksNative(nav),
         languagesPresent: !!(nav.languages && nav.languages.length > 0),
-        windowConsistency: window.outerWidth > 0 && window.outerHeight > 0 && window.outerWidth >= window.innerWidth && window.outerHeight >= window.innerHeight,
+        windowConsistency: window.outerWidth > 0 && window.outerHeight > 0,
         jsTimingMs: measureJsTiming(),
         webglRenderer: getWebGLRenderer(),
         mouseEntropy: isBehaviorEnabled ? calculateMouseEntropy() : undefined,
