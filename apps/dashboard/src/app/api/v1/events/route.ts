@@ -272,6 +272,7 @@ export async function POST(req: NextRequest) {
         verificationStatus: processed.verificationStatus,
         category: processed.category,
         confidence: processed.confidence,
+        confidenceType: processed.confidenceType,
         decidedBy: processed.decidedBy,
         referralType: processed.referralType,
         clientOs: processed.clientOs,

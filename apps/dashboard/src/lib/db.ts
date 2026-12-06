@@ -62,6 +62,7 @@ export interface StoredEvent {
   modelProbs?: Record<string, number> | null;
   modelApplied?: boolean | null;
   modelCalibrated?: boolean | null;
+  confidenceType?: string | null;
 }
 
 /** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
@@ -195,7 +196,7 @@ type EventRow = {
   edgeSource: string | null; ja4: string | null; ja3: string | null; h2Fingerprint: string | null;
   tlsVersion: string | null; alpn: string | null;
   integrationTier: number | null;
-  modelName: string | null; modelTop: string | null; modelProbs: string | null; modelApplied: boolean | null; modelCalibrated: boolean | null;
+  modelName: string | null; modelTop: string | null; modelProbs: string | null; modelApplied: boolean | null; modelCalibrated: boolean | null; confidenceType: string | null;
 };
 
 function safeJson<T>(raw: string | null): T | null {
@@ -259,6 +260,7 @@ function toStoredEvent(e: EventRow): StoredEvent {
     modelProbs: safeJson<Record<string, number>>(e.modelProbs),
     modelApplied: e.modelApplied,
     modelCalibrated: e.modelCalibrated,
+    confidenceType: e.confidenceType,
   };
 }
 
@@ -596,6 +598,7 @@ export class TrafficPulseDb {
         modelProbs: event.modelProbs ? JSON.stringify(event.modelProbs) : null,
         modelApplied: event.modelApplied ?? null,
         modelCalibrated: event.modelCalibrated ?? null,
+        confidenceType: event.confidenceType === 'calibrated' ? 'calibrated' : null,
       },
       });
     } catch (err: unknown) {

@@ -14,6 +14,10 @@ local too).
 
 The model is trained on every open row of one view. Its accuracy is what evaluate.py reports
 for the same settings with whole groups held out, not a number measured on this file.
+
+With --calibrate isotonic (default) or sigmoid, a calibration is fitted on out-of-fold
+probabilities with whole groups held out, and its effect is measured one level further out
+(see calibration.py). The file records the expected calibration error before and after.
 """
 import argparse
 import hashlib
@@ -23,7 +27,8 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from evaluate import FEATURE_SETS, feature_names, load, make_gbt, matrix
+import calibration
+from evaluate import FEATURE_SETS, ece, feature_names, fit_predict, load, make_gbt, matrix
 
 SCHEMA = "trafficpulse.tree-model/1"
 
@@ -44,6 +49,55 @@ def simplify(node):
     }
 
 
+def fit_calibration(method, rows, X, y, classes):
+    """Out-of-fold probabilities with whole groups held out, then a calibrator on them.
+
+    The before/after numbers are measured with the calibrator itself held out by group too."""
+    groups = sorted({r["group"] for r in rows})
+    oof = np.zeros((len(rows), len(classes)))
+    for g in groups:
+        test = [i for i, r in enumerate(rows) if r["group"] == g]
+        train = [i for i, r in enumerate(rows) if r["group"] != g]
+        oof[test] = fit_predict(make_gbt, X[train], [y[i] for i in train], X[test], classes)
+    cal_oof = np.zeros_like(oof)
+    for g in groups:
+        test = [i for i, r in enumerate(rows) if r["group"] == g]
+        train = [i for i, r in enumerate(rows) if r["group"] != g]
+        c = calibration.fit(method, oof[train], [y[i] for i in train], classes)
+        cal_oof[test] = calibration.apply(c, oof[test])
+
+    onehot = np.array([[1.0 if t == c else 0.0 for c in classes] for t in y])
+
+    def stats(p):
+        pred = [classes[int(j)] for j in np.argmax(p, axis=1)]
+        correct = [a == b for a, b in zip(pred, y)]
+        top = np.max(p, axis=1)
+        brier = float(np.mean(np.sum((p - onehot) ** 2, axis=1)))
+        return float(np.mean(correct)), float(ece(top, correct)), brier, float(np.std(top))
+
+    acc_raw, ece_raw, brier_raw, _ = stats(oof)
+    acc_cal, ece_cal, brier_cal, spread = stats(cal_oof)
+    base_rate = max(np.mean(onehot, axis=0))
+    cal = calibration.fit(method, oof, y, classes)
+    cal["measured"] = {
+        "rows": len(rows),
+        "groups": len(groups),
+        "eceRaw": ece_raw,
+        "eceCalibrated": ece_cal,
+        "accuracyRaw": acc_raw,
+        "accuracyCalibrated": acc_cal,
+        "brierRaw": brier_raw,
+        "brierCalibrated": brier_cal,
+        "majorityRate": float(base_rate),
+        # Standard deviation of the calibrated top probability. Near zero means the calibrator
+        # learned the base rate: the held-out model had nothing it could rank by.
+        "spread": spread,
+        "synthetic": not any(r.get("provenance") == "real_agent" for r in rows),
+        "note": "Measured with whole groups held out for the model and for the calibrator.",
+    }
+    return cal
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", default="data/pilot/rows.jsonl")
@@ -51,6 +105,7 @@ def main():
     ap.add_argument("--view", default="combined", choices=["combined", "middleware", "sensor"])
     ap.add_argument("--feature-set", default="base", choices=FEATURE_SETS)
     ap.add_argument("--include-real", action="store_true", help="also train on real_agent rows (the file must then stay local)")
+    ap.add_argument("--calibrate", default="isotonic", choices=["isotonic", "sigmoid", "none"])
     a = ap.parse_args()
 
     rows = [r for r in load(a.rows) if r["view"] == a.view and not r["baseline"]["hard"]]
@@ -70,10 +125,18 @@ def main():
     objective = dump.get("objective", "")
     trees = [simplify(t["tree_structure"]) for t in dump["tree_info"]]
 
+    cal = None
+    if a.calibrate != "none":
+        cal = fit_calibration(a.calibrate, rows, X, y, classes)
+
     rng = np.random.default_rng(7)
     idx = rng.choice(len(rows), size=min(40, len(rows)), replace=False)
     proba = model.predict_proba(X[idx])
     parity = [{"x": [float(v) for v in X[i]], "p": [float(v) for v in proba[k]]} for k, i in enumerate(idx)]
+    if cal is not None:
+        pc = calibration.apply(cal, proba)
+        for k, entry in enumerate(parity):
+            entry["pc"] = [float(v) for v in pc[k]]
 
     provenance = Counter(r.get("provenance") or "unknown" for r in rows)
     out = {
@@ -96,9 +159,19 @@ def main():
         },
         "parity": parity,
     }
+    if cal is not None:
+        out["calibration"] = cal
     with open(a.out, "w") as f:
         json.dump(out, f, separators=(",", ":"), default=str)
     print(f"Wrote {a.out}: {len(trees)} trees, {len(names)} features, classes {classes}, {len(rows)} rows ({dict(provenance)})")
+    if cal is not None:
+        m = cal["measured"]
+        print(f"Calibration ({cal['method']}, {m['groups']} groups held out): ECE {m['eceRaw']:.3f} before, {m['eceCalibrated']:.3f} after; "
+              f"accuracy {m['accuracyRaw']:.3f} before, {m['accuracyCalibrated']:.3f} after (majority class {m['majorityRate']:.3f}); "
+              f"Brier {m['brierRaw']:.3f} before, {m['brierCalibrated']:.3f} after; spread {m['spread']:.3f}")
+        if m["spread"] < 0.02:
+            print("Warning: the calibrated probabilities are almost constant. The held-out model does not separate the classes, "
+                  "so the calibration only learned the base rate. Do not use these probabilities as confidence.")
 
 
 if __name__ == "__main__":

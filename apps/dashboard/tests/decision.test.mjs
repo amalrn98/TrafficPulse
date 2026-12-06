@@ -92,3 +92,38 @@ test('pipeline: open mode applies a confident answer as inferred, decided by the
   assert.strictEqual(e.modelApplied, true);
   setDecisionConfig(undefined);
 });
+
+test('config: calibrated confidence needs an informative calibration on non-synthetic data, or the explicit allow', () => {
+  const fixtureFile = JSON.parse(readFileSync(MODEL_PATH, 'utf8'));
+  const read = (f) => () => JSON.stringify(f);
+  const env = { DECISION_MODEL: 'tree', DECISION_MODEL_PATH: 'x', DECISION_MODEL_CONFIDENCE: 'model' };
+  // The synthetic fixture: kept heuristic.
+  assert.strictEqual(decisionFromEnv(env, read(fixtureFile)).calibratedConfidence, false);
+  // Synthetic allowed, but the bundled calibration only learned the base rate (spread < 0.02).
+  const flat = { ...fixtureFile, calibration: { ...fixtureFile.calibration, measured: { ...fixtureFile.calibration.measured, spread: 0.001 } } };
+  assert.strictEqual(decisionFromEnv({ ...env, DECISION_MODEL_ALLOW_SYNTHETIC: 'true' }, read(flat)).calibratedConfidence, false);
+  // Real-trained model with an informative calibration: allowed.
+  const real = { ...fixtureFile, training: { ...fixtureFile.training, synthetic: false }, calibration: { ...fixtureFile.calibration, measured: { ...fixtureFile.calibration.measured, spread: 0.2, synthetic: false } } };
+  const c = decisionFromEnv(env, read(real));
+  assert.strictEqual(c.calibratedConfidence, true);
+  assert.strictEqual(c.backend.calibrated, true);
+  // Calibration turned off: kept heuristic.
+  assert.strictEqual(decisionFromEnv({ ...env, DECISION_MODEL_CALIBRATION: 'false' }, read(real)).calibratedConfidence, false);
+  // Without the setting: heuristic.
+  assert.strictEqual(decisionFromEnv({ DECISION_MODEL: 'tree', DECISION_MODEL_PATH: 'x' }, read(real)).calibratedConfidence, false);
+});
+
+test('pipeline: a calibrated confidence is stored with its type', async () => {
+  setDecisionConfig({
+    mode: 'open',
+    timeoutMs: 100,
+    calibratedConfidence: true,
+    backend: { name: 'cal', remote: false, decide: async () => ({ model: 'cal', probabilities: { human_browser: 0.03, ai_agent: 0.97 }, calibrated: true, latencyMs: 0.1 }) },
+  });
+  const r = await processEvent({ ...base(), requestId: 'd6', payload: mk('Mozilla/5.0 (compatible; odd-client)'), headerRecord: { accept: '*/*' } });
+  assert.strictEqual(r.confidenceType, 'calibrated');
+  assert.strictEqual(r.confidence, 0.97);
+  const e = await prisma.event.findUnique({ where: { id: r.eventId } });
+  assert.strictEqual(e.confidenceType, 'calibrated');
+  setDecisionConfig(undefined);
+});

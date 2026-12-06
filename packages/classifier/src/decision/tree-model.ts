@@ -7,6 +7,8 @@
  * check the probabilities against LightGBM's own on the parity samples stored in the file.
  */
 
+import { Calibrator, CalibrationFile } from './calibration';
+
 export const TREE_MODEL_SCHEMA = 'trafficpulse.tree-model/1';
 
 /** A split node: feature index, threshold, default direction for missing values, children. */
@@ -36,10 +38,10 @@ export interface TreeModelFile {
   numClass: number;
   trees: TreeNode[];
   training?: { view?: string; featureSet?: string; rows?: number; provenance?: Record<string, number>; synthetic?: boolean };
-  /** Feature vectors with the training library's probabilities, for parity tests. */
-  parity?: Array<{ x: number[]; p: number[] }>;
+  /** Feature vectors with the training library's probabilities (`p`) and, with a calibration, the calibrated ones (`pc`), for parity tests. */
+  parity?: Array<{ x: number[]; p: number[]; pc?: number[] }>;
   /** Optional calibration fitted on held-out rows (see calibration.ts). */
-  calibration?: unknown;
+  calibration?: CalibrationFile;
 }
 
 const ZERO_THRESHOLD = 1e-35;
@@ -71,6 +73,7 @@ export class TreeModel {
   readonly name: string;
   readonly classes: string[];
   readonly featureNames: string[];
+  readonly calibrator?: Calibrator;
   private readonly index: Map<string, number>;
 
   constructor(readonly file: TreeModelFile) {
@@ -79,6 +82,10 @@ export class TreeModel {
     this.classes = file.classes;
     this.featureNames = file.featureNames;
     this.index = new Map(file.featureNames.map((n, i) => [n, i]));
+    if (file.calibration) {
+      if (file.calibration.classes?.join('|') !== file.classes.join('|')) throw new Error('tree-model: calibration classes do not match the model');
+      this.calibrator = new Calibrator(file.calibration);
+    }
   }
 
   /** Feature vector in model order. Features the model does not know are ignored; missing ones read as 0. */
@@ -114,9 +121,16 @@ export class TreeModel {
     return exps.map((e) => e / sum);
   }
 
-  /** Probabilities by class name. */
-  predict(features: Record<string, number>): Record<string, number> {
-    const p = this.predictVector(this.vector(features));
+  /** Calibrated probabilities in the order of `classes`; the raw ones when the file has no calibration. */
+  predictCalibratedVector(x: Float64Array): number[] {
+    const p = this.predictVector(x);
+    return this.calibrator ? this.calibrator.apply(p) : p;
+  }
+
+  /** Probabilities by class name, calibrated when `calibrated` is true and the file has a calibration. */
+  predict(features: Record<string, number>, calibrated = false): Record<string, number> {
+    const x = this.vector(features);
+    const p = calibrated ? this.predictCalibratedVector(x) : this.predictVector(x);
     const out: Record<string, number> = {};
     this.classes.forEach((c, i) => (out[c] = p[i]));
     return out;

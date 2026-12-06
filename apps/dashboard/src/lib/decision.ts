@@ -14,6 +14,11 @@ import { logger } from './logger';
  * unknown_only (label what evidence scoring left unknown) or open (any label not settled by
  * the fast path or hard evidence).
  *
+ * DECISION_MODEL_CONFIDENCE: heuristic (default) or model. With `model`, the calibrated
+ * probability of the final label replaces the heuristic confidence for every request the model
+ * was asked about (not in shadow mode), and `confidenceType` becomes `calibrated` (DEC-040). It
+ * needs a tree model whose file has a calibration that separates the classes on held-out data.
+ *
  * Two guards an operator has to turn off on purpose:
  * - A backend that sends request data off the machine (Gemini, or a /v1/systemone server that is
  *   not on localhost) needs DECISION_MODEL_SEND_VISITOR_DATA=true. That is the owner decision
@@ -26,6 +31,8 @@ export interface DecisionConfig {
   backend: DecisionBackend;
   mode: DecisionApplyMode;
   timeoutMs: number;
+  /** Replace the heuristic confidence with the model's calibrated probability (DEC-040). */
+  calibratedConfidence?: boolean;
 }
 
 const MODES: DecisionApplyMode[] = ['shadow', 'unknown_only', 'open'];
@@ -41,20 +48,42 @@ export function decisionFromEnv(env: NodeJS.ProcessEnv = process.env, readFile: 
   const timeoutMs = Number(env.DECISION_MODEL_TIMEOUT_MS) > 0 ? Number(env.DECISION_MODEL_TIMEOUT_MS) : kind === 'tree' ? 50 : 200;
   const sendAllowed = env.DECISION_MODEL_SEND_VISITOR_DATA === 'true';
 
+  const confidenceSetting = (env.DECISION_MODEL_CONFIDENCE || 'heuristic').trim().toLowerCase();
+  if (confidenceSetting !== 'heuristic' && confidenceSetting !== 'model') {
+    logger.error('DECISION_MODEL_CONFIDENCE must be heuristic or model; using heuristic', { value: confidenceSetting });
+  }
+  let calibratedConfidence = confidenceSetting === 'model';
+
   let backend: DecisionBackend;
   try {
     if (kind === 'tree') {
       if (!env.DECISION_MODEL_PATH) throw new Error('DECISION_MODEL_PATH is required');
       const file = JSON.parse(readFile(env.DECISION_MODEL_PATH)) as TreeModelFile;
       const model = new TreeModel(file);
-      if (file.training?.synthetic !== false && mode !== 'shadow' && env.DECISION_MODEL_ALLOW_SYNTHETIC !== 'true') {
+      const synthetic = file.training?.synthetic !== false;
+      const allowSynthetic = env.DECISION_MODEL_ALLOW_SYNTHETIC === 'true';
+      if (synthetic && mode !== 'shadow' && !allowSynthetic) {
         logger.warn('The tree model was trained on synthetic harness data only; running it in shadow mode', {
           model: model.name,
           hint: 'Set DECISION_MODEL_ALLOW_SYNTHETIC=true to let it change labels',
         });
         mode = 'shadow';
       }
-      backend = new TreeBackend(model);
+      const tree = new TreeBackend(model, { useCalibration: env.DECISION_MODEL_CALIBRATION !== 'false' });
+      if (calibratedConfidence) {
+        const why = !tree.calibrated
+          ? 'the model file has no calibration (or DECISION_MODEL_CALIBRATION=false)'
+          : !model.calibrator!.informative
+            ? 'its calibration learned little more than the base rate on held-out data'
+            : synthetic && !allowSynthetic
+              ? 'it was calibrated on synthetic harness data only'
+              : undefined;
+        if (why) {
+          logger.warn('Keeping heuristic confidence values', { model: model.name, reason: why });
+          calibratedConfidence = false;
+        }
+      }
+      backend = tree;
     } else if (kind === 'systemone') {
       if (!env.DECISION_MODEL_URL) throw new Error('DECISION_MODEL_URL is required');
       backend = new SystemOneBackend(env.DECISION_MODEL_NAME || 'systemone', env.DECISION_MODEL_URL, timeoutMs);
@@ -75,8 +104,12 @@ export function decisionFromEnv(env: NodeJS.ProcessEnv = process.env, readFile: 
     });
     return undefined;
   }
-  logger.info('Decision model on', { model: backend.name, mode, remote: backend.remote, timeoutMs });
-  return { backend, mode, timeoutMs };
+  if (calibratedConfidence && kind !== 'tree') {
+    logger.warn('Keeping heuristic confidence values: only a calibrated tree model can replace them', { model: backend.name });
+    calibratedConfidence = false;
+  }
+  logger.info('Decision model on', { model: backend.name, mode, remote: backend.remote, timeoutMs, calibratedConfidence });
+  return { backend, mode, timeoutMs, calibratedConfidence };
 }
 
 const g = globalThis as unknown as { __tpDecision?: DecisionConfig | null };
