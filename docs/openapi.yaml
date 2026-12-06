@@ -222,6 +222,30 @@ paths:
         '200':
           description: "`{ entries: [{ id, at, actor, role, action, target, detail }] }`"
 
+  /api/v1/export/events:
+    get:
+      summary: Export one site's events
+      description: Analyst role. NDJSON or CSV, oldest first, range [from, to) of at most 31 days (default the last 24 hours), at most EXPORT_MAX_ROWS rows. Columns in docs/EXPORTS.md. Written to the audit log. DEC-043.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: siteId, required: true, schema: { type: string } }
+        - { in: query, name: from, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: to, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: format, required: false, schema: { type: string, enum: [ndjson, csv] } }
+      responses:
+        '200':
+          description: The events.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+            text/csv:
+              schema: { type: string }
+        '400': { description: Missing siteId, bad range or format. }
+        '401': { description: No valid credentials. }
+        '403': { description: Role too low or site not in the token's sites. }
+        '404': { description: Unknown site. }
+
   /api/v1/admin/known-facts:
     get:
       summary: List known facts

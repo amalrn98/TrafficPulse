@@ -17,7 +17,7 @@ import { JwksKeySource, verifyJwt, KeySource } from './jwt';
  *
  * Roles, each including the one before:
  * - viewer: read analytics and the live stream.
- * - analyst: plus the review queue (read, decide, export) and reading known facts.
+ * - analyst: plus the review queue (read, decide, export), event exports and reading known facts.
  * - admin: plus sites, deleting data, known-fact changes, retention, tokens and the audit log.
  */
 
@@ -29,6 +29,7 @@ export type Permission =
   | 'review:read'
   | 'review:decide'
   | 'review:export'
+  | 'data:export'
   | 'facts:read'
   | 'facts:write'
   | 'sites:write'
@@ -42,6 +43,7 @@ const MIN_ROLE: Record<Permission, Role> = {
   'review:read': 'analyst',
   'review:decide': 'analyst',
   'review:export': 'analyst',
+  'data:export': 'analyst',
   'facts:read': 'analyst',
   'facts:write': 'admin',
   'sites:write': 'admin',

@@ -82,6 +82,10 @@ Both are off by default. Redis 6.2 or later is required for the shared nonce tab
 - **Queue**: set `REDIS_URL`, `INGEST_MODE=queue` and `INGEST_WORKER=true` on at least one server process. A process with `INGEST_WORKER=true` reads jobs; processes without it only add them. Run extra workers by starting more processes with the same Redis. Jobs wait in Redis with the visitor's unmasked IP, so protect Redis (password, `rediss://`, private network) and read the queue section of [PRIVACY.md](PRIVACY.md) first. Failed jobs end in the `tp:ingest:dead` stream.
 - **ClickHouse**: set `CLICKHOUSE_URL` (and user and password). The table and its retention TTL are created and updated at startup. Dashboard reads still use the main database.
 
+## Warehouse Exports (optional)
+
+Off by default. Analysts can download events with `GET /api/v1/export/events`. For an hourly upload to S3, R2, GCS or MinIO, set `EXPORT_WORKER=true` and the `EXPORT_S3_*` settings on one process, give the key write access to the bucket prefix only, and add a lifecycle rule to the bucket. Run `db:push` once for the `ExportCursor` table. See [EXPORTS.md](EXPORTS.md).
+
 ## Kubernetes Deployment
 
 Pre-configured Kubernetes manifests are provided in `deploy/kubernetes/trafficpulse.yaml` (it creates the `trafficpulse` namespace).

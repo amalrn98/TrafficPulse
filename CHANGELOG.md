@@ -9,6 +9,8 @@ First public version. Versions start at 0.1.0 rather than 1.0.0 because the clas
 
 ### Phase 4
 
+- **warehouse exports**: `GET /api/v1/export/events` streams one site's events as NDJSON or CSV (analyst role, up to 31 days, audit entry). Optional hourly upload of gzipped NDJSON to S3-compatible storage (`EXPORT_WORKER`, `EXPORT_S3_*`) under Hive-style keys, signed with SigV4 and tracked per site in a new `ExportCursor` table; run `db:push`. Masked IP kept; referer, client hints and scores left out (DEC-043, docs/EXPORTS.md).
+
 - **roles, tokens and SSO**: Dashboard roles viewer, analyst and admin. Admins create API tokens (`/api/v1/admin/tokens`) with a role, optional sites and expiry; only a SHA-256 hash is stored. SSO through an identity-aware proxy: the dashboard verifies the forwarded JWT against the provider's JWKS (RS256, PS256, ES256) and maps email, domain or groups to a role (`SSO_*` settings). Changes made with SSO must come from the dashboard origin. New audit log (`/api/v1/admin/audit`) and `/api/v1/me`. `ADMIN_API_KEY` keeps working as the break-glass key. New tables `ApiToken` and `AuditLog`; run `db:push` (DEC-042).
 
 - **accuracy per integration tier**: New `harness accuracy <datasets...>` command: accuracy per tier (sensor, server integration, both) per provenance and true class, with a missed event counted as wrong, unknown and wrong rates, and a Wilson interval over cells. docs/ACCURACY.md publishes the simulated run, labeled synthetic. Tier 3 is not measured (DEC-041).
