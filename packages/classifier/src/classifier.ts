@@ -532,7 +532,8 @@ export function applyModelDecision(
   facts: KnownFacts,
   answer: { model: string; probabilities: Record<string, number>; calibrated?: boolean; latencyMs?: number },
   mode: DecisionApplyMode,
-  hardEvidence: boolean
+  hardEvidence: boolean,
+  opts: { calibratedConfidence?: boolean } = {}
 ): ClassificationResult {
   const ranked = Object.entries(answer.probabilities)
     .filter(([, p]) => Number.isFinite(p))
@@ -548,19 +549,30 @@ export function applyModelDecision(
     latencyMs: answer.latencyMs,
   };
   const open = result.decidedBy === 'evidence_scoring' && !hardEvidence;
-  const out = { ...result, modelDecision: decision };
+  // Calibrated probabilities replace the heuristic confidence only when asked (DEC-040).
+  const useCalibrated = !!answer.calibrated && !!opts.calibratedConfidence;
+  const out: ClassificationResult = { ...result, modelDecision: decision };
   if (mode === 'shadow') return (decision.reason = 'shadow'), out;
   if (!open) return (decision.reason = 'not_open'), out;
-  if (mode === 'unknown_only' && result.actorType !== 'unknown') return (decision.reason = 'kept_label'), out;
-  if (!MODEL_CLASSES.has(top)) return (decision.reason = 'unknown_class'), out;
-  if (!(topP >= LABEL_THRESHOLD && topP - second >= LABEL_MARGIN)) return (decision.reason = 'below_threshold'), out;
+  const keep = (reason: NonNullable<typeof decision.reason>): ClassificationResult => {
+    decision.reason = reason;
+    const p = answer.probabilities[out.actorType];
+    if (useCalibrated && Number.isFinite(p)) {
+      out.confidence = Math.round(p * 1000) / 1000;
+      out.confidenceType = 'calibrated';
+    }
+    return out;
+  };
+  if (mode === 'unknown_only' && result.actorType !== 'unknown') return keep('kept_label');
+  if (!MODEL_CLASSES.has(top)) return keep('unknown_class');
+  if (!(topP >= LABEL_THRESHOLD && topP - second >= LABEL_MARGIN)) return keep('below_threshold');
 
   const ua = meta.userAgent || '';
   const env = result.clientEnvironment ?? describeClientEnvironment(ua, meta.headers, facts);
   const items = collectEvidence(meta, ua, facts, env);
   const actorType = top as ScoredClass;
   const identity = identityForScored(actorType, items);
-  const confidence = answer.calibrated ? topP : Math.min(topP, CONFIDENCE.scoredInferred);
+  const confidence = useCalibrated ? topP : Math.min(topP, CONFIDENCE.scoredInferred);
   const built = build({
     identity,
     activityType: activityForActor(actorType, identity.intent),
@@ -572,7 +584,7 @@ export function applyModelDecision(
     decidedBy: 'decision_model',
     nowIso: result.classifiedAt,
   });
-  if (answer.calibrated) built.confidenceType = 'calibrated';
+  if (useCalibrated) built.confidenceType = 'calibrated';
   decision.applied = true;
   delete decision.reason;
   built.modelDecision = decision;

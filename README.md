@@ -291,7 +291,7 @@ All items below are built. What remains is measurement on real agents (runbook i
 
 ### Phase 4: Learning and enterprise readiness
 - [x] Decision model (System One) behind one interface: in-process gradient-boosted trees, any `/v1/systemone` server, or the Gemini Decisions API (remote backends need an explicit opt-in). Off by default and shadow mode first, because neither model beat evidence scoring on the synthetic harness data; the default is chosen once real labeled traffic exists (DEC-039). Fine-tuning is still to do.
-- [ ] Replace heuristic confidence values with the decision model's probabilities once their calibration is measured.
+- [x] Calibrated probabilities: the exporter fits and measures a calibration with whole groups held out, and `DECISION_MODEL_CONFIDENCE=model` replaces heuristic confidence with it (`confidenceType: calibrated`). Off by default: on the synthetic harness data the calibrated tree model does little better than the majority class, so confidence stays heuristic until real labeled traffic shows otherwise (DEC-040).
 - [ ] Publish measured accuracy per integration tier.
 - [ ] SSO / RBAC, data exports to warehouses, alerting.
 

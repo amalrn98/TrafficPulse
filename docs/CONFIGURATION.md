@@ -37,6 +37,8 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | String | *None*, `systemone` | Base URL and name of a server that answers `POST /v1/systemone`. Required for `systemone`. |
 | `GEMINI_API_KEY` | String | *None* | Key for the Gemini Decisions API (`gemini`). Can instead be added by the proxy as a network secret. |
 | `DECISION_MODEL_TIMEOUT_MS` | Number | `50` (tree), `200` (others) | After this the evidence-scoring label stands. |
+| `DECISION_MODEL_CONFIDENCE` | `heuristic` / `model` | `heuristic` | `model` replaces the confidence with the tree model's calibrated probability of the final label (`confidenceType: calibrated`, DEC-040). Ignored, with a log line, unless the model file has a calibration with a held-out spread of at least 0.02 and was trained on real rows (or `DECISION_MODEL_ALLOW_SYNTHETIC=true`). |
+| `DECISION_MODEL_CALIBRATION` | Boolean | `true` | `false` makes the tree backend answer with raw probabilities even when the file has a calibration. |
 | `DECISION_MODEL_SEND_VISITOR_DATA` | Boolean | `false` | Must be `true` for a backend that sends request data off the machine (Gemini, or a `/v1/systemone` server that is not localhost). Owner decision; see DEC-022 and DEC-039. |
 | `DECISION_MODEL_ALLOW_SYNTHETIC` | Boolean | `false` | Lets a tree model trained only on synthetic harness rows change labels. Without it such a model runs in shadow mode. |
 | `RETENTION_DAYS` | Number | `90` | Automatic data retention lifecycle limit in days. Events older than this are purged. |

@@ -153,6 +153,22 @@ DECISION_MODEL=systemone DECISION_MODEL_URL=http://127.0.0.1:8000 DECISION_MODEL
 - **Failures.** A timeout or error keeps the evidence-scoring label and is counted in `trafficpulse_decision_model_total{outcome}`.
 - **Latency.** `node scripts/bench-decision-model.mjs`: on one x64 container core, about 9 µs to build the features and 7 µs to evaluate the 60-tree fixture (p50).
 
+### Calibration (DEC-040)
+
+`export_model.py --calibrate isotonic` (default) or `--calibrate sigmoid` adds a calibration to the model file. It is fitted on out-of-fold probabilities with whole groups held out, and its effect is measured with the calibrator held out by group too. The exporter prints the result and warns when the calibrated probabilities are almost constant.
+
+Measured on the synthetic harness rows (open rows only, whole groups held out). Synthetic numbers; not accuracy on real traffic.
+
+| View, features | Calibration | Accuracy before / after | Majority class | ECE before / after | Brier before / after | Spread |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| combined, base | isotonic | 47.0% / 71.5% | 71.5% | 0.183 / 0.004 | 0.590 / 0.433 | 0.020 |
+| combined, base | sigmoid | 47.0% / 72.7% | 71.5% | 0.183 / 0.094 | 0.590 / 0.406 | 0.115 |
+| middleware (3 classes), base | isotonic | 38.1% / 71.4% | 69.8% | 0.198 / 0.291 | 0.535 / 0.438 | 0.059 |
+| combined, network | isotonic | 54.3% / 72.2% | 71.5% | 0.334 / 0.221 | 0.746 / 0.471 | 0.058 |
+| combined, behavior (leaks the label, DEC-017) | isotonic | 72.2% / 82.1% | 71.5% | 0.242 / 0.142 | 0.494 / 0.296 | 0.159 |
+
+Evidence scoring's confidence has an ECE of 0.276 on the same view. The isotonic result on `base` looks perfect (ECE 0.004) only because the calibrator learned the base rate: it gives nearly every request the same probability. The spread column catches that, and the server refuses a calibration with a spread below 0.02 for confidence. With no model that separates the classes on held-out groups, confidence values stay heuristic (`DECISION_MODEL_CONFIDENCE=heuristic`).
+
 ## Next steps
 
 1. Measure more models with the same hold-out rules if you want to compare them (see above). Gemini zero-shot is done.

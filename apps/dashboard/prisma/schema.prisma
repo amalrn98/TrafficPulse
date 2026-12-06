@@ -83,6 +83,8 @@ model Event {
   modelProbs         String?  // JSON probability per class
   modelApplied       Boolean?
   modelCalibrated    Boolean?
+  // 'calibrated' when the confidence is a calibrated model probability (DEC-040); null means heuristic
+  confidenceType     String?
   // Phase 2 sessions: the session this request belongs to (layer 3 label lives on Session)
   sessionId          String?
   session            Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)

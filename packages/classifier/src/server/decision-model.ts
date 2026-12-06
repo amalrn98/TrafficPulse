@@ -66,13 +66,16 @@ export function parseSystemOneAnswer(body: unknown): Record<string, number> {
 export class TreeBackend implements DecisionBackend {
   readonly remote = false;
   readonly name: string;
-  constructor(private readonly model: TreeModel) {
+  /** True when answers are calibrated: the file has a calibration and it was not turned off. */
+  readonly calibrated: boolean;
+  constructor(private readonly model: TreeModel, opts: { useCalibration?: boolean } = {}) {
     this.name = model.name;
+    this.calibrated = !!model.calibrator && opts.useCalibration !== false;
   }
   async decide(input: DecisionInput): Promise<DecisionAnswer> {
     const t0 = performance.now();
-    const probabilities = this.model.predict(input.features);
-    return { model: this.name, probabilities, calibrated: false, latencyMs: performance.now() - t0 };
+    const probabilities = this.model.predict(input.features, this.calibrated);
+    return { model: this.name, probabilities, calibrated: this.calibrated, latencyMs: performance.now() - t0 };
   }
 }
 

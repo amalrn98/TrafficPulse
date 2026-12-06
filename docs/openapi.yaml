@@ -500,6 +500,10 @@ components:
         confidence:
           type: number
           example: 0.95
+        confidenceType:
+          type: string
+          enum: [heuristic, calibrated]
+          description: "`heuristic` is a set strength of evidence. `calibrated` is a decision-model probability fitted on held-out data; it appears only with DECISION_MODEL_CONFIDENCE=model (DEC-040)."
         decidedBy:
           type: string
           enum: [fast_path, evidence_scoring, decision_model]

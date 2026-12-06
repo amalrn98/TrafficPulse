@@ -42,6 +42,7 @@ export interface ProcessedEvent {
   verificationStatus: string;
   category: string;
   confidence: number;
+  confidenceType?: string;
   decidedBy?: string;
   referralType?: string;
   clientOs?: string;
@@ -106,7 +107,9 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
       const timer = setTimeout(() => ctl.abort(), decision.timeoutMs);
       try {
         const answer = await decision.backend.decide(input, ctl.signal);
-        classification = applyModelDecision(classification, meta, facts, answer, decision.mode, input.hardEvidence);
+        classification = applyModelDecision(classification, meta, facts, answer, decision.mode, input.hardEvidence, {
+          calibratedConfidence: decision.calibratedConfidence,
+        });
         metricsRegistry.recordDecisionModel(classification.modelDecision?.applied ? 'applied' : 'not_applied', answer.latencyMs);
       } catch (err) {
         metricsRegistry.recordDecisionModel(ctl.signal.aborted ? 'timeout' : 'error');
@@ -174,6 +177,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     modelProbs: classification.modelDecision?.probabilities,
     modelApplied: classification.modelDecision?.applied,
     modelCalibrated: classification.modelDecision?.calibrated,
+    confidenceType: classification.confidenceType,
   });
   metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 
@@ -202,6 +206,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
     verificationStatus: classification.verificationStatus,
     category: classification.category,
     confidence: classification.confidence,
+    confidenceType: classification.confidenceType,
     decidedBy: classification.decidedBy,
     referralType: referral.type,
     clientOs: env?.os,
