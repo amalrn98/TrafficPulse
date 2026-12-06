@@ -9,6 +9,8 @@ import { renderMarkdown, summarize } from './report';
 import { pilotRows, writePilotRows } from './pilot';
 import { inspectRecords } from './inspect';
 import { renderLinksHtml } from './real-runs';
+import { runSessions } from './sessions';
+import { renderSessionComparison, renderSessionsMarkdown } from './sessions-report';
 import { TrafficMode } from './types';
 
 const USAGE = `Usage: trafficpulse-harness <command> [options]
@@ -19,6 +21,7 @@ Commands:
   report <dataset>       Write a coverage report for a JSONL dataset.
   serve                  Run the test site for real agents and record their visits.
   pilot-export <dataset...>  Write the feature table the decision-model pilot trains and tests on.
+  sessions               Run multi-page visits (assumed patterns, then the control) and report session judgment.
   inspect <dataset> [--skip-visit id,id]   Print each record's label, predictions, evidence, sensor fields and check flags.
 
 Filters (matrix, run, serve):
@@ -35,6 +38,10 @@ run:
   --browser-human-cells        Drive human-labeled cells with the browser too
   --forward-url <url> --forward-site-id <id> --forward-api-key <key>
                                Also send each middleware payload to a TrafficPulse server
+sessions:
+  --sessions N                 Sessions per cell (default 3)
+  --out <file.jsonl>           Default data/harness/<runId>-sessions.jsonl (the control goes to <runId>-sessions-control.jsonl)
+  --report <file.md>           Write the report (assumed patterns, control, and the comparison)
 pilot-export:
   --out <file.jsonl>           Default data/pilot/rows.jsonl
 
@@ -150,6 +157,22 @@ async function main(): Promise<number> {
       const out = resolve(str(flags.out) || 'data/pilot/rows.jsonl');
       writePilotRows(out, rows);
       log(`Wrote ${rows.length} rows from ${positional.length} dataset file(s) to ${out}`);
+      return 0;
+    }
+    case 'sessions': {
+      const runId = newRunId();
+      const out = resolve(str(flags.out) || `data/harness/${runId}-sessions.jsonl`);
+      const controlOut = out.replace(/\.jsonl$/, '') + '-control.jsonl';
+      const common = { filter: filterFrom(flags), sessionsPerCell: Number(str(flags.sessions) || 3), trackerScriptPath: str(flags.tracker), log };
+      const assumed = await runSessions({ ...common, runId, outPath: out });
+      const control = await runSessions({ ...common, runId, control: true, outPath: controlOut });
+      log(`Run ${runId}: ${assumed.records.length} sessions written to ${out}, ${control.records.length} control sessions to ${controlOut}`);
+      const md = [renderSessionsMarkdown(assumed.records, 'Session judgment: assumed patterns'), renderSessionsMarkdown(control.records, 'Session judgment: control'), renderSessionComparison(assumed.records, control.records)].join('\n\n');
+      const report = str(flags.report);
+      if (report) {
+        writeText(resolve(report), md);
+        log(`Report written to ${resolve(report)}`);
+      } else process.stdout.write(md + '\n');
       return 0;
     }
     case 'inspect': {
