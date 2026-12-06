@@ -7,6 +7,10 @@ See [Conventional Commits](https://www.conventionalcommits.org/) for commit guid
 
 First public version. Versions start at 0.1.0 rather than 1.0.0 because the classifier has not been measured on real labeled traffic yet. Until 1.0.0, a minor version can contain breaking changes.
 
+### Phase 2
+
+- **agent test harness**: New private package `packages/harness`. It expands a vendor x mode x platform matrix (102 cells, 13 vendors, 5 platforms, plus search-crawler, human and script controls) and runs it against a test site that has the real middleware and browser sensor installed. Drivers: simulated HTTP (default), Playwright, and `serve` for real agents, where the cell label is taken from the page URL. Each event is stored as a JSONL record with its true label, the payload each tier sent, and the classifier's answer per tier. See docs/HARNESS.md.
+
 ### Classifier (Phase 1)
 
 - **evidence scoring**: The fixed rule chain is replaced by two layers. Known facts and verified identities decide first (`decidedBy: fast_path`). Everything else is weighted evidence over five classes with a softmax; a label is given only when the top class is at least 0.60 and leads by 0.15, otherwise `unknown` (`decidedBy: evidence_scoring`). `CLASSIFIER_VERSION` is now `3.0.0-evidence`.

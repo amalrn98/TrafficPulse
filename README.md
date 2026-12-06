@@ -247,6 +247,7 @@ This table describes the code in this repository today.
 | AI referrer tracking | Working | Referrer host and `utm_source`, with "Humans from AI answers" and a traffic-mix panel on the dashboard |
 | Evidence scoring | Working | Hand-set weights (`packages/classifier/src/scoring/evidence.ts`). Scores are heuristic, not calibrated probabilities |
 | Known-facts cache | Working | Database table merged over bundled defaults, refreshed every 60 s, edited through `/api/v1/admin/known-facts` |
+| Agent test harness | Working | `packages/harness`: 102 matrix cells across 13 vendors and 5 platforms, a test site with the real middleware and sensor, simulated and Playwright drivers, a `serve` mode for real agents, and a labeled JSONL dataset. No real-agent runs recorded yet. See [docs/HARNESS.md](docs/HARNESS.md) |
 | Session-level classification | Not started | Phase 2 |
 | Signed agent requests (Web Bot Auth) | Not started | Phase 2 |
 | Review queue and learning loop | Not started | Phase 2 |
@@ -272,7 +273,7 @@ This table describes the code in this repository today.
 - [ ] Session-level classification with label revision over time.
 - [ ] Verification of signed agent requests (HTTP Message Signatures / Web Bot Auth).
 - [ ] Review queue in the dashboard for new identifiers and low-confidence sessions, feeding the known-facts cache and training data.
-- [ ] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees.
+- [x] Agent test harness: run known agents against test sites to produce labeled traffic. Cover the full matrix of vendor x mode (training crawl, user fetch, browser agent, link click from the AI app) x client platform (Android, iOS, Windows, macOS, Linux), and record what each tier sees. See [docs/HARNESS.md](docs/HARNESS.md). Simulated and Playwright runs work today; runs with real vendor agents use `harness serve` and are still to be done.
 - [ ] In-app browser detection: Android WebView (`; wv)` User-Agent token, `X-Requested-With` app package where sent), iOS in-app browsers (no reliable marker, so referrer and `utm_source`), and social app tokens (FBAN/FBAV, Instagram). Store the app as its own field.
 - [ ] Client environment fields: store OS, browser and in-app status separately from the actor label, use them for consistency checks (User-Agent platform versus client hints and other headers), and break down "humans from AI answers" by platform and app on the dashboard.
 - [ ] Vendor coverage as data: known-fact sets for every major AI vendor, including those that publish no IP ranges (several Chinese and European labs), with each vendor's modes listed separately.
@@ -465,6 +466,7 @@ The classifier includes unit tests for scoring, referral detection, reverse DNS 
 - [Threat model](docs/THREAT_MODEL.md): trust boundaries and mitigations.
 - [Performance](docs/PERFORMANCE.md): latency budgets and load testing.
 - [Evaluation](docs/EVALUATION.md): regression suite and confidence limits.
+- [Agent test harness](docs/HARNESS.md): labeled traffic for the vendor x mode x platform matrix, and what each tier sees.
 - [Decisions](docs/DECISIONS.md): recorded design decisions.
 - [API spec](docs/openapi.yaml): OpenAPI definition of the ingestion API.
 

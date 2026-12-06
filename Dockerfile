@@ -9,6 +9,7 @@ COPY package.json package-lock.json ./
 COPY packages/classifier/package.json ./packages/classifier/
 COPY packages/tracker/package.json ./packages/tracker/
 COPY packages/middleware/package.json ./packages/middleware/
+COPY packages/harness/package.json ./packages/harness/
 COPY apps/dashboard/package.json ./apps/dashboard/
 RUN npm ci
 
