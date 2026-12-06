@@ -234,6 +234,7 @@ export async function POST(req: NextRequest) {
             method: payload.method,
             path: payload.path,
             atMs: payload.timestamp ? Date.parse(String(payload.timestamp)) || undefined : undefined,
+            eventId: payload.idempotencyKey || (req.headers.get('x-idempotency-key') || '').trim().slice(0, 128) || undefined,
           }
         : undefined,
       facts,

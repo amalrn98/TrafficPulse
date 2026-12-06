@@ -116,7 +116,7 @@ export async function enrichRequest(args: {
    * requested. Only these can carry a Web Bot Auth signature; headers of the browser
    * sensor's own request belong to the sensor, not the visitor.
    */
-  signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number };
+  signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number; eventId?: string };
   facts: KnownFacts;
 }): Promise<EnrichmentResult> {
   const { facts } = args;

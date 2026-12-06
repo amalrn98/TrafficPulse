@@ -4,6 +4,7 @@ import { generateKeyPairSync, sign, KeyObject } from 'crypto';
 import { prepareWebBotAuth, checkSignatureWindow, httpsOrigin } from '../src/web-bot-auth';
 import { WebBotAuthVerifier, DirectoryFetcher, jwkThumbprint } from '../src/server/web-bot-auth';
 import { TrafficClassifier } from '../src/classifier';
+import { REASON_CODES } from '../src/types';
 import { KnownFacts, getDefaultKnownFacts } from '../src/facts/known-facts';
 import { parseKnownFact } from '../src/facts/parse';
 
@@ -17,13 +18,13 @@ function keypair(): { pub: KeyObject; priv: KeyObject; x: string; kid: string } 
 }
 
 /** Signs like ChatGPT agent (plain string Signature-Agent) or Google-Agent (dictionary form). */
-function signedHeaders(opts: { priv: KeyObject; kid: string; agent: string; host: string; dictLabel?: string; created?: number; expires?: number; tamperHost?: string }) {
+function signedHeaders(opts: { priv: KeyObject; kid: string; agent: string; host: string; dictLabel?: string; created?: number; expires?: number; tamperHost?: string; nonce?: string }) {
   const created = opts.created ?? NOW - 10;
   const expires = opts.expires ?? NOW + 300;
   const label = opts.dictLabel || 'sig1';
   const agentHeader = opts.dictLabel ? `${label}="${opts.agent}"` : `"${opts.agent}"`;
   const agentComponent = opts.dictLabel ? `"signature-agent";key="${label}"` : '"signature-agent"';
-  const params = `("@authority" ${agentComponent});created=${created};expires=${expires};keyid="${opts.kid}";alg="ed25519";tag="web-bot-auth"`;
+  const params = `("@authority" ${agentComponent});created=${created};expires=${expires};keyid="${opts.kid}";alg="ed25519";tag="web-bot-auth"${opts.nonce ? `;nonce="${opts.nonce}"` : ''}`;
   const base = [`"@authority": ${opts.tamperHost || opts.host}`, `${agentComponent}: "${opts.agent}"`, `"@signature-params": ${params}`].join('\n');
   const sig = sign(null, Buffer.from(base), opts.priv).toString('base64');
   return {
@@ -197,4 +198,59 @@ test('signature agents can be added as known facts and the verifier then trusts 
   const c = TrafficClassifier.classify({ userAgent: CHROME, enrichment: { signature: r! } }, facts);
   assert.strictEqual(c.actorName, 'Example Agent');
   assert.strictEqual(c.verificationStatus, 'verified');
+});
+
+test('verifier: a nonce used twice inside its window is a replay; a retry of the same event is not', async () => {
+  const k = keypair();
+  let nowMs = NOW * 1000;
+  const v = new WebBotAuthVerifier({ fetch: fakeFetch({ [CHATGPT_DIR]: { keys: [{ kty: 'OKP', crv: 'Ed25519', x: k.x }] } }), now: () => nowMs, nonceCapacity: 3 });
+  const host = 'shop.example.com';
+  const req = (nonce?: string, eventId?: string, expires?: number) => ({ headers: signedHeaders({ priv: k.priv, kid: k.kid, agent: 'https://chatgpt.com', host, nonce, expires }), authority: host, eventId });
+
+  assert.strictEqual((await v.verify(req('n1', 'e1')))?.status, 'verified');
+  const again = await v.verify(req('n1', 'e2'));
+  assert.strictEqual(again?.status, 'replayed');
+  assert.strictEqual(again?.reason, 'nonce_reused');
+  // The same event again (a middleware retry) is not a replay
+  assert.strictEqual((await v.verify(req('n1', 'e1')))?.status, 'verified');
+  // A different nonce is fine, and a request with no nonce is never tracked
+  assert.strictEqual((await v.verify(req('n2', 'e3')))?.status, 'verified');
+  assert.strictEqual((await v.verify(req(undefined, 'e4')))?.status, 'verified');
+  assert.strictEqual((await v.verify(req(undefined, 'e5')))?.status, 'verified');
+
+  // Capacity 3: n3 and n4 push n1 out, so n1 can be replayed again (the documented limit)
+  assert.strictEqual((await v.verify(req('n3', 'e6')))?.status, 'verified');
+  assert.strictEqual((await v.verify(req('n4', 'e7')))?.status, 'verified');
+  assert.strictEqual((await v.verify(req('n1', 'e8')))?.status, 'verified');
+
+  // After the window the signature itself is expired, and the entry is forgotten
+  nowMs += 10 * 60 * 1000;
+  const late = await v.verify(req('n4', 'e9', NOW + 300));
+  assert.strictEqual(late?.status, 'expired');
+});
+
+test('verifier: a forged signature never records its nonce, and tracking can be turned off', async () => {
+  const k = keypair();
+  const other = keypair();
+  const dir = { [CHATGPT_DIR]: { keys: [{ kty: 'OKP', crv: 'Ed25519', x: k.x }] } };
+  const v = new WebBotAuthVerifier({ fetch: fakeFetch(dir), now: () => NOW * 1000 });
+  const host = 'shop.example.com';
+  const forged = { headers: signedHeaders({ priv: other.priv, kid: k.kid, agent: 'https://chatgpt.com', host, nonce: 'x1' }), authority: host };
+  assert.strictEqual((await v.verify(forged))?.status, 'invalid');
+  const real = { headers: signedHeaders({ priv: k.priv, kid: k.kid, agent: 'https://chatgpt.com', host, nonce: 'x1' }), authority: host };
+  assert.strictEqual((await v.verify(real))?.status, 'verified');
+
+  const off = new WebBotAuthVerifier({ fetch: fakeFetch(dir), now: () => NOW * 1000, nonceCapacity: 0 });
+  assert.strictEqual((await off.verify(real))?.status, 'verified');
+  assert.strictEqual((await off.verify(real))?.status, 'verified');
+});
+
+test('classifier: a replayed signature counts as a failed signature, not a verified agent', () => {
+  const r = TrafficClassifier.classify({
+    userAgent: CHROME,
+    headers: { 'sec-fetch-mode': 'navigate' },
+    enrichment: { signature: { status: 'replayed', agent: 'https://chatgpt.com', reason: 'nonce_reused' } },
+  });
+  assert.ok(r.reasonCodes.includes(REASON_CODES.SIGNED_AGENT_FAILED));
+  assert.notStrictEqual(r.verificationStatus, 'verified');
 });

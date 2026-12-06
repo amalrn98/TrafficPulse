@@ -128,7 +128,7 @@ export interface SignedRequestSummary {
   byAgent: Array<{ agent: string; verified: number; failed: number; unlisted: number; other: number }>;
 }
 
-const FAILED_SIGNATURE = new Set(['invalid', 'expired', 'unknown_key']);
+const FAILED_SIGNATURE = new Set(['invalid', 'expired', 'unknown_key', 'replayed']);
 
 /** Folds (agent, status) counts into totals and one row per Signature-Agent. */
 export function summarizeSignedRequests(rows: Array<{ signatureAgent: string | null; signatureStatus: string | null; count: number }>): SignedRequestSummary {

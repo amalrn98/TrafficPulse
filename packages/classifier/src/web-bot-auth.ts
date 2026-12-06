@@ -33,6 +33,8 @@ export type SignatureStatus =
   | 'malformed'
   /** The signature covers a component the server cannot reconstruct. */
   | 'unsupported'
+  /** A valid signature whose nonce was already seen inside its window: a replay (DEC-029). */
+  | 'replayed'
   /** The directory could not be fetched or read. Says nothing about the agent. */
   | 'error';
 
@@ -72,6 +74,8 @@ export interface SignedRequest {
   authority?: string;
   method?: string;
   path?: string;
+  /** Id of the event this request belongs to (its idempotency key). A retry of the same event is not a replay. */
+  eventId?: string;
 }
 
 /** Parses the signature headers and builds the signature base. Pure and synchronous. */
