@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Runs one open decision model on the pilot rows through its /v1/systemone server.
+
+Zero-shot: the model gets the row's state and one `choice` question with the three classes
+the open rows can have. No fine-tuning.
+
+Typical use, inside a Hugging Face Job on a GPU flavor (see hardware.py and the registry):
+  python run_model.py --model ive-4b --rows rows.jsonl --download --start-server --out preds.jsonl
+
+Against a server you already run:
+  python run_model.py --name my-model --base-url http://127.0.0.1:8000 --rows rows.jsonl --out preds.jsonl
+
+Input is limited to `trafficpulse.pilot.row/1` rows. The review queue export is refused:
+labeled review items hold visitor-supplied text and do not leave the instance.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(__file__))
+import hardware  # noqa: E402
+
+PILOT_SCHEMA = "trafficpulse.pilot.row/1"
+REVIEW_SCHEMA = "trafficpulse.review.label/1"
+CLASSES = ["human_browser", "ai_agent", "automation_tool"]
+DESCRIPTIONS = {
+    "human_browser": "A person using an ordinary web browser.",
+    "ai_agent": "An AI agent acting for a user, often by driving a real browser.",
+    "automation_tool": "A script, scraper or headless browser automation.",
+}
+INSTRUCTIONS = "Who or what sent this web request? Use the user agent, the headers, the browser checks and the listed signals."
+
+
+def load_rows(path, views):
+    rows = []
+    with open(path) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("schema") == REVIEW_SCHEMA:
+                raise SystemExit("Refusing review queue export input: it does not leave the instance.")
+            if r.get("schema") != PILOT_SCHEMA:
+                raise SystemExit(f"Refusing input with schema {r.get('schema')!r}; expected {PILOT_SCHEMA}.")
+            if r["view"] in views and not r["baseline"]["hard"]:
+                rows.append(r)
+    return rows
+
+
+def build_request(row, reverse=False):
+    order = list(reversed(CLASSES)) if reverse else list(CLASSES)
+    return {
+        "state": row["state"],
+        "questions": {"actor": {"type": "choice", "instructions": INSTRUCTIONS, "criteria": {c: DESCRIPTIONS[c] for c in order}}},
+    }
+
+
+def post(url, body, timeout=120):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+def probabilities(resp):
+    """Probability per class from a /v1/systemone choice answer."""
+    ans = resp["answers"]["actor"]
+    probs = ans.get("probabilities") or {}
+    out = {c: float(probs.get(c, 0.0)) for c in CLASSES}
+    total = sum(out.values())
+    if total <= 0:
+        raise ValueError(f"no probabilities in answer: {ans}")
+    return {c: p / total for c, p in out.items()}
+
+
+def wait_health(base, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(base + "/health", timeout=5).read()
+            return
+        except Exception:
+            time.sleep(5)
+    raise SystemExit("Server did not become healthy in time.")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rows", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--model", help="registry id (needs a pinned revision)")
+    ap.add_argument("--name", help="name for a server you run yourself")
+    ap.add_argument("--base-url")
+    ap.add_argument("--download", action="store_true", help="download the pinned revision and run the registry install commands")
+    ap.add_argument("--start-server", action="store_true")
+    ap.add_argument("--dir", default="model")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--view", action="append", default=None, help="combined and/or middleware (default both)")
+    ap.add_argument("--reverse-order", action="store_true", help="list the options in reverse order")
+    ap.add_argument("--warmup", type=int, default=5)
+    ap.add_argument("--limit", type=int)
+    a = ap.parse_args()
+    views = a.view or ["combined", "middleware"]
+
+    model = None
+    if a.model:
+        reg = json.load(open(Path(__file__).with_name("models.json")))["models"]
+        model = next((m for m in reg if m["id"] == a.model), None)
+        if not model:
+            raise SystemExit(f"Unknown model {a.model}")
+        if not model.get("revision"):
+            raise SystemExit(f"{a.model} has no pinned revision. Run resolve_revisions.py and commit models.json.")
+    elif not (a.name and a.base_url):
+        raise SystemExit("Give --model, or --name with --base-url.")
+
+    hw = hardware.detect()
+    if model and not hardware.fits(model, hw):
+        raise SystemExit(f"{a.model} needs a CUDA GPU with {model['min_vram_gb']} GB; found {hw['kind']} {hw['vram_gb']} GB. Use Jobs flavor {hardware.job_flavor(model)}.")
+
+    rows = load_rows(a.rows, views)
+    if a.limit:
+        rows = rows[: a.limit]
+    base = a.base_url or f"http://127.0.0.1:{a.port}"
+    server = None
+    if model and a.download:
+        from huggingface_hub import snapshot_download
+
+        snapshot_download(model["repo"], revision=model["revision"], local_dir=a.dir)
+        for cmd in model["install"]:
+            subprocess.run(cmd.format(dir=a.dir, port=a.port, pilot=os.path.dirname(os.path.abspath(__file__))), shell=True, check=True)
+    if model and a.start_server:
+        cmd = model["serve"].format(dir=a.dir, port=a.port, pilot=os.path.dirname(os.path.abspath(__file__)))
+        server = subprocess.Popen(cmd, shell=True)
+        wait_health(base, 900)
+
+    try:
+        for r in rows[: a.warmup]:
+            post(base + "/v1/systemone", build_request(r, a.reverse_order))
+        with open(a.out, "w") as out:
+            out.write(json.dumps({"type": "meta", "model": a.model or a.name, "repo": model and model["repo"], "revision": model and model["revision"], "hardware": hw, "order": list(reversed(CLASSES)) if a.reverse_order else CLASSES, "zero_shot": True, "latency": "client side, one request at a time, after warm-up; includes the local HTTP hop, excludes any network"}) + "\n")
+            for i, r in enumerate(rows):
+                t0 = time.perf_counter()
+                resp = post(base + "/v1/systemone", build_request(r, a.reverse_order))
+                ms = (time.perf_counter() - t0) * 1000
+                out.write(json.dumps({"type": "pred", "runId": r["runId"], "visitId": r["visitId"], "view": r["view"], "probs": probabilities(resp), "latency_ms": ms}) + "\n")
+                if i % 100 == 0:
+                    print(f"{i}/{len(rows)}", file=sys.stderr, flush=True)
+    finally:
+        if server:
+            server.terminate()
+
+
+if __name__ == "__main__":
+    main()

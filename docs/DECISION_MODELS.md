@@ -140,6 +140,22 @@ python3 -m venv .venv && .venv/bin/pip install -r pilot/requirements.txt
 
 The second step writes `data/pilot/report.md` (every table) and `data/pilot/results.json`. Both are ignored by git. Add `real_agent` files from `harness serve` to the `pilot-export` command to include real traffic, and read the report per provenance.
 
+## Running the open models (plug and play)
+
+`packages/harness/pilot/run_model.py` scores the pilot rows with a model from `pilot/models.json` and writes predictions that `evaluate.py --predictions` compares with evidence scoring. It detects the hardware first (`pilot/hardware.py`): NVIDIA GPU, then Apple silicon, then CPU. A model runs only if the detected GPU has enough VRAM (24 GB for the open models). Otherwise the runner prints the smallest Hugging Face Jobs flavor that fits (for example `l4x1`) and stops.
+
+```bash
+python pilot/resolve_revisions.py              # pin each model to a commit hash (needs Hugging Face access)
+python pilot/run_model.py --rows data/pilot/rows.jsonl --out data/pilot/adjudex-4b-v7.jsonl --model adjudex-4b-v7 --download --start-server
+python pilot/evaluate.py --predictions data/pilot/adjudex-4b-v7.jsonl
+```
+
+Rules: each registry entry must have a pinned `revision`; only open rows (not settled by the fast path) are sent; one `choice` question per request with the options human_browser, ai_agent, automation_tool in a fixed order (`--reverse-order` tests order bias); latency is client side after warm-up. The pplx and eshbartur entries use `pilot/shims/shim_server.py` and are untested against real weights.
+
+### What goes to Hugging Face
+
+Only synthetic harness rows (`trafficpulse.pilot.row/1`) go to a public dataset repo. They hold the User-Agent, a filtered header set, the browser sensor flags and the evidence ids, and no address, path, id or host (a test checks this). The dataset README says: synthetic requests from the test harness are sent to models published by third parties. Model code from those repos runs only inside a Hugging Face Job, without a token. Hugging Face Jobs need a Pro plan or prepaid credits. Real visitor data and the review-queue export are never sent.
+
 ## Next steps
 
 1. Run the open models and Gemini through the pilot framework on a machine that can (see the table above), with the same hold-out rules.

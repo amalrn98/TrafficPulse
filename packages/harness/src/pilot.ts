@@ -59,6 +59,18 @@ const OS_VALUES = ['windows', 'macos', 'linux', 'android', 'ios', 'other'];
 const BROWSER_VALUES = ['chrome', 'edge', 'safari', 'firefox', 'other'];
 const REFERRAL_VALUES = ['ai_answer', 'search', 'social', 'direct', 'other'];
 
+export interface PilotState {
+  user_agent: string;
+  headers: Record<string, string>;
+  /** Default sensor fields, or null when no JavaScript ran. */
+  sensor: { webdriver: boolean; chrome_object: boolean; plugins: boolean; screen_consistent: boolean } | null;
+  /** Evidence ids from the classifier that are not network, behavior, referral or hard evidence. */
+  signals: string[];
+}
+
+/** Headers left out of the state: the Host header names the test site, a Referer is a referral. */
+const STATE_DROP_HEADERS = new Set(['host', 'referer', 'cookie', 'authorization']);
+
 export interface PilotRow {
   schema: typeof PILOT_SCHEMA;
   view: PilotView;
@@ -86,6 +98,11 @@ export interface PilotRow {
   behaviorFeatures: string[];
   /** Names of the referral features (see REFERRAL_EVIDENCE_PREFIXES). */
   referralFeatures: string[];
+  /**
+   * What a decision model that reads text is shown: only the inputs of the `base` feature set.
+   * No path, id, address, Host header, referrer, network type or behavior signal.
+   */
+  state: PilotState;
 }
 
 /** Group name for hold-out splits: a vendor, or a control group that cannot leak into a sibling cell. */
@@ -211,6 +228,22 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
     }
     void payload;
 
+    const headers: Record<string, string> = {};
+    for (const k of Object.keys(meta.headers || {}).sort()) {
+      const v = readHeader(meta.headers, k);
+      if (v && !STATE_DROP_HEADERS.has(k.toLowerCase())) headers[k.toLowerCase()] = v;
+    }
+    const excluded = new Set([...networkFeatures, ...behaviorFeatures, ...referralFeatures]);
+    const state: PilotState = {
+      user_agent: ua,
+      headers,
+      sensor: cs ? { webdriver: !!cs.webdriver, chrome_object: !!cs.hasChromeObject, plugins: !!cs.hasPlugins, screen_consistent: !!cs.screenConsistency } : null,
+      signals: Object.keys(features)
+        .filter((n) => n.startsWith('ev_') && !excluded.has(n))
+        .map((n) => n.slice(3))
+        .sort(),
+    };
+
     const hard = baseline.decidedBy === 'fast_path' || baseline.evidence.some((e) => HARD_EVIDENCE_PREFIXES.some((p) => e.startsWith(p)));
     rows.push({
       schema: PILOT_SCHEMA,
@@ -232,6 +265,7 @@ export function pilotRows(r: HarnessRecord): PilotRow[] {
       networkFeatures,
       behaviorFeatures,
       referralFeatures,
+      state,
     });
   }
   return rows;

@@ -131,6 +131,10 @@ When opted out, no network requests are made to the TrafficPulse ingestion endpo
 
 To verify a signed agent request (Web Bot Auth), the ingestion server fetches the agent's public key directory, for example `https://chatgpt.com/.well-known/http-message-signatures-directory`. Only origins in the known facts are fetched, never an address taken from a visitor's request. The fetch sends no visitor data: no IP, path, User-Agent or site name. Set `WEB_BOT_AUTH_ENABLED=false` to turn this off.
 
+## Decision-Model Evaluation (Harness Only)
+
+The decision-model pilot uses synthetic traffic from the agent test harness. If you run the optional runner on Hugging Face Jobs, those synthetic rows go to a public dataset repo and are read by models published by third parties. No visitor data is involved. The runner refuses the review-queue export and any row that is not the harness schema. Real visitor data is never sent to a third party without opt-in.
+
 ## Review Queue
 
 Review items keep up to 5 sample requests each: time, path, method, User-Agent, label, evidence and network type. They store no IP address. Items that are still collecting or pending are deleted with events under the retention policy. Approved and rejected items are kept after retention, because approved items are the labeled examples used for training. Deleting a site's events also deletes its review items. Exports (`/api/v1/admin/review/export`) contain approved items only and stay on the instance unless an admin moves them.

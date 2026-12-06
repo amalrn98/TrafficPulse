@@ -1,0 +1,89 @@
+"""Checks for the pilot runner. Run: python3 -m unittest packages/harness/pilot/test_pilot.py
+Uses a mock /v1/systemone server, so it needs no GPU, no model and no network."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hardware  # noqa: E402
+
+
+class Mock(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        crit = list(body["questions"]["actor"]["criteria"])
+        probs = {c: 0.1 for c in crit}
+        probs["ai_agent"] = 0.8
+        data = json.dumps({"answers": {"actor": {"type": "choice", "choice": "ai_agent", "probabilities": probs}}}).encode()
+        self.send_response(200); self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+def row(i, schema="trafficpulse.pilot.row/1", hard=False):
+    return {"schema": schema, "view": "combined", "runId": "r", "visitId": f"v{i}", "cellId": "c", "baseline": {"hard": hard, "actorType": "human_browser", "confidence": 0.9, "scores": {"human_browser": 0.9}}, "label": {"actorType": "ai_agent"}, "state": {"user_agent": "UA", "headers": {}, "sensor": None, "signals": []}}
+
+
+class PilotRunner(unittest.TestCase):
+    def run_cli(self, rows, *extra):
+        d = tempfile.mkdtemp()
+        rp, op = os.path.join(d, "rows.jsonl"), os.path.join(d, "out.jsonl")
+        open(rp, "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
+        p = subprocess.run([sys.executable, os.path.join(HERE, "run_model.py"), "--rows", rp, "--out", op, *extra], capture_output=True, text=True)
+        return p, op
+
+    def test_scores_open_rows_through_the_server_and_skips_hard_rows(self):
+        srv = HTTPServer(("127.0.0.1", 0), Mock)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_port}"
+            p, op = self.run_cli([row(1), row(2), row(3, hard=True)], "--name", "mock", "--base-url", url, "--warmup", "1")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            lines = [json.loads(l) for l in open(op)]
+            self.assertEqual(lines[0]["type"], "meta")
+            self.assertTrue(lines[0]["zero_shot"])
+            self.assertEqual([l["visitId"] for l in lines[1:]], ["v1", "v2"])
+            self.assertAlmostEqual(sum(lines[1]["probs"].values()), 1.0)
+            # reversed options are sent in reverse order
+            p, op = self.run_cli([row(1)], "--name", "mock", "--base-url", url, "--warmup", "0", "--reverse-order")
+            self.assertEqual(json.loads(open(op).readline())["order"][0], "automation_tool")
+        finally:
+            srv.shutdown()
+
+    def test_refuses_review_export_and_foreign_schemas(self):
+        for schema in ("trafficpulse.review.label/1", "something/else"):
+            p, _ = self.run_cli([row(1, schema=schema)], "--name", "m", "--base-url", "http://127.0.0.1:1")
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("Refusing", p.stderr)
+
+    def test_refuses_a_model_without_a_pinned_revision(self):
+        p, _ = self.run_cli([row(1)], "--model", "ive-4b")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("no pinned revision", p.stderr)
+
+
+class Hardware(unittest.TestCase):
+    def test_fit_and_flavor(self):
+        m = {"min_vram_gb": 24}
+        self.assertTrue(hardware.fits(m, {"kind": "cuda", "vram_gb": 24}))
+        self.assertFalse(hardware.fits(m, {"kind": "cuda", "vram_gb": 16}))
+        self.assertFalse(hardware.fits(m, {"kind": "cpu", "vram_gb": 0}))
+        self.assertEqual(hardware.job_flavor(m), "l4x1")
+        self.assertEqual(hardware.job_flavor({"min_vram_gb": 40}), "l40sx1")
+
+    def test_detect_returns_a_kind(self):
+        self.assertIn(hardware.detect()["kind"], ("cuda", "mps", "cpu"))
+
+
+if __name__ == "__main__":
+    unittest.main()

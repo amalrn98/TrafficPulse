@@ -302,3 +302,20 @@ test('matrix: shortcut controls give agents referrers and people no behavior sig
   assert.strictEqual(human.interactionCount, 0);
   assert.strictEqual(agent.interactionCount, 0);
 });
+
+test('pilot: the state shown to a decision model carries no id, path, address or referrer', async () => {
+  const result = await runHarness({
+    filter: { vendors: ['none', 'anthropic'], modes: ['browser_agent', 'human_visit', 'app_link_click'], platforms: ['linux', 'android'] },
+    runId: 'state',
+  });
+  const rows = result.records.flatMap((r) => pilotRows(r));
+  assert.ok(rows.length > 10);
+  for (const r of rows) {
+    const text = JSON.stringify(r.state);
+    for (const bad of ['/h/', r.cellId, r.visitId, r.runId, 'sim_', '127.0.0.1', '203.0.113', '198.51.100']) {
+      assert.ok(!text.includes(bad), `state of ${r.cellId} contains ${bad}`);
+    }
+    assert.ok(!('host' in r.state.headers) && !('referer' in r.state.headers));
+    assert.ok(r.state.signals.every((s) => !/^(ip_|referred_by|human_interaction|software_rasterizer|keyboard_or_touch)/.test(s)));
+  }
+});
