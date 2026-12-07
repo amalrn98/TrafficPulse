@@ -72,6 +72,9 @@ export const WEIGHTS = {
   noBrowserLanguages: { automation_tool: 1.5, ai_agent: 0.8, human_browser: -1.5 },
   inconsistentWindow: { automation_tool: 0.8, ai_agent: 0.5, human_browser: -0.6 },
   desktopChromeNoPlugins: { automation_tool: 0.8, ai_agent: 0.4, human_browser: -0.5 },
+  // DEC-046. The User-Agent names a browser whose engine the page did not find (a Chromium driver with
+  // a Firefox User-Agent, or the reverse). Below navigatorTampered: a few people use User-Agent switchers.
+  uaEngineMismatch: { automation_tool: 1.5, ai_agent: 1.0, human_browser: -1.5 },
   // Phase 2 item 8. Behavior checks (only present when behavior is enabled, DEC-005).
   scriptedPointerPath: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.0 },
   clickWithoutPointerPath: { ai_agent: 0.8, automation_tool: 0.8, human_browser: -1.0 },
@@ -233,6 +236,10 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
     if (cs.languagesPresent === false) {
       items.push({ id: 'navigator_languages_empty', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.noBrowserLanguages, actorFamily: 'HeadlessBrowser' });
     }
+    const claimed = engineFromUserAgent(ua);
+    if (cs.engine && claimed && cs.engine !== claimed) {
+      items.push({ id: 'ua_engine_mismatch', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.uaEngineMismatch, detail: `${claimed}!=${cs.engine}`, actorFamily: 'HeadlessBrowser' });
+    }
     if (cs.windowConsistency === false) {
       items.push({ id: 'inconsistent_window_metrics', reasonCode: REASON_CODES.BROWSER_ENVIRONMENT_INCONSISTENT, weights: WEIGHTS.inconsistentWindow });
     }
@@ -275,4 +282,17 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
   }
 
   return items;
+}
+
+/**
+ * The engine a browser User-Agent implies, or undefined when it names none clearly. Every iOS
+ * browser runs WebKit, whatever brand it names (CriOS, FxiOS, EdgiOS).
+ */
+export function engineFromUserAgent(ua: string): 'gecko' | 'blink' | 'webkit' | undefined {
+  if (!/^Mozilla\/5\.0 /.test(ua)) return undefined;
+  if (/iPhone|iPad|iPod/.test(ua)) return 'webkit';
+  if (/Firefox\/\d/.test(ua) && /Gecko\/\d/.test(ua) && !/Chrome\/|Seamonkey/i.test(ua)) return 'gecko';
+  if (/(Chrome|Chromium|Edg|OPR)\/\d/.test(ua)) return 'blink';
+  if (/Version\/[\d.]+ (Mobile\/\w+ )?Safari\/\d/.test(ua) && /Macintosh/.test(ua)) return 'webkit';
+  return undefined;
 }

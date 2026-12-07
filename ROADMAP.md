@@ -1,6 +1,6 @@
 # TrafficPulse Roadmap
 
-The current plan is the four-phase roadmap in the [README](README.md#roadmap). It covers the evidence-scoring classifier, session-level classification, the review queue, CDN connectors, the streaming pipeline and the System One decision model (the Google Gemini Decisions API or gradient-boosted trees, with an open interface for any other model, chosen by measured results).
+Active development stopped on 7 December 2026; [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) describes the state at close and the order to resume in. The four phases (evidence-scoring classifier, sessions and the review queue, edge signals and scale, decision models and enterprise features) are complete and listed under Completed phases. What is left is in the Backlog and Open items below.
 
 This file records the foundation work already done and a backlog of items that are not yet assigned to a phase.
 
@@ -118,10 +118,10 @@ All items below are built. What remains is measurement on real agents (runbook i
 - [ ] Queue mode privacy: decide with the owner whether raw IPs in Redis are acceptable, or hash or truncate the address before queueing and give up the network checks that need it (DEC-036).
 - [ ] SDKs for Python (FastAPI, Django) and Go (chi, gin).
 - [ ] Multi-region deployment guide with read replicas.
-- [ ] No-beacon check (run 2): on a site with the sensor, a page view from a datacenter network with a browser User-Agent and no sensor beacon after a delay is evidence of a fetcher. Needs a delayed re-judgment of the session and a measurement of how many real people block the script (DEC-045).
-- [ ] Narrow decision-model rule (run 2): ask the hosted model only about middleware events on residential networks, where it caught 6 of 6 fetches that evidence scoring called human. Needs real human traffic to measure false alarms first (DEC-045, DEC-039).
-- [ ] Firefox automation checks in the sensor; the current checks target Chromium (run 2, DEC-045).
-- [ ] Rotating residential proxies: evidence for one visitor seen from many networks in a short time (run 2).
+- [x] No-beacon check (run 2): built for hosting networks as session evidence `no_beacon_hosted`, judged again 30 seconds after the page view (DEC-046). Still needed for home networks: a measurement of how many real people block the script.
+- [ ] Narrow decision-model rule (run 2): `DECISION_MODEL_SCOPE=no_script_residential` limits the model to that traffic (DEC-046). Leaving shadow mode for it still needs real human traffic to measure false alarms.
+- [ ] Firefox automation checks: the sensor now reports its engine, which catches a Chromium driver with a Firefox or Safari User-Agent (DEC-046). Checks for Firefox's own automation (Marionette, Playwright's Juggler) need a real Firefox sample first.
+- [ ] Rotating residential proxies: evidence for one visitor seen from many networks in a short time (run 2). Not built: without the script, a shared User-Agent also links unrelated people, and a reliable link needs a per-visit identifier that sessions avoid on purpose (DEC-046).
 
 Items from the earlier milestone list that are now part of the README phases: reverse-DNS verification (Phase 1), live dashboard updates (Phase 3), alerting, SSO / RBAC and warehouse exports (Phase 4).
 

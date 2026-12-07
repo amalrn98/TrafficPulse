@@ -140,6 +140,16 @@
     } catch(e) { return true; }
   }
 
+  // Rendering engine by feature tests, not by the User-Agent (DEC-046). Undefined when unsure.
+  function detectEngine(nav) {
+    try {
+      if (typeof window.mozInnerScreenX === 'number' || typeof nav.buildID === 'string') return 'gecko';
+      if (window.chrome || nav.userAgentData || nav.vendor === 'Google Inc.') return 'blink';
+      if (typeof window.GestureEvent === 'function' || nav.vendor === 'Apple Computer, Inc.') return 'webkit';
+    } catch(e) {}
+    return undefined;
+  }
+
   // Time of a short fixed loop in milliseconds. Recorded only, not scored.
   function measureJsTiming() {
     try {
@@ -195,6 +205,7 @@
         navigatorConsistency: navigatorLooksNative(nav),
         languagesPresent: !!(nav.languages && nav.languages.length > 0),
         windowConsistency: window.outerWidth > 0 && window.outerHeight > 0,
+        engine: detectEngine(nav),
         jsTimingMs: measureJsTiming(),
         webglRenderer: getWebGLRenderer(),
         mouseEntropy: isBehaviorEnabled ? calculateMouseEntropy() : undefined,

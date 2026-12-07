@@ -23,6 +23,7 @@ These signals are necessary for the core classification function:
 | navigatorConsistency | Boolean: the `navigator` object has no own properties and its `webdriver`, `languages` and `plugins` getters are native. No navigator value is sent | Stored in clientHints |
 | languagesPresent | Boolean: `navigator.languages` is not empty. The languages themselves are not sent | Stored in clientHints |
 | windowConsistency | Boolean: outer window width and height are above 0 | Stored in clientHints |
+| engine | `gecko`, `blink` or `webkit`, found by testing for features only that engine has. Compared with the engine the User-Agent names (DEC-046) | Stored in clientHints |
 | jsTimingMs | Milliseconds a fixed 20,000-step loop took. Recorded only, not used in classification | Stored in clientHints |
 | Viewport dimensions | window.innerWidth / innerHeight | Stored in clientHints |
 | Edge fingerprints (server-side integrations with a CDN connector only) | JA4 and JA3 TLS fingerprints, HTTP/2 fingerprint, TLS version, ALPN and the CDN name. They describe the visitor's TLS client software, not the person, but a rare fingerprint can single out a device, so treat them as a client fingerprint. Not sent by the browser sensor. Pruned with the event | Stored per event (six columns) |

@@ -98,7 +98,7 @@ What the run showed:
 - Neither ever answered `ai_agent`: these tools send no vendor token and no signature.
 - Firefox-based automation is not caught by the sensor checks, which target Chromium.
 
-Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) added to the hosting list; the network-name check also matches "clouds" and "cdn" followed by digits; the bare `node` and `undici` User-Agents are script HTTP clients. No weight or threshold changed. Not changed, and listed in ROADMAP.md: a check for a page view with no sensor beacon on a site that has the sensor, a narrow Gemini rule for no-script residential traffic, Firefox automation checks and rotating-proxy detection.
+Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) added to the hosting list; the network-name check also matches "clouds" and "cdn" followed by digits; the bare `node` and `undici` User-Agents are script HTTP clients. No weight or threshold changed. Follow-up (DEC-046, 7 December 2026): a page view from a hosting network with no sensor beacon after 30 seconds is now session evidence (the TinyFish fetch pattern becomes `automation_tool`), `DECISION_MODEL_SCOPE=no_script_residential` limits the model to the traffic where it helped, and the sensor reports its engine so a Chromium driver with a Firefox User-Agent is caught. Not built: checks for Firefox's own automation (no Firefox sample) and rotating-proxy detection (no reliable link without a new identifier).
 
 Cost: about 2.30 USD of TinyFish credit and 313 Firecrawl credits, on free or trial plans.
 

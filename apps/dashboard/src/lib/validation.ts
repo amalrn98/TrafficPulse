@@ -28,6 +28,7 @@ export interface ValidatedIngestEvent {
     navigatorConsistency?: boolean;
     languagesPresent?: boolean;
     windowConsistency?: boolean;
+    engine?: 'gecko' | 'blink' | 'webkit';
     jsTimingMs?: number;
     webglRenderer?: string;
     mouseEntropy?: number;
@@ -223,6 +224,7 @@ export function validateIngestPayload(
       navigatorConsistency: typeof cs.navigatorConsistency === 'boolean' ? cs.navigatorConsistency : undefined,
       languagesPresent: typeof cs.languagesPresent === 'boolean' ? cs.languagesPresent : undefined,
       windowConsistency: typeof cs.windowConsistency === 'boolean' ? cs.windowConsistency : undefined,
+      engine: cs.engine === 'gecko' || cs.engine === 'blink' || cs.engine === 'webkit' ? cs.engine : undefined,
       jsTimingMs: typeof cs.jsTimingMs === 'number' && cs.jsTimingMs >= 0 && cs.jsTimingMs <= 10000 ? Math.round(cs.jsTimingMs * 10) / 10 : undefined,
       webglRenderer: typeof cs.webglRenderer === 'string' ? cs.webglRenderer.slice(0, 128) : undefined,
       mouseEntropy: typeof cs.mouseEntropy === 'number' && cs.mouseEntropy >= 0 && cs.mouseEntropy <= 10 ? Math.round(cs.mouseEntropy * 100) / 100 : undefined,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { ActorType, classifySession, ClientTelemetrySignals, sessionInteraction, SESSION_EVENT_LIMIT, SessionEventInput, SessionResult } from '@trafficpulse/classifier';
+import { ActorType, classifySession, ClientTelemetrySignals, NO_BEACON_DELAY_MS, sessionInteraction, SESSION_EVENT_LIMIT, SessionEventInput, SessionResult } from '@trafficpulse/classifier';
+import { logger } from './logger';
 import { prisma } from './prisma';
 
 /**
@@ -45,6 +46,7 @@ export function toSessionInput(e: {
   scores: string | null;
   clientHints: string | null;
   agentMode?: string | null;
+  networkType?: string | null;
 }): SessionEventInput {
   const hints = parseJson<Record<string, unknown>>(e.clientHints);
   return {
@@ -55,6 +57,7 @@ export function toSessionInput(e: {
     confidence: e.confidence,
     scores: parseJson<SessionEventInput['scores']>(e.scores) || undefined,
     agentMode: e.agentMode,
+    networkType: e.networkType,
     ranJs: !!hints,
     // Shared rule: a scripted pointer path is not interaction, and interaction counts as observed only when behavior fields were sent
     ...sessionInteraction(hints ? (hints as ClientTelemetrySignals) : undefined),
@@ -178,14 +181,20 @@ export async function attachToSession(event: {
   return withSessionLock(key, async (db) => {
     const session = await findOrCreateSession(db, event, key, ts);
     await db.event.update({ where: { id: event.id }, data: { sessionId: session.id } });
+    return judgeSession(db, session, hasSensor, ts);
+  });
+}
 
+/** Labels a session again from its recent events and stores the result. Call under the session lock. */
+async function judgeSession(db: SessionDb, session: SessionRow, hasSensor: boolean, ts: Date, now?: number): Promise<SessionAttachResult> {
+  {
     const rows = await db.event.findMany({
       where: { sessionId: session.id },
       orderBy: { timestamp: 'desc' },
       take: SESSION_EVENT_LIMIT,
-      select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true, agentMode: true },
+      select: { timestamp: true, path: true, actorType: true, verificationStatus: true, confidence: true, scores: true, clientHints: true, agentMode: true, networkType: true },
     });
-    const result = classifySession(rows.map(toSessionInput), { siteHasSensor: hasSensor });
+    const result = classifySession(rows.map(toSessionInput), { siteHasSensor: hasSensor, now });
 
     const { revised, revisions } = reviseSession(
       { actorType: session.actorType, eventCount: session.eventCount, revisions: parseJson<SessionRevision[]>(session.revisions) || [] },
@@ -209,7 +218,61 @@ export async function attachToSession(event: {
       },
     });
     return { sessionId: session.id, actorType: result.actorType, confidence: result.confidence, revised, eventCount };
+  }
+}
+
+/** Quiet sessions are looked at again for this long after their last request. */
+export const QUIET_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Judges sessions again once they have gone quiet, for evidence that only shows after a delay: a
+ * page view on a hosting network whose sensor beacon never came (DEC-046). Picks recent sessions on
+ * a datacenter or VPN network with no sensor event and a label that the evidence could still change.
+ * Each is judged under its session lock with the current time; a later request or beacon judges it
+ * again as usual. Returns the number of sessions whose label changed.
+ */
+export async function rejudgeQuietSessions(now = Date.now()): Promise<number> {
+  const candidates = await prisma.session.findMany({
+    where: {
+      isDemo: false,
+      lastSeen: { gte: new Date(now - QUIET_WINDOW_MS), lte: new Date(now - NO_BEACON_DELAY_MS) },
+      actorType: { in: ['human_browser', 'unknown'] },
+      eventCount: { lte: 20 },
+      NOT: { evidence: { contains: 'session:no_beacon_hosted' } },
+      AND: [{ events: { none: { clientHints: { not: null } } } }, { events: { some: { networkType: { in: ['datacenter', 'vpn_proxy'] } } } }],
+    },
+    take: 500,
+    orderBy: { lastSeen: 'asc' },
   });
+  let changed = 0;
+  for (const c of candidates) {
+    if (!(await siteHasSensor(c.siteId))) continue;
+    const r = await withSessionLock(c.key, async (db) => {
+      const fresh = await db.session.findUnique({ where: { id: c.id } });
+      return fresh ? judgeSession(db, fresh, true, fresh.lastSeen, now) : undefined;
+    });
+    if (r?.revised) changed++;
+  }
+  return changed;
+}
+
+/** Runs rejudgeQuietSessions on a timer (every 30 seconds by default). Safe to run in several processes. */
+export function startSessionSweep(intervalSec = 30): () => void {
+  let running = false;
+  const timer = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      const changed = await rejudgeQuietSessions();
+      if (changed) logger.info('Quiet sessions judged again', { changed });
+    } catch (err) {
+      logger.error('Session sweep failed', { error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      running = false;
+    }
+  }, intervalSec * 1000);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 export interface SessionOverview {

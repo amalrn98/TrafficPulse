@@ -14,7 +14,7 @@ TrafficPulse is a self-hosted analytics service. You add a script tag, a middlew
 
 It is built for marketing, content and data teams who want to **measure** this traffic. Bot-management products (Cloudflare, Akamai, DataDome, HUMAN) detect much of it too, but they are built to block it.
 
-**Status: version 0.1.0, not released.** Everything described below is built and tested. The classifier has been measured on simulated traffic and on two small runs of real agents; it has not been measured on a production site. See [What has been measured](#what-has-been-measured) and [Known limits](#known-limits).
+**Status: version 0.1.0, not released. Active development stopped on 7 December 2026.** Everything described below is built and tested. The classifier has been measured on simulated traffic and on two small runs of real agents; it has not been measured on a production site. See [What has been measured](#what-has-been-measured), [Known limits](#known-limits) and the closing [project summary](docs/PROJECT_SUMMARY.md).
 
 ---
 
@@ -195,7 +195,7 @@ All numbers below are from test traffic. None are from a production site.
 | TinyFish fetch | AWS | no | 6 | 0 | 0 |
 | **Total** | | | **36** | **24** | **13** |
 
-When the page script runs, the classifier caught every automated browser. When it does not run and the request comes through a residential proxy, the request looks like a person to the classifier. Gemini catches that case and misses everything from AWS, so it is recorded but not used to decide labels. The full write-up, including the 45 visits without a confirmed source, is in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md).
+When the page script runs, the classifier caught every automated browser. When it does not run and the request comes through a residential proxy, the request looks like a person to the classifier. Gemini catches that case and misses everything from AWS, so it is recorded but not used to decide labels. Classifier 3.6.0 adds a check that turns the TinyFish fetch pattern (AWS, no script, on a site with the sensor) into `automation_tool` after 30 seconds; this was checked on a synthetic replay, not on a new run. The full write-up, including the 45 visits without a confirmed source, is in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md).
 
 **Real agents, run 1.** 39 visits, mostly remote-desktop sessions, with unconfirmed labels. Useful findings, no accuracy figure. Same document.
 
@@ -208,8 +208,8 @@ When the page script runs, the classifier caught every automated browser. When i
 ## Known limits
 
 - **An agent in a real browser on a home connection can look like a person.** If it hides the automation flags, runs the page script and connects from a residential or mobile network, no current signal separates it from its user.
-- **No-script fetches through residential proxies look like people** to evidence scoring (run 2). A check for "page view with no sensor beacon" is planned but not built; see [ROADMAP.md](ROADMAP.md).
-- **The sensor checks target Chromium.** Automated Firefox was called human in run 2.
+- **No-script fetches through residential proxies look like people** to evidence scoring (run 2). Since classifier 3.6.0, a page view with no sensor beacon counts against a visitor only on hosting networks, because at home a person who blocks the script looks the same. `DECISION_MODEL_SCOPE=no_script_residential` can point the decision model at this traffic, in shadow mode.
+- **The sensor checks target Chromium.** The sensor reports its engine, so a Chromium driver with a Firefox User-Agent is caught, but Firefox's own automation was called human in run 2 and has no check yet.
 - **Retrieval is not use.** Seeing GPTBot fetch a page shows retrieval, not whether the content was trained on, stored or discarded.
 - **Untested against live providers:** CDN connectors (fixtures only), S3 and warehouse loads, Slack and PagerDuty, real identity providers, ClickHouse, and the queue under load. Each has a local test.
 - **No signed agent request** has been seen in real traffic yet, so signature verification is tested only with generated keys.
@@ -341,7 +341,7 @@ Everything here is off by default. Settings are listed in [docs/CONFIGURATION.md
 | Queue and worker | `REDIS_URL`, `INGEST_MODE=queue`, `INGEST_WORKER=true` | Moves classification off the request. Queued jobs hold unmasked IPs until processed |
 | Shared rate limits and replay table | `REDIS_URL` | For more than one dashboard instance |
 | Live dashboard updates | `LIVE_UPDATES=true` | Server-Sent Events, with polling as a fallback |
-| Decision model | `DECISION_MODEL=tree`, `systemone` or `gemini`; `DECISION_MODEL_MODE=shadow`, `unknown_only` or `open` | Remote backends also need `DECISION_MODEL_SEND_VISITOR_DATA=true` ([docs/DECISION_MODELS.md](docs/DECISION_MODELS.md)) |
+| Decision model | `DECISION_MODEL=tree`, `systemone` or `gemini`; `DECISION_MODEL_MODE=shadow`, `unknown_only` or `open`; `DECISION_MODEL_SCOPE=no_script_residential` to ask it only about no-script home traffic | Remote backends also need `DECISION_MODEL_SEND_VISITOR_DATA=true` ([docs/DECISION_MODELS.md](docs/DECISION_MODELS.md)) |
 | ClickHouse copy | `CLICKHOUSE_URL` | Dashboard reads still use the main database |
 | Hourly export to object storage | `EXPORT_S3_*`, `EXPORT_WORKER=true` | [docs/EXPORTS.md](docs/EXPORTS.md) |
 | Alerts | `ALERT_WORKER=true`, then rules through `/api/v1/admin/alerts` | [docs/ALERTS.md](docs/ALERTS.md) |
@@ -414,6 +414,7 @@ The classifier's regression suite (`packages/classifier/tests/evaluation.test.ts
 | Performance | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | Design decisions | [docs/DECISIONS.md](docs/DECISIONS.md) |
 | What is done and what is next | [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) |
+| State of the project at close | [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) |
 
 ---
 

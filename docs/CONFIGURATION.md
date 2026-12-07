@@ -17,6 +17,7 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `EXPORT_S3_ACCESS_KEY_ID`, `EXPORT_S3_SECRET_ACCESS_KEY` | String | *None* | Key with write access to the bucket and prefix. |
 | `EXPORT_S3_PREFIX` | String | `trafficpulse/` | Key prefix. Letters, digits and `_ . / = -` only. |
 | `EXPORT_INTERVAL_MIN`, `EXPORT_LAG_MIN` | Number | `15`, `10` | How often the worker runs, and how old an hour must be before it is written. Events stored later than that are not exported. |
+| `SESSION_SWEEP` | Boolean | `true` | Every 30 seconds, judge recent quiet sessions again for evidence that needs a delay: a page view from a hosting network whose sensor beacon never came (DEC-046). Safe in several processes. |
 | `ALERT_WORKER` | Boolean | `false` | Check alert rules in this process and send webhooks. Set it on one process only ([ALERTS.md](ALERTS.md), DEC-044). |
 | `ALERT_INTERVAL_SEC` | Number | `60` | How often the alert worker checks rules (at least 10). |
 | `ALERT_WEBHOOK_SECRET` | String | *None* | Signs JSON alert messages: `X-TrafficPulse-Signature: t=...,v1=HMAC-SHA256("<t>.<body>")`. |
@@ -52,6 +53,7 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | String | *None* | Sent as HTTP headers. |
 | `DECISION_MODEL` | `off` / `tree` / `systemone` / `gemini` | `off` | Decision model (Layer 4, DEC-039). Asked only about requests evidence scoring decided. |
 | `DECISION_MODEL_MODE` | `shadow` / `unknown_only` / `open` | `shadow` | `shadow` stores the answer and keeps the label. `unknown_only` lets it label what evidence scoring left `unknown`. `open` lets it change any label not settled by the fast path or hard evidence. |
+| `DECISION_MODEL_SCOPE` | `all` / `no_script_residential` | `all` | Which requests the model is asked about. `no_script_residential` asks only about requests without sensor signals from a residential or mobile network, where the hosted model helped in run 2 (DEC-046). |
 | `DECISION_MODEL_PATH` | String | *None* | Tree model file (`trafficpulse.tree-model/1`, from `packages/harness/pilot/export_model.py`). Required for `tree`. |
 | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | String | *None*, `systemone` | Base URL and name of a server that answers `POST /v1/systemone`. Required for `systemone`. |
 | `GEMINI_API_KEY` | String | *None* | Key for the Gemini Decisions API (`gemini`). Can instead be added by the proxy as a network secret. |

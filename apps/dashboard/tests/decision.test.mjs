@@ -8,7 +8,7 @@ import createJiti from 'jiti';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
 const jiti = createJiti(__dirname);
-const { decisionFromEnv, setDecisionConfig } = jiti(resolve(__dirname, '../src/lib/decision.ts'));
+const { decisionFromEnv, inDecisionScope, setDecisionConfig } = jiti(resolve(__dirname, '../src/lib/decision.ts'));
 const { processEvent } = jiti(resolve(__dirname, '../src/lib/pipeline.ts'));
 const { validateIngestPayload } = jiti(resolve(__dirname, '../src/lib/validation.ts'));
 const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
@@ -34,6 +34,18 @@ test('config: off by default, unknown backend and missing settings disable it', 
   assert.strictEqual(decisionFromEnv({ DECISION_MODEL: 'nope' }), undefined);
   assert.strictEqual(decisionFromEnv({ DECISION_MODEL: 'tree' }), undefined);
   assert.strictEqual(decisionFromEnv({ DECISION_MODEL: 'systemone' }), undefined);
+});
+
+test('config: the narrow scope asks only about no-script requests from home networks (DEC-046)', () => {
+  const local = { DECISION_MODEL: 'systemone', DECISION_MODEL_URL: 'http://127.0.0.1:8000' };
+  assert.strictEqual(decisionFromEnv(local).scope, 'all');
+  assert.strictEqual(decisionFromEnv({ ...local, DECISION_MODEL_SCOPE: 'no_script_residential' }).scope, 'no_script_residential');
+  assert.strictEqual(decisionFromEnv({ ...local, DECISION_MODEL_SCOPE: 'bogus' }).scope, 'all');
+  assert.ok(inDecisionScope('all', { hasSensorSignals: true, networkType: 'datacenter' }));
+  assert.ok(inDecisionScope(undefined, { hasSensorSignals: true }));
+  assert.ok(inDecisionScope('no_script_residential', { hasSensorSignals: false, networkType: 'residential_or_mobile' }));
+  assert.ok(!inDecisionScope('no_script_residential', { hasSensorSignals: true, networkType: 'residential_or_mobile' }));
+  assert.ok(!inDecisionScope('no_script_residential', { hasSensorSignals: false, networkType: 'datacenter' }));
 });
 
 test('config: a backend that sends data off the machine needs the explicit opt-in', () => {

@@ -333,6 +333,28 @@ test('Sessions - Requests from one visitor share a session whose label is revise
   assert.strictEqual(overview.sessions.recentRevisions[0].from, 'human_browser');
 });
 
+test('Sessions - A hosted page view with no sensor beacon is judged again once quiet (DEC-046)', async () => {
+  const { attachToSession, rejudgeQuietSessions } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  // siteB has sensor events with an IP from the test above. Synthetic fetch: Chrome User-Agent from a datacenter, no script.
+  const ts = new Date(Date.now() - 60 * 1000);
+  const unsure = { human_browser: 0.19, ai_agent: 0.38, automation_tool: 0.42, ai_crawler: 0.01, search_crawler: 0.01 };
+  const { event } = await dbStore.recordEvent({
+    siteId: siteB.id, idempotencyKey: 'idem_nobeacon', timestamp: ts.toISOString(), path: '/fetched', method: 'GET',
+    actorType: 'unknown', activityType: 'page_view', verificationStatus: 'unverified', confidence: 0.4, evidence: '[]',
+    trafficCategory: 'generic_bot', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36 nobeacon',
+    ip: '3.5.6.0', networkType: 'datacenter', statusCode: 200, isDemo: false, scores: unsure,
+  });
+  const first = await attachToSession(event);
+  assert.strictEqual(first.actorType, 'unknown', 'judged when it arrives, the beacon may still come');
+  assert.ok((await rejudgeQuietSessions()) >= 1);
+  const stored = await prisma.session.findUnique({ where: { id: first.sessionId } });
+  assert.strictEqual(stored.actorType, 'automation_tool');
+  assert.ok(JSON.parse(stored.evidence).includes('session:no_beacon_hosted'));
+  assert.strictEqual(stored.revisionCount, 1);
+  // A second sweep leaves it alone
+  assert.strictEqual(await rejudgeQuietSessions(), 0);
+});
+
 test('Sessions - toSessionInput marks interaction observed only when behavior fields were stored (DEC-024)', () => {
   const { toSessionInput } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
   const row = (hints) => ({ timestamp: new Date(), path: '/', actorType: 'human_browser', verificationStatus: 'inferred', confidence: 0.7, scores: null, clientHints: hints ? JSON.stringify(hints) : null });

@@ -32,6 +32,8 @@ export interface SessionEventInput {
   interactionObserved?: boolean;
   /** Mode of the declared agent that made the request (for example `search_index`), when it was one. */
   agentMode?: string | null;
+  /** Network of the request IP: `datacenter`, `vpn_proxy`, `residential_or_mobile` or `unknown`. */
+  networkType?: string | null;
 }
 
 /**
@@ -51,6 +53,13 @@ export function sessionInteraction(signals: ClientTelemetrySignals | undefined):
 export interface SessionOptions {
   /** The site has the browser sensor installed, so a browser that runs JS would send sensor events. */
   siteHasSensor?: boolean;
+  /**
+   * Time of judgment, in milliseconds since the epoch. A page view with no sensor beacon counts only
+   * once NO_BEACON_DELAY_MS has passed since it. Defaults to the time of the latest event, so a session
+   * judged when its last request arrives only sees the delay on its earlier page views; the dashboard
+   * judges quiet sessions again later (DEC-046).
+   */
+  now?: number;
 }
 
 export type SessionEvidenceCode =
@@ -60,7 +69,8 @@ export type SessionEvidenceCode =
   | 'no_js_with_sensor'
   | 'interaction_across_pages'
   | 'js_without_interaction'
-  | 'wide_crawl';
+  | 'wide_crawl'
+  | 'no_beacon_hosted';
 
 export interface SessionFeatures {
   events: number;
@@ -77,6 +87,12 @@ export interface SessionFeatures {
   /** Coefficient of variation of the gaps (low means machine-regular). */
   gapVariation?: number;
   durationSec: number;
+  /** Start of the first page view, in milliseconds since the epoch. */
+  firstViewAt?: number;
+  /** Every page-view request came from a datacenter or VPN/proxy network. */
+  hostedNetwork: boolean;
+  /** Every page-view request has a browser label or none (not a declared crawler, agent or script client). */
+  undeclared: boolean;
 }
 
 export interface SessionResult {
@@ -94,6 +110,11 @@ export interface SessionResult {
 export const PAGE_VIEW_MS = 10_000;
 /** Session evidence is heuristic, so a session label without a verified request is never more confident than this. */
 export const SESSION_CONFIDENCE_CAP = 0.85;
+/**
+ * How long after a page view its sensor beacon must have arrived. The sensor sends about 2 seconds
+ * after load (on pagehide when that comes first); 30 seconds leaves room for slow phones and queues.
+ */
+export const NO_BEACON_DELAY_MS = 30_000;
 /** Most recent events considered for one session. */
 export const SESSION_EVENT_LIMIT = 200;
 
@@ -106,6 +127,9 @@ const WEIGHTS: Record<SessionEvidenceCode, Partial<Record<ScoredClass, number>>>
   interaction_across_pages: { human_browser: 2, ai_agent: -0.5, automation_tool: -1 },
   js_without_interaction: { ai_agent: 1.5, automation_tool: 1, human_browser: -1.5 },
   wide_crawl: { ai_crawler: 1, search_crawler: 1, human_browser: -1 },
+  // A browser User-Agent on a hosting network that never ran the page script on a site with the sensor:
+  // a fetch tool that sends a browser User-Agent (run 2: every TinyFish fetch, DEC-046)
+  no_beacon_hosted: { automation_tool: 1.5, ai_crawler: 0.5, ai_agent: 0.5, human_browser: -2 },
 };
 
 const FLOOR = 0.01;
@@ -118,11 +142,17 @@ export function describeSession(events: readonly SessionEventInput[]): SessionFe
   const views: Array<{ path: string; start: number; js: boolean; interacted: boolean; observed: boolean }> = [];
   const lastByPath = new Map<string, (typeof views)[number]>();
   let robotsTxt = false;
+  let hosted = 0;
+  let pageEvents = 0;
+  let declared = false;
   for (const e of sorted) {
     if (e.path === '/robots.txt') {
       robotsTxt = true;
       continue;
     }
+    pageEvents++;
+    if (e.networkType === 'datacenter' || e.networkType === 'vpn_proxy') hosted++;
+    if (!UNDECLARED_LABELS.includes(e.actorType) || e.agentMode) declared = true;
     const prev = lastByPath.get(e.path);
     if (prev && e.timestamp - prev.start <= PAGE_VIEW_MS) {
       prev.js = prev.js || e.ranJs;
@@ -146,6 +176,9 @@ export function describeSession(events: readonly SessionEventInput[]): SessionFe
     observedJsPageViews: views.filter((v) => v.js && v.observed).length,
     robotsTxt,
     durationSec: sorted.length ? (sorted[sorted.length - 1].timestamp - sorted[0].timestamp) / 1000 : 0,
+    firstViewAt: views[0]?.start,
+    hostedNetwork: pageEvents > 0 && hosted === pageEvents,
+    undeclared: pageEvents > 0 && !declared,
   };
   if (gaps.length) {
     const s = [...gaps].sort((a, b) => a - b);
@@ -157,12 +190,25 @@ export function describeSession(events: readonly SessionEventInput[]): SessionFe
   return features;
 }
 
-function sessionEvidence(f: SessionFeatures, opts: SessionOptions): SessionEvidenceCode[] {
+/** Request labels a fetch tool with a browser User-Agent gets: not a declared crawler or agent. */
+const UNDECLARED_LABELS: readonly ActorType[] = ['human_browser', 'unknown', 'automation_tool'];
+
+function sessionEvidence(f: SessionFeatures, opts: SessionOptions, now: number): SessionEvidenceCode[] {
   const out: SessionEvidenceCode[] = [];
   if (f.robotsTxt) out.push('robots_txt');
   if (f.pageViews >= 5 && f.gapVariation !== undefined && f.gapVariation < 0.2) out.push('metronomic_timing');
   if (f.pageViews >= 5 && f.medianGapSec !== undefined && f.medianGapSec < 1.5) out.push('fast_page_rate');
   if (opts.siteHasSensor && f.pageViews >= 3 && f.jsPageViews === 0) out.push('no_js_with_sensor');
+  // Hosting networks only: a person with the script blocked looks the same, and is far more common at home
+  if (
+    opts.siteHasSensor &&
+    f.jsPageViews === 0 &&
+    f.hostedNetwork &&
+    f.undeclared &&
+    f.firstViewAt !== undefined &&
+    now - f.firstViewAt >= NO_BEACON_DELAY_MS
+  )
+    out.push('no_beacon_hosted');
   if (f.interactedPageViews >= 2) out.push('interaction_across_pages');
   // Needs interaction to be measurable: with behavior signals off every visitor looks idle
   if (f.observedJsPageViews >= 3 && f.interactedPageViews === 0) out.push('js_without_interaction');
@@ -219,7 +265,8 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
     const d = requestDistribution(e);
     for (const c of SCORED_CLASSES) logit[c] += Math.log(d[c]) / Math.max(contributing.length, 1);
   }
-  const codes = sessionEvidence(features, opts);
+  const latest = recent.reduce((m, e) => Math.max(m, e.timestamp), 0);
+  const codes = sessionEvidence(features, opts, opts.now ?? latest);
   // Search indexers are labeled ai_agent (DEC-013), but they fetch robots.txt and crawl wide like any crawler,
   // so for a session made only of declared indexer requests that evidence supports ai_agent too (DEC-026)
   const indexer = contributing.length > 0 && contributing.every((e) => e.agentMode === 'search_index');
