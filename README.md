@@ -341,7 +341,7 @@ Everything here is off by default. Settings are listed in [docs/CONFIGURATION.md
 | Queue and worker | `REDIS_URL`, `INGEST_MODE=queue`, `INGEST_WORKER=true` | Moves classification off the request. Queued jobs hold unmasked IPs until processed |
 | Shared rate limits and replay table | `REDIS_URL` | For more than one dashboard instance |
 | Live dashboard updates | `LIVE_UPDATES=true` | Server-Sent Events, with polling as a fallback |
-| Decision model | `DECISION_MODEL=tree`, `systemone` or `gemini`; `DECISION_MODEL_MODE=shadow`, `unknown_only` or `open` | Remote backends also need `DECISION_MODEL_SEND_VISITOR_DATA=true` ([docs/DECISION_MODELS.md](docs/DECISION_MODELS.md)) |
+| Decision model | `DECISION_MODEL=tree`, `systemone` or `gemini`; `DECISION_MODEL_MODE=shadow`, `unknown_only` or `open`; `DECISION_MODEL_SCOPE=no_script_residential` to ask it only about no-script home traffic | Remote backends also need `DECISION_MODEL_SEND_VISITOR_DATA=true` ([docs/DECISION_MODELS.md](docs/DECISION_MODELS.md)) |
 | ClickHouse copy | `CLICKHOUSE_URL` | Dashboard reads still use the main database |
 | Hourly export to object storage | `EXPORT_S3_*`, `EXPORT_WORKER=true` | [docs/EXPORTS.md](docs/EXPORTS.md) |
 | Alerts | `ALERT_WORKER=true`, then rules through `/api/v1/admin/alerts` | [docs/ALERTS.md](docs/ALERTS.md) |

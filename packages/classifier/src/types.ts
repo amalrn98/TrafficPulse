@@ -143,6 +143,11 @@ export interface ClientTelemetrySignals {
   navigatorConsistency?: boolean;
   languagesPresent?: boolean;
   windowConsistency?: boolean;
+  /**
+   * Rendering engine the page found by feature tests, not from the User-Agent: `gecko` (Firefox),
+   * `blink` (Chrome, Edge, Opera) or `webkit` (Safari, every iOS browser). Missing when unsure.
+   */
+  engine?: 'gecko' | 'blink' | 'webkit';
   /** Milliseconds a short fixed loop took to run. Recorded only, carries no weight. */
   jsTimingMs?: number;
   webglRenderer?: string;

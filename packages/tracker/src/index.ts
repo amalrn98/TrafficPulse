@@ -40,6 +40,8 @@ export interface CollectedTelemetry {
     navigatorConsistency: boolean;
     languagesPresent: boolean;
     windowConsistency: boolean;
+    /** Engine found by feature tests (gecko, blink, webkit), compared with the User-Agent on the server. */
+    engine?: 'gecko' | 'blink' | 'webkit';
     /** Milliseconds a short fixed loop took. Recorded only, carries no weight. */
     jsTimingMs?: number;
     webglRenderer?: string;
@@ -404,6 +406,22 @@ export class TrafficPulseTracker {
     return undefined;
   }
 
+  /**
+   * The rendering engine, found by features only that engine has, not by the User-Agent:
+   * mozInnerScreenX or buildID for Gecko, window.chrome, userAgentData or the Google vendor for
+   * Blink, GestureEvent or the Apple vendor for WebKit. Undefined when no test is clear.
+   */
+  public static detectEngine(win: any, nav: any): 'gecko' | 'blink' | 'webkit' | undefined {
+    try {
+      if (typeof win.mozInnerScreenX === 'number' || typeof nav.buildID === 'string') return 'gecko';
+      if (win.chrome || nav.userAgentData || nav.vendor === 'Google Inc.') return 'blink';
+      if (typeof win.GestureEvent === 'function' || nav.vendor === 'Apple Computer, Inc.') return 'webkit';
+    } catch {
+      // fall through
+    }
+    return undefined;
+  }
+
   /** The visitor's referrer for this page view, or undefined for direct visits. */
   public static readReferrer(): string | undefined {
     try {
@@ -458,6 +476,7 @@ export class TrafficPulseTracker {
         navigatorConsistency,
         languagesPresent,
         windowConsistency,
+        engine: TrafficPulseTracker.detectEngine(win, nav),
         jsTimingMs: TrafficPulseTracker.measureJsTiming(),
         webglRenderer: behaviorEnabled ? this.getWebGLRenderer() : undefined,
         mouseEntropy: behaviorEnabled ? this.calculateMouseEntropy() : undefined,

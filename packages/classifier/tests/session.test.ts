@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { classifySession, describeSession, sessionInteraction, SessionEventInput, SESSION_CONFIDENCE_CAP } from '../src/session';
+import { classifySession, describeSession, NO_BEACON_DELAY_MS, sessionInteraction, SessionEventInput, SESSION_CONFIDENCE_CAP } from '../src/session';
 
 const T0 = Date.UTC(2026, 11, 1, 12, 0, 0);
 const humanScores = { human_browser: 0.72, ai_agent: 0.12, automation_tool: 0.08, ai_crawler: 0.04, search_crawler: 0.04 };
@@ -154,4 +154,28 @@ test('session: crawl evidence supports ai_agent for declared search indexers onl
   // A declared training crawler keeps its own label and is not changed
   const training = pageViews(14, 2, () => ({ actorType: 'ai_crawler', verificationStatus: 'unverified', confidence: 0.75, ranJs: false, agentMode: 'training_crawl' }));
   assert.strictEqual(classifySession(training).actorType, 'ai_crawler');
+});
+
+test('session: a hosted page view whose sensor beacon never came is automation after the delay (DEC-046)', () => {
+  // Synthetic request scores shaped like a Chrome User-Agent fetch from AWS (run 2, TinyFish fetch)
+  const unsure = { human_browser: 0.19, ai_agent: 0.38, automation_tool: 0.42, ai_crawler: 0.01, search_crawler: 0.01 };
+  const fetch = pageViews(1, 1, () => ({ actorType: 'unknown', confidence: 0.4, scores: unsure, networkType: 'datacenter' }));
+  const early = classifySession(fetch, { siteHasSensor: true, now: T0 + 5_000 });
+  assert.strictEqual(early.actorType, 'unknown', 'the beacon may still come');
+  const late = classifySession(fetch, { siteHasSensor: true, now: T0 + NO_BEACON_DELAY_MS });
+  assert.strictEqual(late.actorType, 'automation_tool');
+  assert.ok(late.evidence.includes('session:no_beacon_hosted'));
+
+  // Not without the sensor, not at home, not when the script ran, not for a declared crawler
+  assert.ok(!classifySession(fetch, { now: T0 + 60_000 }).evidence.includes('session:no_beacon_hosted'));
+  const home = pageViews(1, 1, () => ({ scores: humanScores, networkType: 'residential_or_mobile' }));
+  assert.strictEqual(classifySession(home, { siteHasSensor: true, now: T0 + 60_000 }).actorType, 'human_browser');
+  const ranJs = pageViews(1, 1, () => ({ scores: humanScores, networkType: 'datacenter', ranJs: true }));
+  assert.ok(!classifySession(ranJs, { siteHasSensor: true, now: T0 + 60_000 }).evidence.includes('session:no_beacon_hosted'));
+  const crawler = pageViews(1, 1, () => ({ actorType: 'ai_crawler', verificationStatus: 'claimed', confidence: 0.8, networkType: 'datacenter' }));
+  assert.ok(!classifySession(crawler, { siteHasSensor: true, now: T0 + 60_000 }).evidence.includes('session:no_beacon_hosted'));
+
+  // Judged at its latest request, a session sees the delay on its earlier page views
+  const two = pageViews(2, 45, () => ({ actorType: 'unknown', confidence: 0.4, scores: unsure, networkType: 'datacenter' }));
+  assert.strictEqual(classifySession(two, { siteHasSensor: true }).actorType, 'automation_tool');
 });

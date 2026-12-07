@@ -7,6 +7,11 @@ See [Conventional Commits](https://www.conventionalcommits.org/) for commit guid
 
 First public version. Versions start at 0.1.0 rather than 1.0.0 because the classifier has not been measured on real labeled traffic yet. Until 1.0.0, a minor version can contain breaking changes.
 
+### Run 2 follow-up (DEC-046, classifier 3.6.0-evidence)
+- Session evidence `no_beacon_hosted`: on a site with the sensor, a session from datacenter or VPN networks with a browser User-Agent and no sensor event 30 seconds after its first page view leans to `automation_tool`. The dashboard judges quiet sessions again every 30 seconds (`SESSION_SWEEP`, on by default).
+- `DECISION_MODEL_SCOPE=no_script_residential` asks the decision model only about requests without sensor signals from home or mobile networks.
+- Sensor field `engine` (gecko, blink or webkit by feature tests) and request evidence `ua_engine_mismatch` when the User-Agent names another engine.
+
 ### Final review fixes
 - Sessions: an event's session lookup, the event link and the session revision now run under one lock (and one Postgres advisory lock), so two events of a new visit can no longer create two sessions. Events without an IP get their own session key.
 - Ingestion API: requests with an API key are no longer counted against the per-IP limit before the key is checked; invalid keys still are. The middleware retries a 429, waiting for Retry-After up to 5 seconds.

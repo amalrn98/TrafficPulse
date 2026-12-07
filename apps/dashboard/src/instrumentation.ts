@@ -16,6 +16,11 @@ export async function register() {
     const { startAlertWorker } = await import('./lib/alerts');
     startAlertWorker();
   }
+  if (process.env.SESSION_SWEEP !== 'false') {
+    // Judges quiet sessions again for evidence that needs a delay (no sensor beacon, DEC-046)
+    const { startSessionSweep } = await import('./lib/sessions');
+    startSessionSweep();
+  }
   if (process.env.INGEST_WORKER !== 'true') return;
   const { getQueue } = await import('./lib/queue');
   const { processEvent } = await import('./lib/pipeline');

@@ -14,6 +14,12 @@ import { logger } from './logger';
  * unknown_only (label what evidence scoring left unknown) or open (any label not settled by
  * the fast path or hard evidence).
  *
+ * DECISION_MODEL_SCOPE: all (default: every request evidence scoring decided) or
+ * no_script_residential (only requests without sensor signals from a residential or mobile
+ * network). Run 2 showed the hosted model catching every no-script fetch through a residential
+ * proxy and missing every AWS visit, so the narrow scope asks it only where it helped, at a
+ * fraction of the calls. Its false-alarm rate on real people is not measured yet (DEC-046).
+ *
  * DECISION_MODEL_CONFIDENCE: heuristic (default) or model. With `model`, the calibrated
  * probability of the final label replaces the heuristic confidence for every request the model
  * was asked about (not in shadow mode), and `confidenceType` becomes `calibrated` (DEC-040). It
@@ -33,6 +39,17 @@ export interface DecisionConfig {
   timeoutMs: number;
   /** Replace the heuristic confidence with the model's calibrated probability (DEC-040). */
   calibratedConfidence?: boolean;
+  /** Which requests the model is asked about (DEC-046). Missing means all. */
+  scope?: DecisionScope;
+}
+
+export type DecisionScope = 'all' | 'no_script_residential';
+const SCOPES: DecisionScope[] = ['all', 'no_script_residential'];
+
+/** Whether a request is one the model should be asked about under the scope. */
+export function inDecisionScope(scope: DecisionScope | undefined, req: { hasSensorSignals: boolean; networkType?: string | null }): boolean {
+  if (!scope || scope === 'all') return true;
+  return !req.hasSensorSignals && req.networkType === 'residential_or_mobile';
 }
 
 const MODES: DecisionApplyMode[] = ['shadow', 'unknown_only', 'open'];
@@ -44,6 +61,11 @@ export function decisionFromEnv(env: NodeJS.ProcessEnv = process.env, readFile: 
   if (!MODES.includes(mode)) {
     logger.error('DECISION_MODEL_MODE must be shadow, unknown_only or open; using shadow', { value: mode });
     mode = 'shadow';
+  }
+  let scope = (env.DECISION_MODEL_SCOPE || 'all').trim().toLowerCase() as DecisionScope;
+  if (!SCOPES.includes(scope)) {
+    logger.error('DECISION_MODEL_SCOPE must be all or no_script_residential; using all', { value: scope });
+    scope = 'all';
   }
   const timeoutMs = Number(env.DECISION_MODEL_TIMEOUT_MS) > 0 ? Number(env.DECISION_MODEL_TIMEOUT_MS) : kind === 'tree' ? 50 : 200;
   const sendAllowed = env.DECISION_MODEL_SEND_VISITOR_DATA === 'true';
@@ -108,8 +130,8 @@ export function decisionFromEnv(env: NodeJS.ProcessEnv = process.env, readFile: 
     logger.warn('Keeping heuristic confidence values: only a calibrated tree model can replace them', { model: backend.name });
     calibratedConfidence = false;
   }
-  logger.info('Decision model on', { model: backend.name, mode, remote: backend.remote, timeoutMs, calibratedConfidence });
-  return { backend, mode, timeoutMs, calibratedConfidence };
+  logger.info('Decision model on', { model: backend.name, mode, scope, remote: backend.remote, timeoutMs, calibratedConfidence });
+  return { backend, mode, timeoutMs, calibratedConfidence, scope };
 }
 
 const g = globalThis as unknown as { __tpDecision?: DecisionConfig | null };

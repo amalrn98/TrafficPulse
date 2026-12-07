@@ -1,5 +1,5 @@
 import { TrafficClassifier, readHeader, parseEdgeFromRecord, buildDecisionInput, applyModelDecision, ClassificationResult } from '@trafficpulse/classifier';
-import { getDecisionConfig } from './decision';
+import { getDecisionConfig, inDecisionScope } from './decision';
 import { knownFactsStore } from './known-facts-store';
 import { enrichRequest } from './enrichment';
 import { dbStore } from './db';
@@ -102,7 +102,12 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
   const decision = getDecisionConfig();
   // A retry of an event already stored is dropped as a duplicate below, so the model is not
   // asked (a remote model is billed per call and receives visitor data).
-  if (decision && classification.decidedBy === 'evidence_scoring' && !(idempotencyKey && (await dbStore.hasEvent(site.id, idempotencyKey)))) {
+  if (
+    decision &&
+    classification.decidedBy === 'evidence_scoring' &&
+    inDecisionScope(decision.scope, { hasSensorSignals: !!payload.clientSignals, networkType: network.networkType }) &&
+    !(idempotencyKey && (await dbStore.hasEvent(site.id, idempotencyKey)))
+  ) {
     const input = buildDecisionInput(meta, facts, { networkType: network.networkType });
     if (!input.hardEvidence) {
       const ctl = new AbortController();
