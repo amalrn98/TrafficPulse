@@ -1,6 +1,6 @@
 # TrafficPulse Roadmap
 
-The current plan is the four-phase roadmap in the [README](README.md#roadmap). It covers the evidence-scoring classifier, session-level classification, the review queue, CDN connectors, the streaming pipeline and the System One decision model (the Google Gemini Decisions API or gradient-boosted trees, with an open interface for any other model, chosen by measured results).
+Active development stopped on 7 December 2026; [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) describes the state at close and the order to resume in. The four phases (evidence-scoring classifier, sessions and the review queue, edge signals and scale, decision models and enterprise features) are complete and listed under Completed phases. What is left is in the Backlog and Open items below.
 
 This file records the foundation work already done and a backlog of items that are not yet assigned to a phase.
 
