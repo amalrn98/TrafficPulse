@@ -1,10 +1,10 @@
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 model Site {
@@ -137,8 +137,8 @@ model Session {
   @@index([lastSeen])
 }
 
-/// Review queue (README "Review queue and learning loop"): identifiers and sessions the
-/// classifier could not settle, waiting for a person to label them. Identifiers count as
+/// Review queue (DEC-016, README.md): identifiers and sessions that the classifier
+/// could not settle, waiting for a person to label them. Identifiers count as
 /// candidates ("collecting") until they pass a volume threshold, then become "pending".
 model ReviewItem {
   id               String    @id @default(cuid())

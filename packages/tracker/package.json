@@ -4,8 +4,17 @@
   "description": "Ultra-lightweight (<3KB) privacy-first client telemetry and behavioral sensor for TrafficPulse",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": [
+    "dist/src",
+    "dist/index.js",
+    "dist/index.d.ts"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node ../../scripts/build-tracker.mjs",
+    "typecheck": "tsc --noEmit",
     "test": "node --test dist/tests/tracker.test.js"
   },
   "keywords": [
@@ -17,7 +26,7 @@
   "author": "Amal Nair",
   "license": "Apache-2.0",
   "devDependencies": {
-    "@types/node": "^20.18.0",
-    "typescript": "^5.4.5"
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3"
   }
 }
