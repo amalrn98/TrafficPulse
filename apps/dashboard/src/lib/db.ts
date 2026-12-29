@@ -283,8 +283,8 @@ interface CachedEntry<T> {
 const SITE_CACHE_TTL_MS = 60 * 1000;
 
 export class TrafficPulseDb {
-  // Maps HMAC-SHA256(processKey, apiKey) to the stored keyHash (never stores plaintext keys).
-  private static readonly cacheHmacKey = crypto.randomBytes(32);
+  // Bounded in-memory hot cache mapping verified API keys to stored scrypt hashes.
+  // Never persisted or logged. Database rows store only per-key salted scrypt hashes.
   private static derivedKeyCache = new Map<string, string>();
   private static readonly SCRYPT_SALT_FALLBACK = 'trafficpulse-kdf-salt-v1';
   private static readonly PER_KEY_PREFIX = 'scrypt$';
@@ -300,16 +300,12 @@ export class TrafficPulseDb {
     return TrafficPulseDb.SCRYPT_SALT_FALLBACK;
   }
 
-  private static cacheKeyFor(apiKey: string): string {
-    return crypto.createHmac('sha256', TrafficPulseDb.cacheHmacKey).update(apiKey.trim(), 'utf8').digest('hex');
-  }
-
-  private static rememberDerivation(cacheKey: string, storedHash: string): void {
+  private static rememberDerivation(verifiedKey: string, storedHash: string): void {
     if (TrafficPulseDb.derivedKeyCache.size >= 1000) {
       const oldest = TrafficPulseDb.derivedKeyCache.keys().next().value;
       if (oldest !== undefined) TrafficPulseDb.derivedKeyCache.delete(oldest);
     }
-    TrafficPulseDb.derivedKeyCache.set(cacheKey, storedHash);
+    TrafficPulseDb.derivedKeyCache.set(verifiedKey, storedHash);
   }
 
   /**
@@ -325,14 +321,13 @@ export class TrafficPulseDb {
    */
   public static hashApiKey(apiKey: string): string {
     const cleanKey = apiKey.trim();
-    const cacheKey = TrafficPulseDb.cacheKeyFor(cleanKey);
-    const cached = TrafficPulseDb.derivedKeyCache.get(cacheKey);
+    const cached = TrafficPulseDb.derivedKeyCache.get(cleanKey);
     if (cached && !cached.startsWith(TrafficPulseDb.PER_KEY_PREFIX)) {
       return cached;
     }
     const salt = TrafficPulseDb.getApiKeySalt();
     const derived = crypto.scryptSync(cleanKey, salt, 32).toString('hex');
-    TrafficPulseDb.rememberDerivation(cacheKey, derived);
+    TrafficPulseDb.rememberDerivation(cleanKey, derived);
     return derived;
   }
 
@@ -367,7 +362,7 @@ export class TrafficPulseDb {
   public hasCachedApiKey(apiKey: string): boolean {
     const clean = apiKey.trim();
     if (!clean || clean.length > 128) return false;
-    const hash = TrafficPulseDb.derivedKeyCache.get(TrafficPulseDb.cacheKeyFor(clean));
+    const hash = TrafficPulseDb.derivedKeyCache.get(clean);
     if (!hash) return false;
     const cached = this.siteByKeyHashCache.get(hash);
     return !!cached && cached.expiresAt > Date.now() && !cached.value.isRevoked;
@@ -378,6 +373,9 @@ export class TrafficPulseDb {
     const existing = this.siteByIdCache.get(siteId);
     if (existing?.value.keyHash) {
       this.siteByKeyHashCache.delete(existing.value.keyHash);
+      for (const [key, hash] of TrafficPulseDb.derivedKeyCache.entries()) {
+        if (hash === existing.value.keyHash) TrafficPulseDb.derivedKeyCache.delete(key);
+      }
     }
     this.siteByIdCache.delete(siteId);
   }
@@ -447,7 +445,7 @@ export class TrafficPulseDb {
         isDemo: created.isDemo,
         createdAt: created.createdAt.toISOString(),
       };
-      TrafficPulseDb.rememberDerivation(TrafficPulseDb.cacheKeyFor(rawKey), created.keyHash);
+      TrafficPulseDb.rememberDerivation(rawKey, created.keyHash);
       this.cacheSite(record);
       return { site: record, created: true };
     } catch (err: unknown) {
@@ -521,8 +519,7 @@ export class TrafficPulseDb {
     const clean = apiKey.trim();
     if (!clean || clean.length > 128) return null;
 
-    const cacheKey = TrafficPulseDb.cacheKeyFor(clean);
-    const knownHash = TrafficPulseDb.derivedKeyCache.get(cacheKey);
+    const knownHash = TrafficPulseDb.derivedKeyCache.get(clean);
     if (knownHash) {
       const cached = this.siteByKeyHashCache.get(knownHash);
       if (cached && cached.expiresAt > Date.now()) {
@@ -581,9 +578,9 @@ export class TrafficPulseDb {
 
     if (!site) return null;
 
-    // Cache the hashed key -> storedHash mapping only after a match.
+    // Cache the verified key -> storedHash mapping only after a match.
     if (wellFormed && site.keyHash) {
-      TrafficPulseDb.rememberDerivation(cacheKey, site.keyHash);
+      TrafficPulseDb.rememberDerivation(clean, site.keyHash);
     }
 
     const record: SiteRecord = {
