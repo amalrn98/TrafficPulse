@@ -1,4 +1,4 @@
-import { gzipSync } from 'zlib';
+import { createGzip } from 'zlib';
 import { prisma } from './prisma';
 import { logger } from './logger';
 import { signV4, sha256Hex } from './sigv4';
@@ -92,7 +92,9 @@ export function csvLine(r: ExportRow): string {
   }).join(',');
 }
 
-/** Pages through one site's events in [from, to) by (timestamp, id). */
+const EXPORT_SELECT = Object.fromEntries(EXPORT_FIELDS.map((f) => [f, true])) as Record<(typeof EXPORT_FIELDS)[number], true>;
+
+/** Page through one site's events in [from, to) ordered by (timestamp, id). */
 export async function* eventPages(siteId: string, from: Date, to: Date, pageSize = 1000, max = Infinity): AsyncGenerator<EventLike[]> {
   let cursor: { timestamp: Date; id: string } | undefined;
   let sent = 0;
@@ -102,7 +104,7 @@ export async function* eventPages(siteId: string, from: Date, to: Date, pageSize
     if (cursor) {
       where.OR = [{ timestamp: { gt: cursor.timestamp } }, { timestamp: cursor.timestamp, id: { gt: cursor.id } }];
     }
-    const rows = (await prisma.event.findMany({ where, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }], take })) as unknown as EventLike[];
+    const rows = (await prisma.event.findMany({ where, select: EXPORT_SELECT, orderBy: [{ timestamp: 'asc' }, { id: 'asc' }], take })) as unknown as EventLike[];
     if (!rows.length) return;
     sent += rows.length;
     yield rows;
@@ -122,9 +124,9 @@ export interface S3Config {
   secretAccessKey: string;
   prefix: string;
   intervalMs: number;
-  /** Hours are exported once they are this old, so late events of a closing hour still make it. */
+  /** Wait this long after an hour closes so late events are included. */
   lagMs: number;
-  /** Where to start on the first run for a site. */
+  /** Starting timestamp for a site with no cursor yet. */
   start: Date;
 }
 
@@ -135,8 +137,19 @@ export function s3FromEnv(env: NodeJS.ProcessEnv = process.env): S3Config | unde
     logger.error('Warehouse export is off: missing settings', { missing });
     return undefined;
   }
-  if (!/^https:\/\//.test(env.EXPORT_S3_ENDPOINT!) && env.NODE_ENV === 'production' && env.EXPORT_S3_ALLOW_HTTP !== 'true') {
-    logger.error('Warehouse export is off: EXPORT_S3_ENDPOINT must use https (EXPORT_S3_ALLOW_HTTP=true for a private MinIO)');
+  let parsedEndpoint: URL;
+  try {
+    parsedEndpoint = new URL(env.EXPORT_S3_ENDPOINT!);
+  } catch {
+    logger.error('Warehouse export is off: EXPORT_S3_ENDPOINT is not a valid URL');
+    return undefined;
+  }
+  if (parsedEndpoint.username || parsedEndpoint.password) {
+    logger.error('Warehouse export is off: EXPORT_S3_ENDPOINT must not contain credentials');
+    return undefined;
+  }
+  if (parsedEndpoint.protocol !== 'https:' && !(parsedEndpoint.protocol === 'http:' && (env.NODE_ENV !== 'production' || env.EXPORT_S3_ALLOW_HTTP === 'true'))) {
+    logger.error('Warehouse export is off: EXPORT_S3_ENDPOINT must use https (set EXPORT_S3_ALLOW_HTTP=true for a private MinIO)');
     return undefined;
   }
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.EXPORT_S3_BUCKET)) {
@@ -146,7 +159,7 @@ export function s3FromEnv(env: NodeJS.ProcessEnv = process.env): S3Config | unde
   let prefix = env.EXPORT_S3_PREFIX ?? 'trafficpulse/';
   if (prefix && !prefix.endsWith('/')) prefix += '/';
   if (!/^[A-Za-z0-9_./=-]*$/.test(prefix) || prefix.includes('..')) {
-    logger.error('Warehouse export is off: EXPORT_S3_PREFIX may hold letters, digits and _ . / = - only');
+    logger.error('Warehouse export is off: EXPORT_S3_PREFIX may only contain letters, digits, and _ . / = -');
     return undefined;
   }
   const minutes = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d) * 60_000;
@@ -170,7 +183,7 @@ export function objectKey(prefix: string, siteId: string, hourStart: Date): stri
 }
 
 export async function putObject(cfg: S3Config, key: string, body: Buffer, fetchImpl: typeof fetch = fetch): Promise<void> {
-  // Path-style URLs work on S3, R2, GCS and MinIO alike.
+  // Path-style URLs work on S3, R2, GCS, and MinIO.
   const url = new URL(`${cfg.endpoint}/${cfg.bucket}/${key}`);
   const headers = signV4({
     method: 'PUT',
@@ -182,15 +195,42 @@ export async function putObject(cfg: S3Config, key: string, body: Buffer, fetchI
     secretAccessKey: cfg.secretAccessKey,
   });
   delete headers.host;
-  const res = await fetchImpl(url, { method: 'PUT', headers, body: new Uint8Array(body), signal: AbortSignal.timeout(60_000) });
+  const res = await fetchImpl(url, { method: 'PUT', headers, body: new Uint8Array(body), redirect: 'manual', signal: AbortSignal.timeout(60_000) });
   if (!res.ok) {
     const text = (await res.text().catch(() => '')).slice(0, 300);
     throw new Error(`object storage PUT ${res.status}: ${text}`);
   }
+  await res.body?.cancel().catch(() => {});
 }
 
 const HOUR = 3600_000;
 const floorHour = (t: number) => Math.floor(t / HOUR) * HOUR;
+
+async function gzipHour(siteId: string, from: Date, to: Date): Promise<{ rowCount: number; compressed: Buffer }> {
+  const gzip = createGzip();
+  const chunks: Buffer[] = [];
+  let rowCount = 0;
+  const done = new Promise<Buffer>((resolve, reject) => {
+    gzip.on('data', (chunk: Buffer) => chunks.push(chunk));
+    gzip.on('end', () => resolve(Buffer.concat(chunks)));
+    gzip.on('error', reject);
+  });
+  try {
+    for await (const page of eventPages(siteId, from, to)) {
+      rowCount += page.length;
+      const chunk = page.map((e) => JSON.stringify(exportRow(e))).join('\n') + '\n';
+      if (!gzip.write(chunk)) {
+        await new Promise<void>((resolve) => gzip.once('drain', resolve));
+      }
+    }
+    gzip.end();
+  } catch (err) {
+    gzip.destroy(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  }
+  const compressed = await done;
+  return { rowCount, compressed };
+}
 
 export interface ExportRunResult {
   files: number;
@@ -200,8 +240,8 @@ export interface ExportRunResult {
 }
 
 /**
- * Exports every closed hour since each site's cursor. At most `maxHours` hours per site per
- * run, so a long backlog is worked off over several runs.
+ * Export every closed hour since each site's cursor. Processes at most maxHours
+ * hours per site per run so a long backlog drains across runs.
  */
 export async function runExport(cfg: S3Config, opts: { now?: number; maxHours?: number; fetchImpl?: typeof fetch } = {}): Promise<ExportRunResult> {
   const now = opts.now ?? Date.now();
@@ -212,25 +252,21 @@ export async function runExport(cfg: S3Config, opts: { now?: number; maxHours?: 
   for (const { id: siteId, createdAt } of sites) {
     result.sites++;
     const cur = await prisma.exportCursor.findUnique({ where: { siteId } });
-    // A site with no cursor starts at EXPORT_START, or at the hour it was created if that is later.
     let from = cur ? cur.exportedUntil.getTime() : floorHour(Math.max(cfg.start.getTime(), createdAt?.getTime() ?? 0));
     let hours = 0;
     while (from + HOUR <= until && hours < maxHours) {
       const to = from + HOUR;
       try {
-        const lines: string[] = [];
-        for await (const page of eventPages(siteId, new Date(from), new Date(to))) {
-          for (const e of page) lines.push(JSON.stringify(exportRow(e)));
-        }
-        if (lines.length) {
-          await putObject(cfg, objectKey(cfg.prefix, siteId, new Date(from)), gzipSync(lines.join('\n') + '\n'), opts.fetchImpl);
+        const { rowCount, compressed } = await gzipHour(siteId, new Date(from), new Date(to));
+        if (rowCount > 0) {
+          await putObject(cfg, objectKey(cfg.prefix, siteId, new Date(from)), compressed, opts.fetchImpl);
           result.files++;
-          result.rows += lines.length;
+          result.rows += rowCount;
         }
         await prisma.exportCursor.upsert({ where: { siteId }, create: { siteId, exportedUntil: new Date(to) }, update: { exportedUntil: new Date(to) } });
       } catch (err) {
         result.errors++;
-        logger.warn('Warehouse export failed; this hour is retried on the next run', { siteId, hour: new Date(from).toISOString(), error: err instanceof Error ? err.message : String(err) });
+        logger.warn('Warehouse export failed. This hour will retry on the next run.', { siteId, hour: new Date(from).toISOString(), error: err instanceof Error ? err.message : String(err) });
         break;
       }
       from = to;
@@ -240,7 +276,7 @@ export async function runExport(cfg: S3Config, opts: { now?: number; maxHours?: 
   return result;
 }
 
-/** Runs the export every interval. One process should run it (EXPORT_WORKER=true). */
+/** Run the export on an interval. Enable EXPORT_WORKER=true in one process only. */
 export function startExportWorker(cfg: S3Config): () => void {
   let running = false;
   const tick = async () => {
@@ -257,6 +293,10 @@ export function startExportWorker(cfg: S3Config): () => void {
   };
   const timer = setInterval(tick, cfg.intervalMs);
   timer.unref?.();
-  setTimeout(tick, 5_000).unref?.();
-  return () => clearInterval(timer);
+  const initialTimer = setTimeout(tick, 5_000);
+  initialTimer.unref?.();
+  return () => {
+    clearTimeout(initialTimer);
+    clearInterval(timer);
+  };
 }

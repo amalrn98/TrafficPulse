@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { KNOWN_FACT_KINDS, parseKnownFact } from '@trafficpulse/classifier';
+import { KNOWN_FACT_KINDS, parseKnownFact, type KnownFactsInput } from '@trafficpulse/classifier';
 import { authorize, audit, denied } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
 import { knownFactsStore } from '@/lib/known-facts-store';
@@ -37,8 +37,15 @@ export async function GET(req: NextRequest) {
     }
     const enabled = searchParams.get('enabled');
     if (enabled === 'true' || enabled === 'false') where.enabled = enabled === 'true';
+    const rawLimit = searchParams.get('limit');
+    let limit = 500;
+    if (rawLimit !== null && rawLimit !== '') {
+      if (!/^\d+$/.test(rawLimit)) return NextResponse.json({ error: 'limit must be an integer between 1 and 1000' }, { status: 400 });
+      limit = Number(rawLimit);
+      if (limit < 1 || limit > 1000) return NextResponse.json({ error: 'limit must be an integer between 1 and 1000' }, { status: 400 });
+    }
 
-    const rows = await prisma.knownFact.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 1000 });
+    const rows = await prisma.knownFact.findMany({ where, orderBy: { updatedAt: 'desc' }, take: limit });
     return NextResponse.json({
       facts: rows.map((r) => ({ ...r, data: safeParse(r.data) })),
       store: knownFactsStore.stats(),
@@ -53,26 +60,33 @@ export async function POST(req: NextRequest) {
   const auth = await authorize(req, 'facts:write');
   if (!auth.ok) return denied(auth);
 
-  let body: Record<string, unknown>;
+  let raw: unknown;
   try {
-    body = await req.json();
+    raw = await req.json();
   } catch {
     return NextResponse.json({ error: 'Body must be JSON' }, { status: 400 });
   }
-  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 });
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 });
+  }
+  const body = raw as Record<string, unknown>;
+  const rawData = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? (body.data as Record<string, unknown>) : {};
+  const source = typeof body.source === 'string' ? body.source.slice(0, 40) : 'admin_api';
 
   const parsed = parseKnownFact({
     kind: String(body.kind ?? ''),
     value: String(body.value ?? ''),
-    data: body.data ?? {},
-    source: typeof body.source === 'string' ? body.source : 'admin_api',
+    data: rawData,
+    source,
   });
   if (!parsed.ok) return NextResponse.json({ error: 'Invalid fact', message: parsed.error }, { status: 400 });
 
+  // Persist only the sanitised fields accepted by parseKnownFact.
+  const sanitisedData = extractSanitisedData(parsed.input, String(body.kind));
+
   try {
     const kind = String(body.kind);
-    const data = JSON.stringify(body.data ?? {});
-    const source = typeof body.source === 'string' ? body.source.slice(0, 40) : 'admin_api';
+    const data = JSON.stringify(sanitisedData);
     const fact = await prisma.knownFact.upsert({
       where: { kind_value: { kind, value: parsed.key } },
       create: { kind, value: parsed.key, data, source, enabled: true },
@@ -90,13 +104,17 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const auth = await authorize(req, 'facts:write');
   if (!auth.ok) return denied(auth);
-  let body: Record<string, unknown>;
+  let raw: unknown;
   try {
-    body = await req.json();
+    raw = await req.json();
   } catch {
     return NextResponse.json({ error: 'Body must be JSON' }, { status: 400 });
   }
-  if (typeof body?.id !== 'string' || typeof body.enabled !== 'boolean') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 });
+  }
+  const body = raw as Record<string, unknown>;
+  if (typeof body.id !== 'string' || typeof body.enabled !== 'boolean') {
     return NextResponse.json({ error: 'Expected { id: string, enabled: boolean }' }, { status: 400 });
   }
   try {
@@ -123,6 +141,56 @@ export async function DELETE(req: NextRequest) {
   } catch (err) {
     if ((err as { code?: string })?.code === 'P2025') return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return serverError('delete', err);
+  }
+}
+
+function extractSanitisedData(input: KnownFactsInput, kind: string): Record<string, unknown> {
+  switch (kind) {
+    case 'referrer': {
+      const r = input.referrers?.[0];
+      return r ? { source: r.source, type: r.type } : {};
+    }
+    case 'utm_source': {
+      const u = input.utmSources?.[0];
+      return u ? { source: u.source, type: u.type } : {};
+    }
+    case 'hosting_asn': {
+      const h = input.hostingAsns?.[0];
+      return h ? { kind: h.kind, org: h.org } : {};
+    }
+    case 'rdns': {
+      const r = input.rdns?.[0];
+      return r ? { actorFamily: r.actorFamily, suffixes: r.suffixes, ...(r.sourceUrl ? { sourceUrl: r.sourceUrl } : {}) } : {};
+    }
+    case 'vendor_cidr': {
+      const cidrs = input.vendorCidrs;
+      if (cidrs && typeof cidrs === 'object') {
+        const family = Object.keys(cidrs)[0];
+        if (family) return { actorFamily: family };
+      }
+      return {};
+    }
+    case 'in_app': {
+      const a = input.inApps?.[0];
+      return a ? { match: a.match, app: a.app } : {};
+    }
+    case 'signature_agent': {
+      const s = input.signatureAgents?.[0];
+      return s
+        ? { actorType: s.actorType, actorName: s.actorName, actorFamily: s.actorFamily, ...(s.intent ? { intent: s.intent } : {}) }
+        : {};
+    }
+    default: {
+      const id = input.identifiers?.[0];
+      return id
+        ? {
+            actorType: id.actorType,
+            actorName: id.actorName,
+            ...(id.actorFamily ? { actorFamily: id.actorFamily } : {}),
+            ...(id.intent ? { intent: id.intent } : {}),
+          }
+        : {};
+    }
   }
 }
 

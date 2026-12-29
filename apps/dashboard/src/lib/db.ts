@@ -65,7 +65,7 @@ export interface StoredEvent {
   confidenceType?: string | null;
 }
 
-/** Dashboard traffic mix buckets (README "Dashboard: what customers see"). */
+/** Dashboard traffic mix buckets (see README). */
 export const TRAFFIC_MIX_BUCKETS = [
   'ai_crawler',
   'ai_agent',
@@ -268,7 +268,7 @@ export interface SiteRecord {
   id: string;
   name: string;
   domain: string;
-  apiKey?: string; // Only present once in memory when newly created; never persisted in DB
+  apiKey?: string; // Only present once in memory when newly created. Never persisted in DB
   keyHash?: string;
   isRevoked?: boolean;
   isDemo: boolean;
@@ -283,55 +283,108 @@ interface CachedEntry<T> {
 const SITE_CACHE_TTL_MS = 60 * 1000;
 
 export class TrafficPulseDb {
+  // Maps sha256(apiKey) to the stored keyHash (never stores plaintext keys).
   private static derivedKeyCache = new Map<string, string>();
   private static readonly SCRYPT_SALT_FALLBACK = 'trafficpulse-kdf-salt-v1';
+  private static readonly PER_KEY_PREFIX = 'scrypt$';
   private siteByIdCache = new Map<string, CachedEntry<SiteRecord>>();
   private siteByKeyHashCache = new Map<string, CachedEntry<SiteRecord>>();
 
+  private static getApiKeySalt(): string {
+    const salt = process.env.API_KEY_SALT;
+    if (salt) return salt;
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('API_KEY_SALT must be set in production.');
+    }
+    return TrafficPulseDb.SCRYPT_SALT_FALLBACK;
+  }
+
+  private static cacheKeyFor(apiKey: string): string {
+    return crypto.createHash('sha256').update(apiKey.trim(), 'utf8').digest('hex');
+  }
+
+  private static rememberDerivation(cacheKey: string, storedHash: string): void {
+    if (TrafficPulseDb.derivedKeyCache.size >= 1000) {
+      const oldest = TrafficPulseDb.derivedKeyCache.keys().next().value;
+      if (oldest !== undefined) TrafficPulseDb.derivedKeyCache.delete(oldest);
+    }
+    TrafficPulseDb.derivedKeyCache.set(cacheKey, storedHash);
+  }
+
   /**
-   * Generates a cryptographically secure random API key for site authentication.
+   * Generates a random API key for site authentication.
    */
   public static generateApiKey(): string {
     return `tp_live_${crypto.randomBytes(18).toString('hex')}`;
   }
 
   /**
-   * Derives a 64-character hex key hash using scrypt KDF for secure storage of API keys.
-   * Uses a bounded in-memory memoization cache so repeated lookups remain sub-millisecond.
+   * Derives a 64-character hex key hash with scrypt using the deployment salt.
+   * Used for legacy deterministic key hashes. New keys use hashApiKeyNewAsync.
    */
   public static hashApiKey(apiKey: string): string {
     const cleanKey = apiKey.trim();
-    const cached = TrafficPulseDb.derivedKeyCache.get(cleanKey);
-    if (cached) {
+    const cacheKey = TrafficPulseDb.cacheKeyFor(cleanKey);
+    const cached = TrafficPulseDb.derivedKeyCache.get(cacheKey);
+    if (cached && !cached.startsWith(TrafficPulseDb.PER_KEY_PREFIX)) {
       return cached;
     }
-    const salt = process.env.API_KEY_SALT || 'trafficpulse-kdf-salt-v1';
+    const salt = TrafficPulseDb.getApiKeySalt();
     const derived = crypto.scryptSync(cleanKey, salt, 32).toString('hex');
-    if (TrafficPulseDb.derivedKeyCache.size >= 1000) {
-      const oldestKey = TrafficPulseDb.derivedKeyCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        TrafficPulseDb.derivedKeyCache.delete(oldestKey);
-      }
-    }
-    TrafficPulseDb.derivedKeyCache.set(cleanKey, derived);
+    TrafficPulseDb.rememberDerivation(cacheKey, derived);
     return derived;
   }
 
   /**
-   * Non-blocking derivation used for request-time lookups. scryptSync would stall the
-   * event loop (about 40 ms per call) for every attacker-supplied key. Nothing is cached
-   * here: only keys that match a site are cached (see getSiteByApiKey), so attacker-chosen
-   * keys can neither fill nor evict the cache.
+   * Non-blocking scrypt derivation using the deployment salt for legacy key lookups.
+   * Caller-supplied keys are not cached until they match a real site.
    */
   public static async hashApiKeyAsync(apiKey: string): Promise<string> {
-    const salt = process.env.API_KEY_SALT || TrafficPulseDb.SCRYPT_SALT_FALLBACK;
+    const salt = TrafficPulseDb.getApiKeySalt();
     return (await scryptAsync(apiKey.trim(), salt, 32)).toString('hex');
+  }
+
+  /**
+   * Derives a salted scrypt hash with a unique random 16-byte salt per API key.
+   */
+  public static async hashApiKeyNewAsync(apiKey: string): Promise<string> {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = (await scryptAsync(apiKey.trim(), salt, 32)).toString('hex');
+    return `${TrafficPulseDb.PER_KEY_PREFIX}${salt}$${derived}`;
+  }
+
+  private static async verifyPerKeyHashAsync(apiKey: string, storedHash: string): Promise<boolean> {
+    if (!storedHash.startsWith(TrafficPulseDb.PER_KEY_PREFIX)) return false;
+    const parts = storedHash.split('$');
+    if (parts.length !== 3 || !parts[1] || !/^[0-9a-f]{64}$/.test(parts[2])) return false;
+    const derived = await scryptAsync(apiKey.trim(), parts[1], 32);
+    const expected = Buffer.from(parts[2], 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+
+  /** Returns true when this key is already verified and present in the hot cache. */
+  public hasCachedApiKey(apiKey: string): boolean {
+    const clean = apiKey.trim();
+    if (!clean || clean.length > 128) return false;
+    const hash = TrafficPulseDb.derivedKeyCache.get(TrafficPulseDb.cacheKeyFor(clean));
+    if (!hash) return false;
+    const cached = this.siteByKeyHashCache.get(hash);
+    return !!cached && cached.expiresAt > Date.now() && !cached.value.isRevoked;
+  }
+
+  /** Removes a site from the in-memory lookup caches (for example after revocation). */
+  public invalidateSiteCache(siteId: string): void {
+    const existing = this.siteByIdCache.get(siteId);
+    if (existing?.value.keyHash) {
+      this.siteByKeyHashCache.delete(existing.value.keyHash);
+    }
+    this.siteByIdCache.delete(siteId);
   }
 
   private cacheSite(site: SiteRecord): void {
     const sanitized: SiteRecord = {
       ...site,
-      apiKey: undefined, // Never cache raw key
+      apiKey: undefined, // Never cache raw keys.
     };
     const expiresAt = Date.now() + SITE_CACHE_TTL_MS;
     this.siteByIdCache.set(sanitized.id, { value: sanitized, expiresAt });
@@ -341,10 +394,14 @@ export class TrafficPulseDb {
   }
 
   /**
-   * Retrieves or creates a site record in the persistent database.
-   * If creating a new site, returns the raw apiKey once without persisting it in plaintext.
+   * Retrieves or creates a site record and reports whether it was newly created.
+   * New sites return the raw apiKey once and store only a per-key salted scrypt hash.
    */
-  public async getOrCreateSite(domain: string, name?: string, isDemo = false): Promise<SiteRecord> {
+  public async getOrCreateSiteWithStatus(
+    domain: string,
+    name?: string,
+    isDemo = false
+  ): Promise<{ site: SiteRecord; created: boolean }> {
     const cleanDomain = domain.trim().toLowerCase();
     const existing = await prisma.site.findUnique({
       where: { domain: cleanDomain },
@@ -355,41 +412,73 @@ export class TrafficPulseDb {
         id: existing.id,
         name: existing.name,
         domain: existing.domain,
-        apiKey: undefined, // Never expose persisted plaintext keys
+        apiKey: undefined, // Never expose persisted plaintext keys.
         keyHash: existing.keyHash,
         isRevoked: existing.isRevoked,
         isDemo: existing.isDemo,
         createdAt: existing.createdAt.toISOString(),
       };
       this.cacheSite(record);
-      return record;
+      return { site: record, created: false };
     }
 
     const rawKey = TrafficPulseDb.generateApiKey();
-    const keyHash = TrafficPulseDb.hashApiKey(rawKey);
+    const keyHash = await TrafficPulseDb.hashApiKeyNewAsync(rawKey);
 
-    const created = await prisma.site.create({
-      data: {
-        domain: cleanDomain,
-        name: name || cleanDomain,
-        apiKey: null, // Never persist raw API keys on disk (SEC-02)
-        keyHash,
-        isDemo,
-      },
-    });
+    try {
+      const created = await prisma.site.create({
+        data: {
+          domain: cleanDomain,
+          name: name || cleanDomain,
+          apiKey: null, // Never persist raw API keys on disk (SEC-02).
+          keyHash,
+          isDemo,
+        },
+      });
 
-    const record: SiteRecord = {
-      id: created.id,
-      name: created.name,
-      domain: created.domain,
-      apiKey: rawKey, // Returned once upon creation
-      keyHash: created.keyHash,
-      isRevoked: created.isRevoked,
-      isDemo: created.isDemo,
-      createdAt: created.createdAt.toISOString(),
-    };
-    this.cacheSite(record);
-    return record;
+      const record: SiteRecord = {
+        id: created.id,
+        name: created.name,
+        domain: created.domain,
+        apiKey: rawKey, // Returned once upon creation.
+        keyHash: created.keyHash,
+        isRevoked: created.isRevoked,
+        isDemo: created.isDemo,
+        createdAt: created.createdAt.toISOString(),
+      };
+      TrafficPulseDb.rememberDerivation(TrafficPulseDb.cacheKeyFor(rawKey), created.keyHash);
+      this.cacheSite(record);
+      return { site: record, created: true };
+    } catch (err: unknown) {
+      // Handle a concurrent site creation for the same domain.
+      if ((err as { code?: string })?.code === 'P2002') {
+        const raced = await prisma.site.findUnique({ where: { domain: cleanDomain } });
+        if (raced) {
+          const record: SiteRecord = {
+            id: raced.id,
+            name: raced.name,
+            domain: raced.domain,
+            apiKey: undefined,
+            keyHash: raced.keyHash,
+            isRevoked: raced.isRevoked,
+            isDemo: raced.isDemo,
+            createdAt: raced.createdAt.toISOString(),
+          };
+          this.cacheSite(record);
+          return { site: record, created: false };
+        }
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Retrieves or creates a site record in the persistent database.
+   * If creating a new site, returns the raw apiKey once without persisting it.
+   */
+  public async getOrCreateSite(domain: string, name?: string, isDemo = false): Promise<SiteRecord> {
+    const { site } = await this.getOrCreateSiteWithStatus(domain, name, isDemo);
+    return site;
   }
 
   /**
@@ -405,7 +494,7 @@ export class TrafficPulseDb {
       where: { id: siteId },
     });
     if (!site || site.isRevoked) {
-      this.siteByIdCache.delete(siteId);
+      this.invalidateSiteCache(siteId);
       return null;
     }
 
@@ -424,39 +513,76 @@ export class TrafficPulseDb {
   }
 
   /**
-   * Finds a site by its raw API key by computing its scrypt KDF hash.
+   * Finds a site by its raw API key using scrypt verification.
+   * When siteIdHint is provided, per-key salted hashes verify in O(1) against that row.
    */
-  public async getSiteByApiKey(apiKey: string): Promise<SiteRecord | null> {
+  public async getSiteByApiKey(apiKey: string, siteIdHint?: string): Promise<SiteRecord | null> {
     const clean = apiKey.trim();
     if (!clean || clean.length > 128) return null;
-    // Keys we generate have a fixed format; skip the expensive KDF for anything else.
-    // Non-matching values can still be legacy plaintext keys, which are a cheap lookup.
-    const wellFormed = API_KEY_FORMAT.test(clean);
-    const knownHash = TrafficPulseDb.derivedKeyCache.get(clean);
-    const hash = wellFormed ? knownHash ?? (await TrafficPulseDb.hashApiKeyAsync(clean)) : '';
-    const cached = hash ? this.siteByKeyHashCache.get(hash) : undefined;
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.value.isRevoked ? null : cached.value;
+
+    const cacheKey = TrafficPulseDb.cacheKeyFor(clean);
+    const knownHash = TrafficPulseDb.derivedKeyCache.get(cacheKey);
+    if (knownHash) {
+      const cached = this.siteByKeyHashCache.get(knownHash);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value.isRevoked ? null : cached.value;
+      }
     }
 
-    const site = await prisma.site.findFirst({
-      where: {
-        OR: [
-          ...(hash ? [{ keyHash: hash }] : []),
-          { apiKey: clean }, // Legacy migration fallback
-        ],
-        isRevoked: false,
-      },
-    });
+    const wellFormed = API_KEY_FORMAT.test(clean);
+    let site = null;
+
+    // 1. O(1) path for per-key salted scrypt hashes when siteId is known.
+    if (wellFormed && siteIdHint) {
+      const hinted = await prisma.site.findUnique({ where: { id: siteIdHint } });
+      if (hinted && !hinted.isRevoked && hinted.keyHash.startsWith(TrafficPulseDb.PER_KEY_PREFIX)) {
+        if (await TrafficPulseDb.verifyPerKeyHashAsync(clean, hinted.keyHash)) {
+          site = hinted;
+        }
+      }
+    }
+
+    // 2. Legacy deterministic hash or plaintext migration fallback.
+    if (!site) {
+      const legacyHash = wellFormed
+        ? (knownHash && !knownHash.startsWith(TrafficPulseDb.PER_KEY_PREFIX)
+            ? knownHash
+            : await TrafficPulseDb.hashApiKeyAsync(clean))
+        : '';
+      site = await prisma.site.findFirst({
+        where: {
+          OR: [
+            ...(legacyHash ? [{ keyHash: legacyHash }] : []),
+            { apiKey: clean }, // Legacy migration fallback.
+          ],
+          isRevoked: false,
+        },
+      });
+    }
+
+    // 3. Fallback scan for per-key salted hashes when no siteIdHint was supplied.
+    if (!site && wellFormed && !siteIdHint) {
+      const saltedSites = await prisma.site.findMany({
+        where: {
+          keyHash: { startsWith: TrafficPulseDb.PER_KEY_PREFIX },
+          isRevoked: false,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      });
+      for (const candidate of saltedSites) {
+        if (await TrafficPulseDb.verifyPerKeyHashAsync(clean, candidate.keyHash)) {
+          site = candidate;
+          break;
+        }
+      }
+    }
+
     if (!site) return null;
 
-    // Remember the derivation only for keys that matched a real site (bounded).
-    if (hash && !knownHash) {
-      if (TrafficPulseDb.derivedKeyCache.size >= 1000) {
-        const oldest = TrafficPulseDb.derivedKeyCache.keys().next().value;
-        if (oldest !== undefined) TrafficPulseDb.derivedKeyCache.delete(oldest);
-      }
-      TrafficPulseDb.derivedKeyCache.set(clean, hash);
+    // Cache the hashed key -> storedHash mapping only after a match.
+    if (wellFormed && site.keyHash) {
+      TrafficPulseDb.rememberDerivation(cacheKey, site.keyHash);
     }
 
     const record: SiteRecord = {
@@ -486,7 +612,7 @@ export class TrafficPulseDb {
       id: s.id,
       name: s.name,
       domain: s.domain,
-      apiKey: undefined, // Never expose raw keys in listings
+      apiKey: undefined, // Never expose raw keys in listings.
       keyHash: s.keyHash,
       isRevoked: s.isRevoked,
       isDemo: s.isDemo,
@@ -506,13 +632,13 @@ export class TrafficPulseDb {
       },
     });
     await prisma.session.deleteMany({ where: { lastSeen: { lt: cutoff } } });
-    // Unreviewed items expire with the traffic; approved and rejected items are kept as labels.
+    // Unreviewed items expire with the traffic. Approved and rejected items stay as labels.
     await prisma.reviewItem.deleteMany({ where: { lastSeen: { lt: cutoff }, status: { in: ['collecting', 'pending'] } } });
     return { count: res.count };
   }
 
   /**
-   * Deletes all events associated with a specific site.
+   * Deletes all events, sessions, review items, and export cursor for a specific site.
    */
   public async deleteSiteEvents(siteId: string): Promise<{ count: number }> {
     const res = await prisma.event.deleteMany({
@@ -520,6 +646,7 @@ export class TrafficPulseDb {
     });
     await prisma.session.deleteMany({ where: { siteId } });
     await prisma.reviewItem.deleteMany({ where: { siteId } });
+    await prisma.exportCursor.deleteMany({ where: { siteId } });
     return { count: res.count };
   }
 
@@ -615,11 +742,7 @@ export class TrafficPulseDb {
         });
         if (winner) {
           return {
-            event: {
-              ...(event as Omit<StoredEvent, 'id'>),
-              id: winner.id,
-              timestamp: winner.timestamp.toISOString(),
-            },
+            event: toStoredEvent(winner),
             isDuplicate: true,
           };
         }
@@ -700,7 +823,7 @@ export class TrafficPulseDb {
 
   /**
    * Counts events per dashboard bucket: AI crawlers, AI agents, search crawlers,
-   * automation, humans from AI answers, other humans and unknown.
+   * automation, humans from AI answers, other humans, and unknown.
    */
   public async getTrafficMix(where: Record<string, unknown>): Promise<Record<TrafficMixBucket, number>> {
     const grouped = await prisma.event.groupBy({
@@ -715,7 +838,7 @@ export class TrafficPulseDb {
     return mix;
   }
 
-  /** Humans who arrived from AI answers, broken down by source (chatgpt, perplexity, ...). */
+  /** Humans who arrived from AI answers, broken down by source. */
   public async getAiReferrals(where: Record<string, unknown>): Promise<Array<{ source: string; count: number }>> {
     const grouped = await prisma.event.groupBy({
       by: ['referralSource'],
@@ -728,8 +851,8 @@ export class TrafficPulseDb {
   }
 
   /**
-   * Humans from AI answers by client platform, and by how the page was opened: the
-   * in-app browser of a named app, an unnamed in-app browser, or a normal browser.
+   * Humans from AI answers by client platform and by how the page was opened:
+   * a named app browser, an unnamed in-app browser, or a normal browser.
    */
   public async getAiReferralBreakdown(where: Record<string, unknown>): Promise<AiReferralBreakdown> {
     const grouped = await prisma.event.groupBy({
@@ -742,7 +865,7 @@ export class TrafficPulseDb {
     );
   }
 
-  /** Declared AI agents by mode (training crawl, search index, user fetch, browser agent), with vendor counts. */
+  /** Declared AI agents by mode with vendor counts. */
   public async getAiAgentModes(where: Record<string, unknown>): Promise<AiAgentModeRow[]> {
     const grouped = await prisma.event.groupBy({
       by: ['agentMode', 'vendorId'],
@@ -764,6 +887,7 @@ export class TrafficPulseDb {
 
   /**
    * Computes top identified actors aggregated and bounded at the database level.
+   * Share percentages use the full window total rather than the truncated group list.
    */
   public async getTopActors(siteId?: string, limit = 8, isDemo = false, windowHours = 24) {
     const startTime = new Date(Date.now() - windowHours * 3600 * 1000);
@@ -773,33 +897,32 @@ export class TrafficPulseDb {
     };
     if (siteId) where.siteId = siteId;
 
-    const grouped = await prisma.event.groupBy({
-      by: ['botIdentifier', 'trafficCategory', 'verifiedOrigin'],
-      where,
-      _count: { id: true },
-      orderBy: { _count: { id: 'desc' } },
-      take: limit * 4,
-    });
+    const [grouped, totalEvents] = await Promise.all([
+      prisma.event.groupBy({
+        by: ['botIdentifier', 'trafficCategory', 'verifiedOrigin'],
+        where,
+        _count: { id: true },
+        orderBy: { _count: { id: 'desc' } },
+        take: limit * 4,
+      }),
+      prisma.event.count({ where }),
+    ]);
 
-    const actorCounts: Record<string, { count: number; category: TrafficCategory; verified: number }> = {};
-    let totalEvents = 0;
+    const actorCounts = new Map<string, { count: number; category: TrafficCategory; verified: number }>();
 
     for (const item of grouped) {
       const cat = item.trafficCategory as TrafficCategory;
       const count = item._count.id;
-      totalEvents += count;
-
       const name = item.botIdentifier || (cat === 'human' ? 'Organic Browsers' : 'Unidentified');
-      if (!actorCounts[name]) {
-        actorCounts[name] = { count: 0, category: cat, verified: 0 };
-      }
-      actorCounts[name].count += count;
+      const existing = actorCounts.get(name) ?? { count: 0, category: cat, verified: 0 };
+      existing.count += count;
       if (item.verifiedOrigin) {
-        actorCounts[name].verified += count;
+        existing.verified += count;
       }
+      actorCounts.set(name, existing);
     }
 
-    return Object.entries(actorCounts)
+    return [...actorCounts.entries()]
       .map(([name, data]) => ({
         name,
         count: data.count,
@@ -830,26 +953,23 @@ export class TrafficPulseDb {
       take: limit * 5,
     });
 
-    const pathCounts: Record<string, { total: number; ai: number; human: number }> = {};
+    const pathCounts = new Map<string, { total: number; ai: number; human: number }>();
 
     for (const item of grouped) {
       const p = item.path;
       const cat = item.trafficCategory as TrafficCategory;
       const count = item._count.id;
-
-      if (!pathCounts[p]) {
-        pathCounts[p] = { total: 0, ai: 0, human: 0 };
-      }
-      pathCounts[p].total += count;
-
+      const existing = pathCounts.get(p) ?? { total: 0, ai: 0, human: 0 };
+      existing.total += count;
       if (cat === 'llm_training' || cat === 'ai_agent') {
-        pathCounts[p].ai += count;
+        existing.ai += count;
       } else if (cat === 'human') {
-        pathCounts[p].human += count;
+        existing.human += count;
       }
+      pathCounts.set(p, existing);
     }
 
-    return Object.entries(pathCounts)
+    return [...pathCounts.entries()]
       .map(([path, stats]) => ({
         path,
         total: stats.total,
@@ -861,10 +981,7 @@ export class TrafficPulseDb {
       .slice(0, limit);
   }
 
-  /**
-   * Returns recent live events with pagination and index support.
-   */
-  /** Which integration tiers a site's events arrived through, over the last `windowDays`. */
+  /** Which integration tiers a site's events arrived through over the last windowDays. */
   public async getIntegrationTiers(siteId?: string, isDemo = false, windowDays = 7): Promise<IntegrationTierReport> {
     const where: Record<string, unknown> = { isDemo, timestamp: { gte: new Date(Date.now() - windowDays * 86_400_000) } };
     if (siteId) where.siteId = siteId;
@@ -880,12 +997,13 @@ export class TrafficPulseDb {
     );
   }
 
-  /** Time of the newest stored event for a site (used by the live stream to notice changes). */
+  /** Time of the newest stored event for a site (used by the live stream to detect changes). */
   public async getLatestEventTime(siteId: string, isDemo = false): Promise<string | null> {
     const e = await prisma.event.findFirst({ where: { siteId, isDemo }, orderBy: { timestamp: 'desc' }, select: { timestamp: true, id: true } });
     return e ? `${e.timestamp.toISOString()}|${e.id}` : null;
   }
 
+  /** Returns recent live events with pagination and index support. */
   public async getLiveEvents(siteId?: string, limit = 25, isDemo = false): Promise<StoredEvent[]> {
     const where: Record<string, unknown> = { isDemo };
     if (siteId) where.siteId = siteId;
@@ -900,80 +1018,57 @@ export class TrafficPulseDb {
   }
 
   /**
-   * Generates unambiguous UTC date-hour buckets for timeseries charts.
-   * Eliminates single-hour cross-day merging bugs and bounds row retrieval.
+   * Generates UTC date-hour buckets for timeseries charts using database groupBy
+   * queries per hour so counts never truncate at a row limit on SQLite or PostgreSQL.
    */
-  public async getTimeseries(siteId?: string, isDemo = false, maxRows = 50000) {
-    const now = Date.now();
+  public async getTimeseries(siteId?: string, isDemo = false) {
     const windowHours = 12;
-    const startTime = new Date(now - windowHours * 3600 * 1000);
+    const currentHour = new Date();
+    currentHour.setUTCMinutes(0, 0, 0);
+    const currentHourMs = currentHour.getTime();
 
-    const where: Record<string, unknown> = {
-      isDemo,
-      timestamp: { gte: startTime },
-    };
-    if (siteId) where.siteId = siteId;
-
-    const events = await prisma.event.findMany({
-      where,
-      select: {
-        timestamp: true,
-        trafficCategory: true,
-      },
-      orderBy: { timestamp: 'desc' },
-      take: maxRows,
+    const hours = Array.from({ length: windowHours }, (_, idx) => {
+      const start = new Date(currentHourMs - (windowHours - 1 - idx) * 3600 * 1000);
+      const end = new Date(start.getTime() + 3600 * 1000);
+      return { start, end };
     });
 
-    const buckets: Record<
-      string,
-      {
-        isoTimestamp: string;
-        label: string;
-        human: number;
-        ai_agent: number;
-        llm_training: number;
-        search_engine: number;
-        generic_bot: number;
-      }
-    > = {};
+    const baseWhere: Record<string, unknown> = { isDemo };
+    if (siteId) baseWhere.siteId = siteId;
 
-    for (let i = windowHours - 1; i >= 0; i--) {
-      const d = new Date(now - i * 3600 * 1000);
-      d.setUTCMinutes(0, 0, 0);
-      const isoKey = d.toISOString();
-      const label = `${d.getUTCHours().toString().padStart(2, '0')}:00 UTC`;
-      buckets[isoKey] = {
-        isoTimestamp: isoKey,
-        label,
+    const groupedByHour = await Promise.all(
+      hours.map(({ start, end }) =>
+        prisma.event.groupBy({
+          by: ['trafficCategory'],
+          where: {
+            ...baseWhere,
+            timestamp: { gte: start, lt: end },
+          },
+          _count: { id: true },
+        })
+      )
+    );
+
+    return hours.map(({ start }, idx) => {
+      const counts: Record<TrafficCategory, number> = {
         human: 0,
         ai_agent: 0,
         llm_training: 0,
         search_engine: 0,
         generic_bot: 0,
       };
-    }
-
-    for (const evt of events) {
-      const d = new Date(evt.timestamp);
-      d.setUTCMinutes(0, 0, 0);
-      const isoKey = d.toISOString();
-      if (buckets[isoKey]) {
-        const cat = evt.trafficCategory as TrafficCategory;
-        if (buckets[isoKey][cat] !== undefined) {
-          buckets[isoKey][cat]++;
+      for (const row of groupedByHour[idx]) {
+        const cat = row.trafficCategory as TrafficCategory;
+        if (Object.prototype.hasOwnProperty.call(counts, cat)) {
+          counts[cat] += row._count.id;
         }
       }
-    }
-
-    return Object.values(buckets).map((b) => ({
-      time: b.label,
-      isoTimestamp: b.isoTimestamp,
-      human: b.human,
-      ai_agent: b.ai_agent,
-      llm_training: b.llm_training,
-      search_engine: b.search_engine,
-      generic_bot: b.generic_bot,
-    }));
+      return {
+        time: `${start.getUTCHours().toString().padStart(2, '0')}:00 UTC`,
+        isoTimestamp: start.toISOString(),
+        ...counts,
+      };
+    });
   }
 }
 

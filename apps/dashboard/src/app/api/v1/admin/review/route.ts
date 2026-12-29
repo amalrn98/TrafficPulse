@@ -33,7 +33,13 @@ export async function GET(req: NextRequest) {
     const isDemo = searchParams.get('demo') === 'true';
     if (!STATUSES.includes(status)) return NextResponse.json({ error: 'Invalid status', statuses: STATUSES }, { status: 400 });
     if (kind && !(REVIEW_KINDS as readonly string[]).includes(kind)) return NextResponse.json({ error: 'Invalid kind', kinds: REVIEW_KINDS }, { status: 400 });
-    const limit = Math.min(200, Math.max(1, Number(searchParams.get('limit') || 50) || 50));
+    const rawLimit = searchParams.get('limit');
+    let limit = 50;
+    if (rawLimit !== null && rawLimit !== '') {
+      if (!/^\d+$/.test(rawLimit)) return NextResponse.json({ error: 'limit must be an integer between 1 and 200' }, { status: 400 });
+      limit = Number(rawLimit);
+      if (limit < 1 || limit > 200) return NextResponse.json({ error: 'limit must be an integer between 1 and 200' }, { status: 400 });
+    }
 
     const where: Record<string, unknown> = { status, isDemo };
     if (siteId) where.siteId = siteId;
@@ -52,17 +58,24 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await authorize(req, 'review:decide');
   if (!auth.ok) return denied(auth);
-  let body: Record<string, unknown>;
+  let raw: unknown;
   try {
-    body = await req.json();
+    raw = await req.json();
   } catch {
     return NextResponse.json({ error: 'Body must be JSON' }, { status: 400 });
   }
-  if (!body || typeof body !== 'object' || typeof body.id !== 'string') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return NextResponse.json({ error: 'Expected { id, action, ... }' }, { status: 400 });
   }
+  const body = raw as Record<string, unknown>;
+  if (typeof body.id !== 'string') {
+    return NextResponse.json({ error: 'Expected { id, action, ... }' }, { status: 400 });
+  }
+  if (body.action !== 'approve' && body.action !== 'reject') {
+    return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
+  }
   const decision: ReviewDecision = {
-    action: body.action === 'approve' || body.action === 'reject' ? body.action : ('invalid' as 'approve'),
+    action: body.action,
     actorType: typeof body.actorType === 'string' ? body.actorType : undefined,
     actorName: typeof body.actorName === 'string' ? body.actorName : undefined,
     actorFamily: typeof body.actorFamily === 'string' && body.actorFamily ? body.actorFamily : undefined,
@@ -70,7 +83,6 @@ export async function POST(req: NextRequest) {
     factValue: typeof body.factValue === 'string' ? body.factValue : undefined,
     note: typeof body.note === 'string' ? body.note : undefined,
   };
-  if (body.action !== 'approve' && body.action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject' }, { status: 400 });
   try {
     const item = await prisma.reviewItem.findUnique({ where: { id: body.id }, select: { siteId: true, kind: true } });
     if (!item || (auth.principal.siteIds && !auth.principal.siteIds.includes(item.siteId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });

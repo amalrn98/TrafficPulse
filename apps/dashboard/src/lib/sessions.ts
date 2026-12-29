@@ -59,7 +59,7 @@ export function toSessionInput(e: {
     agentMode: e.agentMode,
     networkType: e.networkType,
     ranJs: !!hints,
-    // Shared rule: a scripted pointer path is not interaction, and interaction counts as observed only when behavior fields were sent
+    // Shared rule: a scripted pointer path is not interaction, and interaction counts as observed only when behaviour fields were sent
     ...sessionInteraction(hints ? (hints as ClientTelemetrySignals) : undefined),
   };
 }
@@ -176,7 +176,8 @@ export async function attachToSession(event: {
   isDemo: boolean;
 }): Promise<SessionAttachResult> {
   const ts = new Date(event.timestamp);
-  const key = event.ip ? sessionKey(event.siteId, event.ip, event.userAgent) : sessionKey(event.siteId, `event:${event.id}`, event.userAgent);
+  const hasUsableIp = !!event.ip && event.ip !== 'masked';
+  const key = hasUsableIp ? sessionKey(event.siteId, event.ip, event.userAgent) : sessionKey(event.siteId, `event:${event.id}`, event.userAgent);
   const hasSensor = await siteHasSensor(event.siteId);
   return withSessionLock(key, async (db) => {
     const session = await findOrCreateSession(db, event, key, ts);
@@ -221,15 +222,15 @@ async function judgeSession(db: SessionDb, session: SessionRow, hasSensor: boole
   }
 }
 
-/** Quiet sessions are looked at again for this long after their last request. */
+/** Quiet sessions are checked again for this long after their last request. */
 export const QUIET_WINDOW_MS = 10 * 60 * 1000;
 
 /**
- * Judges sessions again once they have gone quiet, for evidence that only shows after a delay: a
- * page view on a hosting network whose sensor beacon never came (DEC-046). Picks recent sessions on
- * a datacenter or VPN network with no sensor event and a label that the evidence could still change.
- * Each is judged under its session lock with the current time; a later request or beacon judges it
- * again as usual. Returns the number of sessions whose label changed.
+ * Judges sessions again once they have gone quiet, for evidence that only shows after a delay:
+ * a page view on a hosting network whose sensor beacon never came (DEC-046). Picks recent
+ * sessions on a data centre or VPN network with no sensor event and a label that the evidence
+ * can still change. Each runs under its session lock with the current time. Returns the number
+ * of sessions whose label changed.
  */
 export async function rejudgeQuietSessions(now = Date.now()): Promise<number> {
   const candidates = await prisma.session.findMany({
@@ -238,11 +239,14 @@ export async function rejudgeQuietSessions(now = Date.now()): Promise<number> {
       lastSeen: { gte: new Date(now - QUIET_WINDOW_MS), lte: new Date(now - NO_BEACON_DELAY_MS) },
       actorType: { in: ['human_browser', 'unknown'] },
       eventCount: { lte: 20 },
-      NOT: { evidence: { contains: 'session:no_beacon_hosted' } },
+      OR: [
+        { evidence: null },
+        { NOT: { evidence: { contains: 'session:no_beacon_hosted' } } },
+      ],
       AND: [{ events: { none: { clientHints: { not: null } } } }, { events: { some: { networkType: { in: ['datacenter', 'vpn_proxy'] } } } }],
     },
     take: 500,
-    orderBy: { lastSeen: 'asc' },
+    orderBy: { lastSeen: 'desc' },
   });
   let changed = 0;
   for (const c of candidates) {
@@ -256,8 +260,9 @@ export async function rejudgeQuietSessions(now = Date.now()): Promise<number> {
   return changed;
 }
 
-/** Runs rejudgeQuietSessions on a timer (every 30 seconds by default). Safe to run in several processes. */
+/** Runs rejudgeQuietSessions on a timer (every 30 seconds by default). Safe in several processes. */
 export function startSessionSweep(intervalSec = 30): () => void {
+  const safeIntervalSec = Number.isFinite(intervalSec) && intervalSec >= 1 ? intervalSec : 30;
   let running = false;
   const timer = setInterval(async () => {
     if (running) return;
@@ -270,7 +275,7 @@ export function startSessionSweep(intervalSec = 30): () => void {
     } finally {
       running = false;
     }
-  }, intervalSec * 1000);
+  }, safeIntervalSec * 1000);
   timer.unref?.();
   return () => clearInterval(timer);
 }

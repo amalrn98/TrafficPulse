@@ -28,7 +28,7 @@ function cleanIp(raw: string | null | undefined): string {
 export function extractClientIp(reqHeaders: Headers): string {
   if (process.env.TRUST_PROXY !== 'true') return '';
 
-  // Set by Cloudflare's edge; only trustworthy if the origin accepts traffic solely from Cloudflare.
+  // Set by Cloudflare's edge. Only trustworthy if the origin accepts traffic solely from Cloudflare.
   const cfIp = cleanIp(reqHeaders.get('cf-connecting-ip'));
   if (cfIp) return cfIp;
 

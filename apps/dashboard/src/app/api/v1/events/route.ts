@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dbStore } from '@/lib/db';
 import { validateIngestPayload } from '@/lib/validation';
-import { ingestionRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
+import { ingestionRateLimiter, invalidKeyRateLimiter, siteRateLimiter } from '@/lib/rate-limit';
 import { extractClientIp } from '@/lib/ip-utils';
 import { processEvent, IngestJob } from '@/lib/pipeline';
 import { getQueue } from '@/lib/queue';
@@ -12,19 +12,23 @@ import { randomUUID } from 'crypto';
 import { isIP } from 'net';
 
 const MAX_PAYLOAD_BYTES = 64 * 1024; // 64 KB limit
+const MAX_CONCURRENT_SCRYPT = 8;
+let activeScryptLookups = 0;
 
 /**
  * Builds CORS headers. When the origin is not allowed the Allow-Origin header is
- * omitted entirely (never the literal string "null", which matches opaque origins).
+ * omitted (never the literal string "null", which matches opaque origins).
  */
 function buildCorsHeaders(origin: string | null, siteDomain?: string): Record<string, string> {
   let allowedOrigin: string | null = null;
   if (origin) {
     try {
-      const host = new URL(origin).hostname.toLowerCase();
+      const parsed = new URL(origin);
+      const host = parsed.hostname.toLowerCase();
       const isLocalDev =
         process.env.NODE_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1');
-      if (siteDomain) {
+      const schemeOk = process.env.NODE_ENV !== 'production' || parsed.protocol === 'https:';
+      if (schemeOk && siteDomain) {
         const target = siteDomain.toLowerCase();
         if (host === target || host.endsWith(`.${target}`) || isLocalDev) allowedOrigin = origin;
       } else if (isLocalDev) {
@@ -45,7 +49,7 @@ function buildCorsHeaders(origin: string | null, siteDomain?: string): Record<st
   return headers;
 }
 
-/** Reads the request body as text, aborting as soon as it exceeds the limit (no reliance on Content-Length). */
+/** Reads the request body as text and aborts once it exceeds maxBytes. */
 async function readBodyLimited(req: NextRequest, maxBytes: number): Promise<string | null> {
   if (!req.body) return '';
   const reader = req.body.getReader();
@@ -65,6 +69,13 @@ async function readBodyLimited(req: NextRequest, maxBytes: number): Promise<stri
 }
 
 export async function OPTIONS(req: NextRequest) {
+  const transportIp = extractClientIp(req.headers);
+  if (transportIp) {
+    const limit = await ingestionRateLimiter.check(`ip:${transportIp}`);
+    if (!limit.allowed) {
+      return new NextResponse(null, { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec || 1) } });
+    }
+  }
   const origin = req.headers.get('origin');
   const siteId = req.nextUrl.searchParams.get('siteId');
   let siteDomain: string | undefined;
@@ -95,10 +106,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(body, { status, headers: { ...corsHeaders, ...extraHeaders } });
   };
 
-  // 0. Cheap per-IP limit before any parsing (only when a trustworthy IP is available).
+  // 0. Cheap per-IP limit before parsing (only when a trustworthy IP is available).
   //    A server integration sends every visitor's event from one address, so a request that
-  //    carries an API key skips it; it is charged here only if the key turns out invalid (4),
-  //    and a valid key is held to the per-site ceiling (5).
+  //    carries an API key skips this limit and uses invalidKeyRateLimiter / siteRateLimiter.
   const transportIp = extractClientIp(req.headers);
   const ipLimited = async () => {
     if (!transportIp) return null;
@@ -120,7 +130,7 @@ export async function POST(req: NextRequest) {
     if (limited) return limited;
   }
 
-  // 1. Enforce payload size limit (declared and actual)
+  // 1. Enforce payload size limit (declared and actual).
   const contentLength = req.headers.get('content-length');
   if (contentLength && parseInt(contentLength, 10) > MAX_PAYLOAD_BYTES) {
     return reject('payload_too_large', 413, { error: 'Payload Too Large', code: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_PAYLOAD_BYTES });
@@ -130,7 +140,7 @@ export async function POST(req: NextRequest) {
     return reject('payload_too_large', 413, { error: 'Payload Too Large', code: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_PAYLOAD_BYTES });
   }
 
-  // 2. Parse JSON body safely
+  // 2. Parse JSON body safely.
   let rawBody: unknown;
   try {
     rawBody = JSON.parse(bodyText);
@@ -138,12 +148,11 @@ export async function POST(req: NextRequest) {
     return reject('invalid_json', 400, { error: 'Bad Request', code: 'INVALID_JSON', message: 'Request body must be valid JSON' });
   }
 
-  // 3. Schema validation & sanitization (client-supplied classification fields are discarded here)
+  // 3. Schema validation and sanitisation. Server callers must pass the visitor User-Agent
+  //    in the body so the integration's own User-Agent is never used as a fallback.
   const validation = validateIngestPayload(
     rawBody,
-    req.headers.get('user-agent') || undefined
-    // The transport Referer is the page that sent the beacon (or nothing for server
-    // integrations), never the visitor's referrer, so it is not used as a fallback.
+    keyed ? undefined : (req.headers.get('user-agent') || undefined)
   );
   if (validation.error || !validation.data) {
     logger.warn('Event rejected: schema validation failure', {
@@ -162,12 +171,37 @@ export async function POST(req: NextRequest) {
 
   try {
     // 4. Site authentication.
-    //    - With an API key: the key MUST be valid. There is no fallback to siteId lookup.
-    //    - Without a key (browser beacon): the site is looked up by public siteId and the
-    //      request must carry an Origin that matches the registered domain.
+    //    - With an API key: the key must be valid. There is no fallback to siteId lookup.
+    //    - Without a key (browser beacon): look up the public siteId and require an Origin
+    //      that matches the registered domain (HTTPS in production).
     let site;
     if (keyed) {
-      site = await dbStore.getSiteByApiKey(candidateApiKey);
+      const isCached = dbStore.hasCachedApiKey(candidateApiKey);
+      if (!isCached) {
+        const keyLimit = await invalidKeyRateLimiter.check(`key:${transportIp || 'global'}`);
+        if (!keyLimit.allowed) {
+          return reject(
+            'rate_limit_exceeded',
+            429,
+            { error: 'Too Many Requests', code: 'RATE_LIMIT_EXCEEDED', retryAfterSec: keyLimit.retryAfterSec },
+            { 'Retry-After': String(keyLimit.retryAfterSec || 1) }
+          );
+        }
+        if (activeScryptLookups >= MAX_CONCURRENT_SCRYPT) {
+          return reject(
+            'rate_limit_exceeded',
+            429,
+            { error: 'Too Many Requests', code: 'AUTH_BUSY', retryAfterSec: 1 },
+            { 'Retry-After': '1' }
+          );
+        }
+        activeScryptLookups++;
+      }
+      try {
+        site = await dbStore.getSiteByApiKey(candidateApiKey, payload.siteId);
+      } finally {
+        if (!isCached) activeScryptLookups--;
+      }
       if (!site) {
         const limited = await ipLimited();
         if (limited) return limited;
@@ -195,7 +229,7 @@ export async function POST(req: NextRequest) {
       return reject('origin_mismatch', 403, { error: 'Forbidden', code: 'ORIGIN_MISMATCH', message: 'Request origin does not match registered site domain' });
     }
 
-    // 5. Per-site ceiling (after auth so unknown ids never allocate buckets)
+    // 5. Per-site ceiling (after auth so unknown ids never allocate buckets).
     const siteLimit = await siteRateLimiter.check(`site:${site.id}`);
     if (!siteLimit.allowed) {
       return reject(
@@ -206,24 +240,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Effective visitor IP and headers.
-    //    Authenticated server-side integrations may report the visitor's IP and headers.
-    //    Everyone else is classified from the connection itself.
+    // 6. Effective visitor IP and allowlisted headers.
     let clientIp = transportIp;
     let headerRecord: Record<string, string> | undefined;
     if (keyed) {
       clientIp = payload.clientIp && isIP(payload.clientIp) ? payload.clientIp : '';
-      // The transport headers belong to the integration, not the visitor, so only the
-      // explicitly forwarded visitor headers are evaluated.
+      // Transport headers belong to the integration, not the visitor.
       headerRecord = payload.visitorHeaders;
     } else {
-      headerRecord = {};
+      const rawHeaders: Record<string, string> = {};
       req.headers.forEach((val, key) => {
-        headerRecord![key] = val;
+        rawHeaders[key] = val;
       });
+      headerRecord = pickForwardedHeaders((n) => readHeader(rawHeaders, n));
     }
 
-    // The event's id, used to drop a duplicate and to tell a retry from a replayed signature
+    // The event id drops duplicates and separates retries from replayed signatures.
     const headerKey = (req.headers.get('x-idempotency-key') || '').trim();
     const idempotencyKey =
       payload.idempotencyKey || (headerKey && headerKey.length <= 128 ? headerKey : undefined);
@@ -238,13 +270,10 @@ export async function POST(req: NextRequest) {
       idempotencyKey,
     };
 
-    // 7a. Queue mode (INGEST_MODE=queue): hand the job to a worker and answer 202. If the
-    //     queue is unreachable or full, the event is processed here instead of being lost.
+    // 7a. Queue mode (INGEST_MODE=queue): hand the job to a worker and answer 202.
     const queue = getQueue();
     if (queue) {
       try {
-        // Only the allowlisted headers go into Redis (never cookies or Authorization). The
-        // classifier reads nothing else, so the label is the same as in inline mode.
         const queuedHeaders = headerRecord ? pickForwardedHeaders((n) => readHeader(headerRecord, n)) : undefined;
         const queued = await queue.enqueue({ ...job, headerRecord: queuedHeaders });
         return NextResponse.json(
@@ -252,14 +281,14 @@ export async function POST(req: NextRequest) {
           { status: 202, headers: corsHeaders }
         );
       } catch (err) {
-        logger.warn('Queue unavailable; processing the event inline', {
+        logger.warn('Queue unavailable. Processing the event inline.', {
           requestId,
           error: err instanceof Error ? err.message : String(err),
         });
       }
     }
 
-    // 7b. Classify, store, judge the session and count for review (see lib/pipeline.ts)
+    // 7b. Classify, store, judge the session, and count for review.
     const processed = await processEvent(job);
     const session = processed.session;
 
@@ -271,6 +300,18 @@ export async function POST(req: NextRequest) {
       isDuplicate: processed.isDuplicate,
       durationMs: Math.round((performance.now() - startTime) * 100) / 100,
     });
+
+    // Unkeyed browser beacons receive only acknowledgement fields so callers cannot use
+    // the endpoint as a classification oracle.
+    if (!keyed) {
+      return NextResponse.json(
+        {
+          success: true,
+          eventId: processed.eventId,
+        },
+        { status: processed.isDuplicate ? 200 : 201, headers: corsHeaders }
+      );
+    }
 
     return NextResponse.json(
       {

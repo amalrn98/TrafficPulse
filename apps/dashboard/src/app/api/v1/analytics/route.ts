@@ -2,6 +2,7 @@ import { getClickHouseSink } from '@/lib/clickhouse';
 import { NextRequest, NextResponse } from 'next/server';
 import { dbStore } from '@/lib/db';
 import { authorize, audit, canSeeSite, denied } from '@/lib/access';
+import { logger } from '@/lib/logger';
 
 /** Never return key material (even hashes) to the browser. */
 function publicSite<T extends { keyHash?: string; apiKey?: string }>(site: T | null): Omit<T, 'keyHash'> | null {
@@ -10,7 +11,8 @@ function publicSite<T extends { keyHash?: string; apiKey?: string }>(site: T | n
   return rest;
 }
 
-const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$|^localhost$/;
+const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(xn--[a-z0-9-]{2,59}|[a-z]{2,63})$|^localhost$/;
+const SITE_ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -26,12 +28,15 @@ export async function GET(req: NextRequest) {
     const allSites = await dbStore.listSites(true);
     const sites = principal.siteIds === null ? allSites : allSites.filter((s) => canSeeSite(principal, s.id));
 
-    // Determine target site
+    // Determine target site.
     let targetSite = null;
     if (requestedSiteId) {
       targetSite = sites.find((s) => s.id === requestedSiteId) || (principal.siteIds === null ? await dbStore.getSiteById(requestedSiteId) : null);
+      if (!targetSite && principal.siteIds === null) {
+        return NextResponse.json({ error: 'Not Found', message: 'Unknown site' }, { status: 404 });
+      }
     } else if (sites.length > 0) {
-      // Prefer real site if available, otherwise first available
+      // Prefer a real site if available, otherwise use the first site.
       targetSite = sites.find((s) => !s.isDemo) || sites[0];
     }
 
@@ -71,7 +76,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(liveEvents);
     }
 
-    // Default: Aggregate all sections for dashboard
+    // Default: aggregate all sections for the dashboard.
     const [overview, timeseries, topActors, topEndpoints, liveEvents, integrationTiers] = await Promise.all([
       dbStore.getOverview(siteId, isDemo),
       dbStore.getTimeseries(siteId, isDemo),
@@ -93,7 +98,7 @@ export async function GET(req: NextRequest) {
       integrationTiers,
     });
   } catch (err: unknown) {
-    console.error('Analytics query error:', err instanceof Error ? err.message : String(err));
+    logger.error('Analytics query error', { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to retrieve analytics' },
       { status: 500 }
@@ -107,7 +112,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    if (!body || !body.domain) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !body.domain) {
       return NextResponse.json(
         { error: 'Missing required field: domain' },
         { status: 400 }
@@ -121,13 +126,16 @@ export async function POST(req: NextRequest) {
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : undefined;
 
     const isDemo = body.isDemo === true;
-    const site = await dbStore.getOrCreateSite(domain, name, isDemo);
-    await audit(auth.principal, 'site.create', site.id, { domain, isDemo });
+    const { site, created } = await dbStore.getOrCreateSiteWithStatus(domain, name, isDemo);
+    await audit(auth.principal, created ? 'site.create' : 'site.lookup', site.id, { domain, isDemo });
 
-    // apiKey is present only on first creation (shown once); keyHash is never returned.
-    return NextResponse.json({ success: true, site: publicSite(site) }, { status: 201 });
+    // apiKey is present only on first creation (shown once). keyHash is never returned.
+    return NextResponse.json(
+      { success: true, created, site: publicSite(site) },
+      { status: created ? 201 : 200, headers: created ? { 'Cache-Control': 'no-store' } : undefined }
+    );
   } catch (err: unknown) {
-    console.error('Site creation error:', err instanceof Error ? err.message : String(err));
+    logger.error('Site creation error', { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to register site' },
       { status: 500 }
@@ -136,14 +144,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = await authorize(req, 'data:delete', { siteId: new URL(req.url).searchParams.get('siteId') });
+  const { searchParams } = new URL(req.url);
+  const siteId = searchParams.get('siteId');
+  const auth = await authorize(req, 'data:delete', { siteId });
   if (!auth.ok) return denied(auth);
 
   try {
-    const { searchParams } = new URL(req.url);
-    const siteId = searchParams.get('siteId');
-    if (!siteId) {
-      return NextResponse.json({ error: 'Missing siteId parameter' }, { status: 400 });
+    if (!siteId || !SITE_ID_RE.test(siteId)) {
+      return NextResponse.json({ error: 'Missing or invalid siteId parameter' }, { status: 400 });
     }
 
     const res = await dbStore.deleteSiteEvents(siteId);
@@ -157,12 +165,12 @@ export async function DELETE(req: NextRequest) {
         analyticsCopyDeleted = true;
       } catch (err) {
         analyticsCopyDeleted = false;
-        console.error('ClickHouse deletion error:', err instanceof Error ? err.message : String(err));
+        logger.error('ClickHouse deletion error', { error: err instanceof Error ? err.message : String(err) });
       }
     }
     return NextResponse.json({ success: analyticsCopyDeleted !== false, deletedEvents: res.count, analyticsCopyDeleted }, { status: analyticsCopyDeleted === false ? 502 : 200 });
   } catch (err: unknown) {
-    console.error('Data deletion error:', err instanceof Error ? err.message : String(err));
+    logger.error('Data deletion error', { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to delete site events' },
       { status: 500 }

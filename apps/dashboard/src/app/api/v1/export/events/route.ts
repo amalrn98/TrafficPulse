@@ -33,19 +33,45 @@ export async function GET(req: NextRequest) {
 
   await audit(auth.principal, 'data.export', siteId, { from: from.toISOString(), to: to.toISOString(), format });
   const enc = new TextEncoder();
+  const iterator = eventPages(siteId, from, to, 1000, MAX_ROWS);
+  let headerSent = format !== 'csv';
+  let finished = false;
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        if (format === 'csv') controller.enqueue(enc.encode(CSV_HEADER + '\n'));
-        for await (const page of eventPages(siteId, from, to, 1000, MAX_ROWS)) {
-          const text = page.map((e) => (format === 'csv' ? csvLine(exportRow(e)) : JSON.stringify(exportRow(e)))).join('\n') + '\n';
-          controller.enqueue(enc.encode(text));
+    async pull(controller) {
+      if (finished || req.signal.aborted) {
+        finished = true;
+        await iterator.return?.(undefined).catch(() => {});
+        try {
+          controller.close();
+        } catch {
+          // Already closed.
         }
-        controller.close();
+        return;
+      }
+      try {
+        if (!headerSent) {
+          headerSent = true;
+          controller.enqueue(enc.encode(CSV_HEADER + '\n'));
+          return;
+        }
+        const { value: page, done } = await iterator.next();
+        if (done || req.signal.aborted) {
+          finished = true;
+          await iterator.return?.(undefined).catch(() => {});
+          controller.close();
+          return;
+        }
+        const text = page.map((e) => (format === 'csv' ? csvLine(exportRow(e)) : JSON.stringify(exportRow(e)))).join('\n') + '\n';
+        controller.enqueue(enc.encode(text));
       } catch (err) {
+        finished = true;
         logger.error('Event export failed', { siteId, error: err instanceof Error ? err.message : String(err) });
         controller.error(err);
       }
+    },
+    async cancel() {
+      finished = true;
+      await iterator.return?.(undefined).catch(() => {});
     },
   });
   const name = `trafficpulse-${siteId}-${from.toISOString().slice(0, 10)}.${format === 'csv' ? 'csv' : 'ndjson'}`;

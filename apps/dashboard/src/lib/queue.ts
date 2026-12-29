@@ -7,14 +7,14 @@ import type { IngestJob } from './pipeline';
 /**
  * Event queue on Redis Streams (DEC-036). Off by default: the ingestion route classifies
  * and stores the event inside the request (INGEST_MODE=inline). With INGEST_MODE=queue the
- * route validates, authenticates and rate-limits, pushes the job and answers 202; a worker
+ * route validates, authenticates and rate-limits, pushes the job and answers 202. A worker
  * (INGEST_WORKER=true, in any server process) does the enrichment, classification and
  * storage. That takes reverse DNS, key-directory fetches and database writes off the
  * request path.
  *
  * Delivery is at-least-once. Every job gets an idempotency key at enqueue time, so a
  * redelivery cannot create a second event and the Web Bot Auth retry check has an event id.
- * A message stays pending until the handler succeeded; then it is acknowledged and deleted,
+ * A message stays pending until the handler succeeded. Then it is acknowledged and deleted,
  * so the stream does not keep visitor data. A message that keeps failing is moved to a
  * dead-letter stream (without the address or headers) after `maxDeliveries` tries. A crash
  * or shutdown leaves messages pending, never lost, and another worker reclaims them.
@@ -91,7 +91,7 @@ export class RedisStreamQueue {
     this.client = client ?? new RespClient(options.url, { timeoutMs: 1000, connectTimeoutMs: 1000 });
   }
 
-  /** Adds a job. Throws when Redis is unreachable or the queue is full; the caller then processes inline. */
+  /** Adds a job. Throws when Redis is unreachable or the queue is full. The caller then processes inline. */
   async enqueue(job: IngestJob): Promise<{ idempotencyKey: string }> {
     const idempotencyKey = job.idempotencyKey || `q_${randomUUID()}`;
     const length = await this.length();
@@ -180,18 +180,23 @@ export class RedisStreamQueue {
   }
 
   private async handle(client: RespClient, m: { id: string; fields: Fields }, handler: (job: IngestJob) => Promise<void>): Promise<void> {
-    let job: IngestJob;
+    let parsed: unknown;
     try {
-      job = JSON.parse(m.fields.job);
+      parsed = JSON.parse(m.fields.job);
     } catch {
       await this.deadLetter(client, m.id, undefined, 'unreadable_job', 0);
       return;
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      await this.deadLetter(client, m.id, undefined, 'unreadable_job', 0);
+      return;
+    }
+    const job = parsed as IngestJob;
     try {
       await handler(job);
     } catch (err) {
-      // Left pending: reclaimed after visibilityMs, retried, then dead-lettered.
-      logger.warn('Ingest job failed; it stays pending for a retry', { id: m.id, requestId: job.requestId, error: err instanceof Error ? err.message : String(err) });
+      // Leave the message pending so another worker reclaims and retries it.
+      logger.warn('Ingest job failed. It remains pending for retry.', { id: m.id, requestId: job.requestId, error: err instanceof Error ? err.message : String(err) });
       return;
     }
     await this.finish(client, m.id);
@@ -204,16 +209,16 @@ export class RedisStreamQueue {
   }
 
   private async deadLetter(client: RespClient, id: string, job: IngestJob | undefined, reason: string, deliveries: number): Promise<void> {
-    // No address, headers or User-Agent: only what is needed to find the problem.
+    // Store only metadata needed for diagnosis. Never include IP, headers, or User-Agent.
     await client.command([
       'XADD', this.opts.deadStream, 'MAXLEN', '~', 1000, '*',
-      'reason', reason, 'deliveries', deliveries, 'siteId', job?.site.id ?? '', 'requestId', job?.requestId ?? '', 'idempotencyKey', job?.idempotencyKey ?? '', 'at', new Date().toISOString(),
+      'reason', reason, 'deliveries', deliveries, 'siteId', job?.site?.id ?? '', 'requestId', job?.requestId ?? '', 'idempotencyKey', job?.idempotencyKey ?? '', 'at', new Date().toISOString(),
     ]);
-    logger.error('Ingest job dead-lettered', { id, reason, deliveries, siteId: job?.site.id, requestId: job?.requestId });
+    logger.error('Ingest job dead-lettered', { id, reason, deliveries, siteId: job?.site?.id, requestId: job?.requestId });
     await this.finish(client, id);
   }
 
-  /** Takes over messages that were delivered but not acknowledged for visibilityMs. */
+  /** Reclaim messages that stayed pending without acknowledgement for visibilityMs. */
   private async reclaim(client: RespClient, handler: (job: IngestJob) => Promise<void>): Promise<void> {
     const pending = await client.command(['XPENDING', this.opts.stream, this.opts.group, 'IDLE', this.opts.visibilityMs, '-', '+', this.opts.batchSize]);
     if (!Array.isArray(pending) || pending.length === 0) return;
@@ -224,15 +229,16 @@ export class RedisStreamQueue {
       const deliveries = Number(entry[3]) || 0;
       const claimed = messagesOf(await client.command(['XCLAIM', this.opts.stream, this.opts.group, this.opts.consumer, this.opts.visibilityMs, id]));
       if (claimed.length === 0) {
-        // The message was deleted while pending
-        await client.command(['XACK', this.opts.stream, this.opts.group, id]);
+        // Another worker may have claimed the job first. Never XACK here.
+        logger.debug('Ingest reclaim skipped because XCLAIM returned no entry', { id });
         continue;
       }
       const m = claimed[0];
       if (deliveries >= this.opts.maxDeliveries) {
         let job: IngestJob | undefined;
         try {
-          job = JSON.parse(m.fields.job);
+          const parsed = JSON.parse(m.fields.job);
+          job = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as IngestJob) : undefined;
         } catch {
           job = undefined;
         }
@@ -244,21 +250,25 @@ export class RedisStreamQueue {
   }
 }
 
-/** The configured queue, or undefined in inline mode. */
+/** Return the configured queue, or undefined in inline mode. */
 export function queueFromEnv(env: NodeJS.ProcessEnv = process.env): RedisStreamQueue | undefined {
   if ((env.INGEST_MODE || 'inline') !== 'queue') return undefined;
   if (!env.REDIS_URL) {
-    logger.error('INGEST_MODE=queue needs REDIS_URL; processing events inline instead');
+    logger.error('INGEST_MODE=queue needs REDIS_URL. Processing events inline instead.');
     return undefined;
   }
-  const num = (v: string | undefined) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  const posInt = (v: string | undefined) => {
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  };
   return new RedisStreamQueue({
     url: env.REDIS_URL,
     stream: env.INGEST_STREAM || undefined,
-    maxLength: num(env.INGEST_QUEUE_MAX_LENGTH),
-    visibilityMs: num(env.INGEST_VISIBILITY_MS),
-    maxDeliveries: num(env.INGEST_MAX_DELIVERIES),
-    concurrency: num(env.INGEST_WORKER_CONCURRENCY),
+    maxLength: posInt(env.INGEST_QUEUE_MAX_LENGTH),
+    visibilityMs: posInt(env.INGEST_VISIBILITY_MS),
+    maxDeliveries: posInt(env.INGEST_MAX_DELIVERIES),
+    concurrency: posInt(env.INGEST_WORKER_CONCURRENCY),
   });
 }
 

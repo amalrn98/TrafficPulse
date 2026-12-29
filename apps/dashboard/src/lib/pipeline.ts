@@ -20,7 +20,7 @@ import type { ValidatedIngestEvent } from './validation';
  * The ingestion route validates and authenticates, then either calls processEvent in the
  * request (inline mode, the default) or hands the job to a queue whose worker calls it
  * (queue mode). A job carries the visitor's unmasked IP, because the network checks need
- * it; the address is masked before anything is stored.
+ * it. The address is masked before anything is stored.
  */
 export interface IngestJob {
   requestId: string;
@@ -82,7 +82,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
       : undefined,
     facts,
     // Edge fingerprints are trusted only from an authenticated integration (a CDN rule
-    // or the Cloudflare Worker sets them; the visitor cannot send an API key).
+    // or the Cloudflare Worker sets them. The visitor cannot send an API key).
     edge: keyed ? parseEdgeFromRecord(headerRecord) : undefined,
   });
   const meta = {
@@ -189,7 +189,7 @@ export async function processEvent(job: IngestJob): Promise<ProcessedEvent> {
   metricsRegistry.recordDbLatencyMs(performance.now() - dbStart);
 
   // Layer 3: put the event in its session and revise the session label.
-  // A failure here never fails ingestion; the event is already stored.
+  // A failure here never fails ingestion. The event is already stored.
   let session: SessionAttachResult | undefined;
   if (!isDuplicate) {
     try {

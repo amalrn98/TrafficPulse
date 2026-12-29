@@ -13,8 +13,8 @@ export type { ReviewKind };
  * Collects cases the classifier could not settle, for a person to label:
  *   - user_agent: a non-browser User-Agent that matched no rule and was left unknown or
  *     scored with low confidence. Browser User-Agents are never queued: thousands of
- *     people share each one, so labeling the string would label them all.
- *   - asn: a datacenter network whose requests were left unknown.
+ *     people share each one, so labelling the string would label them all.
+ *   - asn: a data centre network whose requests were left unknown.
  *   - session: a session with several requests whose label is unknown or low-confidence.
  *
  * Identifiers are counted as candidates first and only enter the queue after
@@ -22,16 +22,22 @@ export type { ReviewKind };
  * random or rotating User-Agents cannot flood the table.
  *
  * An approved identifier becomes a known fact (source "review_queue"), so layer 1
- * recognizes it next time. Every approved item, sessions included, is exported as a
- * labeled example for the decision model.
+ * recognises it next time. Every approved item, sessions included, is exported as a
+ * labelled example for the decision model.
  */
 
-export const REVIEW_MIN_COUNT = Number(process.env.REVIEW_MIN_COUNT || 5);
-export const REVIEW_QUEUE_CAP = Number(process.env.REVIEW_QUEUE_CAP || 200);
-export const REVIEW_CANDIDATE_CAP = Number(process.env.REVIEW_CANDIDATE_CAP || 1000);
+function positiveInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+export const REVIEW_MIN_COUNT = positiveInt(process.env.REVIEW_MIN_COUNT, 5);
+export const REVIEW_QUEUE_CAP = positiveInt(process.env.REVIEW_QUEUE_CAP, 200);
+export const REVIEW_CANDIDATE_CAP = positiveInt(process.env.REVIEW_CANDIDATE_CAP, 1000);
 export const REVIEW_SESSION_MIN_EVENTS = 3;
 export const REVIEW_SESSION_MAX_CONFIDENCE = 0.5;
-/** Requests at or below this confidence are "unsure" for identifier candidates. */
+/** Requests at or below this confidence are unsure for identifier candidates. */
 export const REVIEW_EVENT_MAX_CONFIDENCE = 0.6;
 export const REVIEW_SAMPLE_LIMIT = 5;
 const MAX_KEY_LENGTH = 300;
@@ -45,7 +51,7 @@ export interface ReviewCandidate {
   suggestedValue?: string;
 }
 
-/** The parts of an event kept as a review sample and as a labeled example. No IP. */
+/** The parts of an event kept as a review sample and as a labelled example. No IP. */
 export interface ReviewSample {
   eventId: string;
   timestamp: string;
@@ -98,9 +104,9 @@ export function reviewCandidates(event: Pick<StoredEvent, 'actorType' | 'confide
     out.push({ kind: 'asn', key: String(event.asn), suggestedValue: String(event.asn) });
   }
   // A fingerprint is queued under the same rule as a User-Agent (DEC-016): the request is
-  // unsure and either has a non-browser User-Agent or comes from a datacenter network.
+  // unsure and either has a non-browser User-Agent or comes from a data centre network.
   // A fingerprint shared by a whole browser family is never queued, so it cannot flood
-  // the queue. JA4 is the key; a JA3 hash is used only when no JA4 was sent.
+  // the queue. JA4 is the key. A JA3 hash is used only when no JA4 was sent.
   const fingerprint = event.ja4 || event.ja3;
   if (
     fingerprint &&
@@ -158,7 +164,7 @@ function parseSamples(raw: string | null): ReviewSample[] {
 
 /**
  * Counts an ingested event toward its review items. Called after the event and its
- * session are stored; failures are logged by the caller and never fail ingestion.
+ * session are stored. Failures are logged by the caller and never fail ingestion.
  */
 export async function recordForReview(event: StoredEvent, session?: SessionAttachResult & { eventCount?: number }): Promise<number> {
   const candidates = reviewCandidates(event, session);
@@ -168,41 +174,50 @@ export async function recordForReview(event: StoredEvent, session?: SessionAttac
   let changed = 0;
 
   for (const c of candidates) {
-    const existing = await prisma.reviewItem.findUnique({ where: { siteId_kind_key: { siteId: event.siteId, kind: c.kind, key: c.key } } });
-    if (existing) {
-      if (existing.status === 'approved' || existing.status === 'rejected') {
-        await prisma.reviewItem.update({ where: { id: existing.id }, data: { count: { increment: 1 }, lastSeen: ts } });
-        continue;
-      }
-      const count = c.kind === 'session' ? Math.max(existing.count, session?.eventCount ?? existing.count) : existing.count + 1;
-      let status = existing.status as ReviewStatus;
-      if (status === 'collecting') {
-        const queued = await prisma.reviewItem.count({ where: { siteId: event.siteId, status: 'pending' } });
-        status = nextStatus(status, count, c.kind, queued);
-      }
-      const samples = parseSamples(existing.samples);
-      if (samples.length < REVIEW_SAMPLE_LIMIT) samples.push(sample);
-      await prisma.reviewItem.update({
-        where: { id: existing.id },
-        data: {
-          count,
-          lastSeen: ts,
-          status,
-          currentLabel: c.kind === 'session' ? session?.actorType ?? event.actorType : event.actorType,
-          confidence: c.kind === 'session' ? session?.confidence ?? event.confidence : event.confidence,
-          samples: JSON.stringify(samples),
-        },
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.reviewItem.findUnique({
+        where: { siteId_kind_key: { siteId: event.siteId, kind: c.kind, key: c.key } },
       });
-      changed++;
-      continue;
-    }
+      if (existing) {
+        if (existing.status === 'approved' || existing.status === 'rejected') {
+          await tx.reviewItem.update({
+            where: { id: existing.id },
+            data: { count: { increment: 1 }, lastSeen: ts },
+          });
+          return false;
+        }
+        const count =
+          c.kind === 'session'
+            ? Math.max(existing.count, session?.eventCount ?? existing.count)
+            : existing.count + 1;
+        let status = existing.status as ReviewStatus;
+        if (status === 'collecting') {
+          const queued = await tx.reviewItem.count({ where: { siteId: event.siteId, status: 'pending' } });
+          status = nextStatus(status, count, c.kind, queued);
+        }
+        const samples = parseSamples(existing.samples);
+        if (samples.length < REVIEW_SAMPLE_LIMIT) samples.push(sample);
+        await tx.reviewItem.update({
+          where: { id: existing.id },
+          data: {
+            count: c.kind === 'session' ? count : { increment: 1 },
+            lastSeen: ts,
+            status,
+            currentLabel: c.kind === 'session' ? session?.actorType ?? event.actorType : event.actorType,
+            confidence: c.kind === 'session' ? session?.confidence ?? event.confidence : event.confidence,
+            samples: JSON.stringify(samples),
+          },
+        });
+        return true;
+      }
 
-    const candidates = await prisma.reviewItem.count({ where: { siteId: event.siteId, status: { in: ['collecting', 'pending'] } } });
-    if (candidates >= REVIEW_CANDIDATE_CAP) continue;
-    const count = c.kind === 'session' ? session?.eventCount ?? 1 : 1;
-    const queued = await prisma.reviewItem.count({ where: { siteId: event.siteId, status: 'pending' } });
-    try {
-      await prisma.reviewItem.create({
+      const totalCandidates = await tx.reviewItem.count({
+        where: { siteId: event.siteId, status: { in: ['collecting', 'pending'] } },
+      });
+      if (totalCandidates >= REVIEW_CANDIDATE_CAP) return false;
+      const count = c.kind === 'session' ? session?.eventCount ?? 1 : 1;
+      const queued = await tx.reviewItem.count({ where: { siteId: event.siteId, status: 'pending' } });
+      await tx.reviewItem.create({
         data: {
           siteId: event.siteId,
           kind: c.kind,
@@ -218,11 +233,12 @@ export async function recordForReview(event: StoredEvent, session?: SessionAttac
           isDemo: event.isDemo,
         },
       });
-      changed++;
-    } catch (err) {
-      // A concurrent request created the same item first.
-      if ((err as { code?: string })?.code !== 'P2002') throw err;
-    }
+      return true;
+    }).catch((err: unknown) => {
+      if ((err as { code?: string })?.code === 'P2002') return false;
+      throw err;
+    });
+    if (updated) changed++;
   }
   return changed;
 }
@@ -284,8 +300,8 @@ export async function getReviewSummary(siteId: string | undefined, isDemo: boole
 }
 
 /**
- * One labeled example per approved item, for training and testing the decision model.
- * The samples carry the request features and the classifier's answer at the time; the
+ * One labelled example per approved item, for training and testing the decision model.
+ * The samples carry the request features and the classifier's answer at the time. The
  * label is the reviewer's.
  */
 export function toLabeledExample(v: ReviewItemView): Record<string, unknown> {
@@ -321,64 +337,86 @@ export type DecisionResult =
 /**
  * Applies a reviewer's decision. Approving a User-Agent or network writes a known fact
  * (validated by parseKnownFact, the same check as the admin API), so the next request is
- * labeled on the fast path. Sessions are labels only.
+ * labelled on the fast path. Sessions are labels only.
  */
 export async function decideReviewItem(id: string, d: ReviewDecision, deps: { reloadFacts: () => Promise<void> }): Promise<DecisionResult> {
-  const item = await prisma.reviewItem.findUnique({ where: { id } });
-  if (!item) return { ok: false, status: 404, error: 'Not found' };
+  if (d.action !== 'approve' && d.action !== 'reject') {
+    return { ok: false, status: 400, error: 'action must be approve or reject' };
+  }
   const note = typeof d.note === 'string' ? d.note.slice(0, 500) : undefined;
 
-  if (d.action === 'reject') {
-    const updated = await prisma.reviewItem.update({
-      where: { id },
-      data: { status: 'rejected', labelActorType: null, labelActorName: null, labelActorFamily: null, labelIntent: null, reviewedAt: new Date(), note: note ?? item.note },
-    });
-    return { ok: true, item: toView(updated) };
-  }
-  if (d.action !== 'approve') return { ok: false, status: 400, error: 'action must be approve or reject' };
-
-  const actorType = String(d.actorType || '');
-  if (!(ACTOR_TYPES_FOR_REVIEW as readonly string[]).includes(actorType)) {
-    return { ok: false, status: 400, error: `actorType must be one of ${ACTOR_TYPES_FOR_REVIEW.join(', ')}` };
-  }
-  const data: Record<string, unknown> = { actorType, actorName: String(d.actorName || '').trim() };
-  if (d.actorFamily) data.actorFamily = d.actorFamily;
-  if (d.intent) data.intent = d.intent;
-
-  let knownFact: { id: string; kind: string; value: string } | undefined;
-  if (item.kind === 'user_agent' || item.kind === 'asn' || item.kind === 'tls_fingerprint') {
-    const kind = item.kind === 'asn' ? 'asn' : item.kind === 'tls_fingerprint' ? 'tls_fingerprint' : 'user_agent_token';
-    const value = item.kind === 'asn' || item.kind === 'tls_fingerprint' ? item.key : String(d.factValue || item.suggestedValue || '').trim();
-    if (item.kind === 'user_agent' && (!value || !item.key.toLowerCase().includes(value.toLowerCase()))) {
-      return { ok: false, status: 400, error: 'factValue must be a token that appears in the User-Agent' };
+  let data: Record<string, unknown> | undefined;
+  let actorType = '';
+  if (d.action === 'approve') {
+    actorType = String(d.actorType || '');
+    if (!(ACTOR_TYPES_FOR_REVIEW as readonly string[]).includes(actorType)) {
+      return { ok: false, status: 400, error: `actorType must be one of ${ACTOR_TYPES_FOR_REVIEW.join(', ')}` };
     }
-    const parsed = parseKnownFact({ kind, value, data, source: 'review_queue' });
-    if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
-    const fact = await prisma.knownFact.upsert({
-      where: { kind_value: { kind, value: parsed.key } },
-      create: { kind, value: parsed.key, data: JSON.stringify(data), source: 'review_queue', enabled: true },
-      update: { data: JSON.stringify(data), source: 'review_queue', enabled: true },
-    });
-    knownFact = { id: fact.id, kind, value: parsed.key };
-  } else {
-    // Sessions become labels only; check the label the same way a fact would be checked.
-    const parsed = parseKnownFact({ kind: 'user_agent_token', value: 'session-label', data, source: 'review_queue' });
-    if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
+    data = { actorType, actorName: String(d.actorName || '').trim() };
+    if (d.actorFamily) data.actorFamily = d.actorFamily;
+    if (d.intent) data.intent = d.intent;
   }
 
-  const updated = await prisma.reviewItem.update({
-    where: { id },
-    data: {
-      status: 'approved',
-      labelActorType: actorType,
-      labelActorName: data.actorName as string,
-      labelActorFamily: (d.actorFamily as string) || null,
-      labelIntent: (d.intent as string) || null,
-      knownFactId: knownFact?.id ?? item.knownFactId,
-      reviewedAt: new Date(),
-      note: note ?? item.note,
-    },
+  const txResult = await prisma.$transaction(async (tx): Promise<DecisionResult> => {
+    const item = await tx.reviewItem.findUnique({ where: { id } });
+    if (!item) return { ok: false, status: 404, error: 'Not found' };
+    if (item.status !== 'pending' && item.status !== 'collecting') {
+      return { ok: false, status: 409, error: `Review item is already ${item.status}` };
+    }
+
+    if (d.action === 'reject') {
+      const updated = await tx.reviewItem.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          labelActorType: null,
+          labelActorName: null,
+          labelActorFamily: null,
+          labelIntent: null,
+          reviewedAt: new Date(),
+          note: note ?? item.note,
+        },
+      });
+      return { ok: true, item: toView(updated) };
+    }
+
+    let knownFact: { id: string; kind: string; value: string } | undefined;
+    if (item.kind === 'user_agent' || item.kind === 'asn' || item.kind === 'tls_fingerprint') {
+      const kind = item.kind === 'asn' ? 'asn' : item.kind === 'tls_fingerprint' ? 'tls_fingerprint' : 'user_agent_token';
+      const value = item.kind === 'asn' || item.kind === 'tls_fingerprint' ? item.key : String(d.factValue || item.suggestedValue || '').trim();
+      if (item.kind === 'user_agent' && (!value || !item.key.toLowerCase().includes(value.toLowerCase()))) {
+        return { ok: false, status: 400, error: 'factValue must be a token that appears in the User-Agent' };
+      }
+      const parsed = parseKnownFact({ kind, value, data: data!, source: 'review_queue' });
+      if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
+      const fact = await tx.knownFact.upsert({
+        where: { kind_value: { kind, value: parsed.key } },
+        create: { kind, value: parsed.key, data: JSON.stringify(data!), source: 'review_queue', enabled: true },
+        update: { data: JSON.stringify(data!), source: 'review_queue', enabled: true },
+      });
+      knownFact = { id: fact.id, kind, value: parsed.key };
+    } else {
+      // Sessions become labels only. Validate the label with parseKnownFact.
+      const parsed = parseKnownFact({ kind: 'user_agent_token', value: 'session-label', data: data!, source: 'review_queue' });
+      if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
+    }
+
+    const updated = await tx.reviewItem.update({
+      where: { id },
+      data: {
+        status: 'approved',
+        labelActorType: actorType,
+        labelActorName: data!.actorName as string,
+        labelActorFamily: (d.actorFamily as string) || null,
+        labelIntent: (d.intent as string) || null,
+        knownFactId: knownFact?.id ?? item.knownFactId,
+        reviewedAt: new Date(),
+        note: note ?? item.note,
+      },
+    });
+    return { ok: true, item: toView(updated), knownFact };
   });
-  if (knownFact) await deps.reloadFacts();
-  return { ok: true, item: toView(updated), knownFact };
+
+  if (txResult.ok && txResult.knownFact) await deps.reloadFacts();
+  return txResult;
 }

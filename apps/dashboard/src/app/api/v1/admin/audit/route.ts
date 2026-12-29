@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorize, denied } from '@/lib/access';
+import { logger } from '@/lib/logger';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +10,13 @@ export async function GET(req: NextRequest) {
   const auth = await authorize(req, 'audit:read');
   if (!auth.ok) return denied(auth);
   const sp = new URL(req.url).searchParams;
-  const limit = Math.min(500, Math.max(1, Number(sp.get('limit') || 100) || 100));
+  const rawLimit = sp.get('limit');
+  let limit = 100;
+  if (rawLimit !== null && rawLimit !== '') {
+    if (!/^\d+$/.test(rawLimit)) return NextResponse.json({ error: 'limit must be an integer between 1 and 500' }, { status: 400 });
+    limit = Number(rawLimit);
+    if (limit < 1 || limit > 500) return NextResponse.json({ error: 'limit must be an integer between 1 and 500' }, { status: 400 });
+  }
   const where: Record<string, unknown> = {};
   const action = sp.get('action');
   if (action) where.action = action.slice(0, 80);
@@ -21,10 +28,15 @@ export async function GET(req: NextRequest) {
     if (Number.isNaN(d.getTime())) return NextResponse.json({ error: 'before must be an ISO time' }, { status: 400 });
     where.at = { lt: d };
   }
-  const rows = await prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, take: limit });
-  return NextResponse.json({
-    entries: rows.map((r) => ({ ...r, detail: r.detail ? safe(r.detail) : null })),
-  });
+  try {
+    const rows = await prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, take: limit });
+    return NextResponse.json({
+      entries: rows.map((r) => ({ ...r, detail: r.detail ? safe(r.detail) : null })),
+    });
+  } catch (err) {
+    logger.error('Audit log list failed', { error: err instanceof Error ? err.message : String(err) });
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+  }
 }
 
 function safe(s: string): unknown {

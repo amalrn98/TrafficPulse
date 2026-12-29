@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { gunzipSync } from 'zlib';
@@ -9,25 +10,26 @@ import { RedisNonceStore } from './redis-nonce-store';
 /**
  * Server-side lookups that run before classification (Layer 2 inputs):
  *   - ASN and network type from the offline iptoasn.com table
- *   - forward-confirmed reverse DNS for crawlers that publish it
- *   - referral source (AI answer, search, social, other, direct)
- *   - Web Bot Auth signatures, for Signature-Agent origins in the known facts
- * None of these block on the network for long: the ASN table is in memory, and reverse
- * DNS has a short timeout and a cache.
+ *   - forward-confirmed reverse DNS for supported crawlers
+ *   - referral source (AI answer, search, social, other, or direct)
+ *   - Web Bot Auth signatures for Signature-Agent origins in known facts
  */
 
 const ASN_DB_PATH = resolve(process.env.ASN_DB_PATH || 'data/asn/ip2asn-combined.tsv.gz');
 const ASN_DB_URL = process.env.ASN_DB_URL || 'https://iptoasn.com/data/ip2asn-combined.tsv.gz';
 const ASN_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const ASN_RETRY_INTERVAL_MS = 10 * 60 * 1000;
+const MAX_ASN_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_ASN_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 
 class AsnHolder {
   private db: AsnDatabase | null = null;
   private loadedMtime = 0;
   private lastCheck = 0;
+  private lastDownloadAttempt = 0;
   private loading = false;
-  private downloadAttempted = false;
 
-  /** Returns the loaded table, or null while it is missing or still loading. */
+  /** Return the loaded table, or null while missing or still loading. */
   get(): AsnDatabase | null {
     const now = Date.now();
     if (!this.loading && now - this.lastCheck > (this.db ? ASN_CHECK_INTERVAL_MS : 30_000)) {
@@ -56,29 +58,57 @@ class AsnHolder {
       this.loadedMtime = mtime;
       logger.info('ASN table loaded', { path: ASN_DB_PATH, ranges: db.size, ms: Date.now() - started });
     } else {
-      logger.warn('ASN table could not be read; datacenter detection is off', { path: ASN_DB_PATH });
+      logger.warn('ASN table could not be read. Data centre detection is off.', { path: ASN_DB_PATH });
     }
   }
 
   private shouldDownload(): boolean {
-    if (this.downloadAttempted) return false;
+    if (Date.now() - this.lastDownloadAttempt < ASN_RETRY_INTERVAL_MS) return false;
     if (process.env.NODE_ENV === 'test') return false;
     return (process.env.ASN_DB_AUTO_DOWNLOAD ?? 'true') !== 'false';
   }
 
   private async download(): Promise<void> {
-    this.downloadAttempted = true;
+    this.lastDownloadAttempt = Date.now();
     try {
-      logger.info('Downloading ASN table (first start)', { url: ASN_DB_URL });
-      const res = await fetch(ASN_DB_URL, { signal: AbortSignal.timeout(60_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const gz = Buffer.from(await res.arrayBuffer());
-      gunzipSync(gz); // validate before writing
+      const parsed = new URL(ASN_DB_URL);
+      const allowHttp = process.env.NODE_ENV !== 'production' || process.env.ASN_DB_ALLOW_HTTP === 'true';
+      if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && allowHttp)) {
+        throw new Error('ASN_DB_URL must use https');
+      }
+      logger.info('Downloading ASN table', { url: parsed.toString() });
+      const res = await fetch(parsed.toString(), { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const len = Number(res.headers.get('content-length') || 0);
+      if (len > MAX_ASN_DOWNLOAD_BYTES) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error('ASN download exceeds size limit');
+      }
+      if (!res.body) throw new Error('empty ASN download body');
+      const reader = res.body.getReader();
+      const chunks: Buffer[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_ASN_DOWNLOAD_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error('ASN download exceeds size limit');
+        }
+        chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+      const gz = Buffer.concat(chunks);
+      gunzipSync(gz, { maxOutputLength: MAX_ASN_UNCOMPRESSED_BYTES });
       mkdirSync(dirname(ASN_DB_PATH), { recursive: true });
-      writeFileSync(`${ASN_DB_PATH}.tmp`, gz);
-      renameSync(`${ASN_DB_PATH}.tmp`, ASN_DB_PATH);
+      const tmp = `${ASN_DB_PATH}.${process.pid}.${randomUUID()}.tmp`;
+      writeFileSync(tmp, gz);
+      renameSync(tmp, ASN_DB_PATH);
     } catch (err) {
-      logger.warn('ASN table download failed; datacenter detection is off until the file is present', {
+      logger.warn('ASN table download failed. Data centre detection stays off until retry or manual refresh.', {
         error: err instanceof Error ? err.message : String(err),
         hint: 'Run: node scripts/refresh-asn-db.mjs',
       });
@@ -95,7 +125,7 @@ export const webBotAuthVerifier =
   new WebBotAuthVerifier({
     timeoutMs: Number(process.env.WEB_BOT_AUTH_TIMEOUT_MS || 3000),
     nonceCapacity: Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000),
-    // With REDIS_URL set, nonces are shared between instances (DEC-035); set
+    // With REDIS_URL set, nonces are shared between instances (DEC-035). Set
     // WEB_BOT_AUTH_NONCE_STORE=memory to keep them per process anyway.
     nonceStore:
       process.env.REDIS_URL && process.env.WEB_BOT_AUTH_NONCE_STORE !== 'memory' && Number(process.env.WEB_BOT_AUTH_NONCE_CAPACITY ?? 10000) > 0
@@ -124,7 +154,7 @@ export async function enrichRequest(args: {
   appPackage?: string;
   /**
    * Visitor headers forwarded by a server-side integration, with the host the visitor
-   * requested. Only these can carry a Web Bot Auth signature; headers of the browser
+   * requested. Only these can carry a Web Bot Auth signature. Headers of the browser
    * sensor's own request belong to the sensor, not the visitor.
    */
   signed?: { headers?: Record<string, string>; authority?: string; method?: string; path?: string; atMs?: number; eventId?: string };
