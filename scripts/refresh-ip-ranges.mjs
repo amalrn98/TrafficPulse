@@ -13,18 +13,24 @@
  *   - Total CIDR count per vendor must not shrink by more than 50% in one refresh.
  */
 
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { randomUUID } from 'crypto';
+import { isIPv4, isIPv6 } from 'net';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_PATH = join(__dirname, '..', 'packages', 'classifier', 'data', 'ip-ranges.json');
 
-const IPV4_CIDR = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\/([0-9]|[1-2][0-9]|3[0-2])$/;
-const IPV6_CIDR = /^[0-9a-fA-F:]+\/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8])$/;
-
 function isValidCidr(cidr) {
-  return IPV4_CIDR.test(cidr) || IPV6_CIDR.test(cidr);
+  if (typeof cidr !== 'string') return false;
+  const parts = cidr.split('/');
+  if (parts.length !== 2 || !/^\d{1,3}$/.test(parts[1])) return false;
+  const [ip, prefixRaw] = parts;
+  const prefix = Number(prefixRaw);
+  if (isIPv4(ip)) return prefix >= 0 && prefix <= 32;
+  if (isIPv6(ip)) return prefix >= 0 && prefix <= 128;
+  return false;
 }
 
 function validateCidrs(vendorName, cidrs, previousCount) {
@@ -62,9 +68,9 @@ async function fetchJson(url, vendorName) {
 }
 
 /**
- * Official range files per vendor. A vendor with more than one file keeps each file as a
+ * Official range files per vendor. If a vendor has more than one file, each file is stored as a
  * named list under `lists` in the data file, and `cidrs` is the union of those lists.
- * A vendor with one file keeps only `cidrs`.
+ * If a vendor has one file, only `cidrs` is stored.
  */
 const SOURCES = {
   OpenAI: [
@@ -89,22 +95,36 @@ function extractCidrs(data) {
 
 const union = (lists) => [...new Set(Object.values(lists).flatMap((l) => l.cidrs))];
 
+function writeAtomic(filePath, content) {
+  const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, content, 'utf-8');
+    renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    } catch {
+      // Ignore cleanup errors after write failure.
+    }
+    throw err;
+  }
+}
+
 async function main() {
   const existing = JSON.parse(readFileSync(DATA_PATH, 'utf-8'));
   const fetchedAt = new Date().toISOString().slice(0, 10);
   let anyUpdated = false;
 
   for (const [vendorName, sources] of Object.entries(SOURCES)) {
-    const vendor = existing.vendors[vendorName];
+    const vendor = existing.vendors[vendorName] ?? (existing.vendors[vendorName] = { cidrs: [] });
     const multi = sources.length > 1;
     const results = [];
     for (const src of sources) {
       const data = await fetchJson(src.url, `${vendorName}/${src.name}`);
       const cidrs = data ? extractCidrs(data) : [];
       if (cidrs.length === 0) continue;
-      // A list's previous size, or the vendor's old single list when the lists do not exist yet.
-      // A list with no earlier version has no size to shrink from. A vendor that so far had one file
-      // (and no `lists`) uses that file's size for its first list only.
+      // Use the previous size of the list, or the old single list size when lists do not exist yet.
+      // Lists with no earlier version have no baseline to shrink from.
       const prev = vendor.lists ? vendor.lists[src.name]?.cidrs?.length || 0 : multi && src !== sources[0] ? 0 : vendor.cidrs?.length || 0;
       validateCidrs(`${vendorName}/${src.name}`, cidrs, prev);
       results.push({ src, cidrs });
@@ -117,7 +137,7 @@ async function main() {
         vendor.lists[src.name] = { sourceUrl: src.url, fetchedAt, cidrs };
         console.log(`[ok] ${vendorName}/${src.name}: ${cidrs.length} CIDRs`);
       }
-      // Lists that did not refresh keep their old content, so the union never loses a list.
+      // Lists that did not refresh keep their old content so the union never loses a list.
       vendor.cidrs = union(vendor.lists);
       vendor.fetchedAt = fetchedAt;
     } else {
@@ -128,15 +148,14 @@ async function main() {
     anyUpdated = true;
   }
 
-  if (failures.length) {
-    // Exit non-zero so the workflow fails visibly instead of leaving stale data unnoticed.
-    console.error(`[error] Not refreshed: ${failures.join(', ')}`);
-    if (anyUpdated) writeFileSync(DATA_PATH, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+  if (failures.length > 0) {
+    // Abort the write so partial refreshes never overwrite the committed file.
+    console.error(`[error] Not refreshed: ${failures.join(', ')}. Aborting write.`);
     process.exit(1);
   }
 
   if (anyUpdated) {
-    writeFileSync(DATA_PATH, JSON.stringify(existing, null, 2) + '\n', 'utf-8');
+    writeAtomic(DATA_PATH, JSON.stringify(existing, null, 2) + '\n');
     console.log(`[ok] Written to ${DATA_PATH}`);
   } else {
     console.log('[info] No updates applied.');

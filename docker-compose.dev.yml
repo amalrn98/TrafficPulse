@@ -3,13 +3,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        PRISMA_SCHEMA: prisma/schema.prisma
     container_name: trafficpulse-dev
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     environment:
       - NODE_ENV=development
       - PORT=3000
-      - DATABASE_URL=file:./dev.db
+      - DATABASE_URL=file:./apps/dashboard/prisma/dev.db
     volumes:
       - ./apps/dashboard/prisma:/app/apps/dashboard/prisma
-

@@ -10,20 +10,24 @@ metadata:
   namespace: trafficpulse
   labels:
     app: trafficpulse
+    component: web
 spec:
   replicas: 2
   selector:
     matchLabels:
       app: trafficpulse
+      component: web
   template:
     metadata:
       labels:
         app: trafficpulse
+        component: web
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/path: "/api/metrics"
         prometheus.io/port: "3000"
     spec:
+      automountServiceAccountToken: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -40,6 +44,13 @@ spec:
           envFrom:
             - secretRef:
                 name: trafficpulse-env
+          env:
+            - name: ASN_DB_PATH
+              value: /tmp/trafficpulse/ip2asn-combined.tsv.gz
+            - name: EXPORT_WORKER
+              value: "false"
+            - name: ALERT_WORKER
+              value: "false"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -72,6 +83,83 @@ spec:
         - name: tmp-dir
           emptyDir: {}
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trafficpulse-worker
+  namespace: trafficpulse
+  labels:
+    app: trafficpulse
+    component: worker
+spec:
+  # Keep background export and alert workers at one replica to avoid duplicate runs.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trafficpulse
+      component: worker
+  template:
+    metadata:
+      labels:
+        app: trafficpulse
+        component: worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+      containers:
+        - name: trafficpulse-worker
+          image: ghcr.io/amalrn98/trafficpulse:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: trafficpulse-env
+          env:
+            - name: ASN_DB_PATH
+              value: /tmp/trafficpulse/ip2asn-combined.tsv.gz
+            - name: EXPORT_WORKER
+              value: "true"
+            - name: ALERT_WORKER
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /api/health/liveness
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 15
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -80,6 +168,7 @@ metadata:
 spec:
   selector:
     app: trafficpulse
+    component: web
   ports:
     - protocol: TCP
       port: 80
@@ -116,6 +205,7 @@ spec:
   selector:
     matchLabels:
       app: trafficpulse
+      component: web
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -126,15 +216,19 @@ spec:
   podSelector:
     matchLabels:
       app: trafficpulse
+      component: web
   policyTypes:
     - Ingress
   ingress:
-    # Restrict `from` to your ingress controller's namespace/pods. Without a `from` clause every
-    # source is allowed. Adjust the label below to match your cluster.
+    # Restrict traffic to your ingress controller and monitoring namespaces.
+    # Update the namespace labels below to match your cluster.
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
       ports:
         - protocol: TCP
           port: 3000
