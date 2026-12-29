@@ -116,7 +116,7 @@ A full audit upgraded all compatible major dependencies, hardened runtime defaul
 
 ### Major changes in this pass
 
-- API keys fail closed when `API_KEY_SALT` is unset in production. New keys use random per-key `scrypt` salts (`scrypt$<salt>$<hash>`). Cache keys store SHA-256 digests only.
+- API keys fail closed when `API_KEY_SALT` is unset in production. New keys use random per-key `scrypt` salts (`scrypt$<salt>$<hash>`). In-memory cache keys use per-process random-keyed HMAC-SHA256 digests only.
 - `POST /api/v1/events` returns only `{ success, eventId }` to unkeyed browser beacons and keeps full classification fields for keyed callers.
 - `apps/dashboard/public/trafficpulse.js` now builds directly from `packages/tracker/src/index.ts` via `esbuild` (`10,269` bytes raw, `3,555` bytes gzipped).
 - Web Bot Auth fails closed on nonce-store errors (`status: 'error'`, `reason: 'nonce_store_error'`). Nonce remains optional per RFC 9421.

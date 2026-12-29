@@ -283,7 +283,8 @@ interface CachedEntry<T> {
 const SITE_CACHE_TTL_MS = 60 * 1000;
 
 export class TrafficPulseDb {
-  // Maps sha256(apiKey) to the stored keyHash (never stores plaintext keys).
+  // Maps HMAC-SHA256(processKey, apiKey) to the stored keyHash (never stores plaintext keys).
+  private static readonly cacheHmacKey = crypto.randomBytes(32);
   private static derivedKeyCache = new Map<string, string>();
   private static readonly SCRYPT_SALT_FALLBACK = 'trafficpulse-kdf-salt-v1';
   private static readonly PER_KEY_PREFIX = 'scrypt$';
@@ -300,7 +301,7 @@ export class TrafficPulseDb {
   }
 
   private static cacheKeyFor(apiKey: string): string {
-    return crypto.createHash('sha256').update(apiKey.trim(), 'utf8').digest('hex');
+    return crypto.createHmac('sha256', TrafficPulseDb.cacheHmacKey).update(apiKey.trim(), 'utf8').digest('hex');
   }
 
   private static rememberDerivation(cacheKey: string, storedHash: string): void {

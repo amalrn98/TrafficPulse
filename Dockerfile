@@ -1,6 +1,6 @@
 # Multi-stage production Dockerfile pinned to Node 22 LTS
 FROM node:22.24.0-alpine AS base
-RUN apk add --no-cache libc6-compat openssl
+RUN apk upgrade --no-cache && apk add --no-cache libc6-compat openssl
 
 # Stage 1: Install dependencies with lockfile
 FROM base AS deps
