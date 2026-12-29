@@ -17,21 +17,25 @@ interface Env {
 }
 
 export default {
-  fetch: trafficPulseWorker(
-    async (request: Request, env: Env, ctx: ExecutionContext): Promise<Response> => {
-      // Your existing worker handler goes here.
-      // The classification is available via request.headers:
-      //   X-TrafficPulse-ActorType
-      //   X-TrafficPulse-Verification
-      //   X-TrafficPulse-Category (legacy)
-      return new Response('Hello from Cloudflare Worker with TrafficPulse', {
-        headers: { 'Content-Type': 'text/plain' },
-      });
-    },
-    {
-      siteId: 'YOUR_SITE_ID', // Replace with env.TRAFFICPULSE_SITE_ID in production
-      apiKey: 'YOUR_API_KEY',
-      apiHost: 'https://analytics.yourcompany.com',
-    }
-  ),
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const wrapped = trafficPulseWorker(
+      async (): Promise<Response> => {
+        // Put your existing worker handler here.
+        // The middleware adds classification headers to the HTTP response:
+        //   X-TrafficPulse-ActorType
+        //   X-TrafficPulse-Verification
+        //   X-TrafficPulse-Bot (when a bot identifier matches)
+        //   X-TrafficPulse-Category (legacy)
+        return new Response('Hello from Cloudflare Worker with TrafficPulse', {
+          headers: { 'Content-Type': 'text/plain' },
+        });
+      },
+      {
+        siteId: env.TRAFFICPULSE_SITE_ID,
+        apiKey: env.TRAFFICPULSE_API_KEY,
+        apiHost: env.TRAFFICPULSE_API_HOST,
+      }
+    );
+    return wrapped(request, env, ctx);
+  },
 };

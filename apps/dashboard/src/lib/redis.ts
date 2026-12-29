@@ -22,12 +22,13 @@ export type RespValue = string | number | null | RespError | RespValue[];
 /** Largest bulk string or array accepted from the server (guards memory on a bad stream). */
 const MAX_BULK_BYTES = 64 * 1024 * 1024;
 const MAX_ARRAY_LENGTH = 1_000_000;
+const MAX_LINE_BYTES = 64 * 1024;
 
 export class RespProtocolError extends Error {}
 
 /**
- * Incremental RESP2 parser. push() takes bytes as they arrive (split anywhere) and returns
- * the replies completed so far, in order.
+ * Incremental RESP2 parser. push() consumes bytes split at any boundary and
+ * returns completed replies in order.
  */
 export class RespParser {
   private buf: Buffer = Buffer.alloc(0);
@@ -55,7 +56,15 @@ export class RespParser {
     if (offset >= this.buf.length) return null;
     const type = String.fromCharCode(this.buf[offset]);
     const end = this.buf.indexOf('\r\n', offset + 1, 'latin1');
-    if (end < 0) return null;
+    if (end < 0) {
+      if (this.buf.length - offset > MAX_LINE_BYTES) {
+        throw new RespProtocolError('RESP line exceeds maximum length');
+      }
+      return null;
+    }
+    if (end - offset > MAX_LINE_BYTES) {
+      throw new RespProtocolError('RESP line exceeds maximum length');
+    }
     const line = this.buf.toString('utf8', offset + 1, end);
     const afterLine = end + 2;
     switch (type) {
@@ -73,6 +82,9 @@ export class RespParser {
         if (!Number.isInteger(len) || len < -1 || len > MAX_BULK_BYTES) throw new RespProtocolError(`bad bulk length: ${line.slice(0, 40)}`);
         if (len === -1) return { value: null, next: afterLine };
         if (this.buf.length < afterLine + len + 2) return null;
+        if (this.buf[afterLine + len] !== 0x0d || this.buf[afterLine + len + 1] !== 0x0a) {
+          throw new RespProtocolError('bulk string missing trailing CRLF');
+        }
         return { value: this.buf.toString('utf8', afterLine, afterLine + len), next: afterLine + len + 2 };
       }
       case '*': {
@@ -130,14 +142,14 @@ export class RespClient {
     this.connectTimeoutMs = options.connectTimeoutMs ?? 1000;
   }
 
-  /** Sends one command and resolves with its reply. Rejects with RespError on an error reply. */
+  /** Send one command and resolve with its reply. Reject with RespError on an error reply. */
   async command(args: Array<string | number>, timeoutMs: number = this.timeoutMs): Promise<RespValue> {
     await this.connect();
     const socket = this.socket;
     if (!socket) throw new Error('redis: not connected');
     return new Promise<RespValue>((resolve, reject) => {
       const timer = setTimeout(() => {
-        // A late reply would be matched to the wrong command, so drop the connection.
+        // Drop the connection so a late reply cannot match a different command.
         this.reset(new Error('redis: command timed out'));
       }, timeoutMs);
       this.pending.push({ resolve, reject, timer });
@@ -167,14 +179,21 @@ export class RespClient {
         reject(new Error('redis: invalid URL'));
         return;
       }
+      if (parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') {
+        reject(new Error('redis: URL must use redis: or rediss:'));
+        return;
+      }
       const isTls = parsed.protocol === 'rediss:';
       const host = parsed.hostname || '127.0.0.1';
+      const cleanHost = host.replace(/^\[|\]$/g, '');
       const port = parsed.port ? parseInt(parsed.port, 10) : 6379;
       const password = parsed.password ? decodeURIComponent(parsed.password) : '';
       const username = parsed.username ? decodeURIComponent(parsed.username) : '';
       const db = parsed.pathname && parsed.pathname.length > 1 ? parseInt(parsed.pathname.slice(1), 10) : 0;
 
-      const socket = isTls ? tls.connect({ host, port, servername: host }) : net.createConnection({ host, port });
+      const socket = isTls
+        ? tls.connect({ host: cleanHost, port, servername: net.isIP(cleanHost) ? undefined : cleanHost })
+        : net.createConnection({ host: cleanHost, port });
       const connectTimer = setTimeout(() => {
         socket.destroy();
         fail(new Error('redis: connect timed out'));
@@ -196,13 +215,15 @@ export class RespClient {
       socket.on('error', fail);
       socket.on('close', () => fail(new Error('redis: connection closed')));
       socket.once(isTls ? 'secureConnect' : 'connect', () => {
-        this.socket = socket;
         this.parser = new RespParser();
         const setup: Array<Promise<RespValue>> = [];
         const send = (args: Array<string | number>) => {
           setup.push(
             new Promise<RespValue>((res, rej) => {
-              const timer = setTimeout(() => this.reset(new Error('redis: setup timed out')), this.connectTimeoutMs);
+              const timer = setTimeout(() => {
+                socket.destroy();
+                this.reset(new Error('redis: setup timed out'));
+              }, this.connectTimeoutMs);
               this.pending.push({ resolve: res, reject: rej, timer });
               socket.write(encodeCommand(args));
             })
@@ -211,8 +232,14 @@ export class RespClient {
         if (password) send(username ? ['AUTH', username, password] : ['AUTH', password]);
         if (db > 0 && !Number.isNaN(db)) send(['SELECT', db]);
         Promise.all(setup).then(
-          () => settle(),
-          (e) => fail(e instanceof Error ? e : new Error(String(e)))
+          () => {
+            this.socket = socket;
+            settle();
+          },
+          (e) => {
+            socket.destroy();
+            fail(e instanceof Error ? e : new Error(String(e)));
+          }
         );
       });
     });

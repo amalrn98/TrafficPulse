@@ -4,10 +4,10 @@ import type { ProcessedEvent } from './pipeline';
 /**
  * Optional analytics sink: a copy of each stored event goes to ClickHouse over its HTTP
  * interface (INSERT ... FORMAT JSONEachRow) (DEC-037). The dashboard still reads from the
- * main database; moving the reads is a follow-up (ROADMAP). Off unless CLICKHOUSE_URL is set.
+ * main database. Moving the reads is a follow-up (ROADMAP). Off unless CLICKHOUSE_URL is set.
  *
  * Only what the main database already holds is sent, and the IP is the masked one. A failed
- * insert never fails ingestion: rows wait in a bounded buffer and are retried; when the
+ * insert never fails ingestion: rows wait in a bounded buffer and are retried. When the
  * buffer is full the oldest rows are dropped and counted in the log.
  */
 
@@ -99,6 +99,7 @@ export class ClickHouseSink {
   private timer: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
   private tableReady = false;
+  private readonly deletedSites = new Set<string>();
   readonly database: string;
   readonly table: string;
   private readonly cfg: Required<Omit<ClickHouseConfig, 'user' | 'password'>> & { user?: string; password?: string };
@@ -107,7 +108,17 @@ export class ClickHouseSink {
   constructor(config: ClickHouseConfig, private readonly fetchImpl: typeof fetch = fetch) {
     this.database = config.database || 'trafficpulse';
     this.table = config.table || 'events';
-    if (!IDENT.test(this.database) || !IDENT.test(this.table)) throw new Error('clickhouse: database and table names may only contain letters, digits and underscores');
+    if (!IDENT.test(this.database) || !IDENT.test(this.table)) {
+      throw new Error('clickhouse: database and table names may only contain letters, digits, and underscores');
+    }
+    const parsed = new URL(config.url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('clickhouse: URL must use http or https');
+    }
+    const allowHttp = process.env.CLICKHOUSE_ALLOW_HTTP === 'true';
+    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:' && !allowHttp) {
+      throw new Error('clickhouse: HTTPS is required in production (set CLICKHOUSE_ALLOW_HTTP=true for private networks)');
+    }
     this.cfg = {
       url: config.url.replace(/\/+$/, ''),
       database: this.database,
@@ -122,14 +133,15 @@ export class ClickHouseSink {
     };
   }
 
-  /** Queues one event. Never throws. */
+  /** Queue one event. Never throws. */
   add(row: ClickHouseRow): void {
+    this.deletedSites.delete(row.site_id);
     this.buffer.push(row);
     if (this.buffer.length > this.cfg.maxBuffer) {
       const over = this.buffer.length - this.cfg.maxBuffer;
       this.buffer.splice(0, over);
       this.dropped += over;
-      logger.warn('ClickHouse buffer full; dropped the oldest rows', { dropped: over, totalDropped: this.dropped });
+      logger.warn('ClickHouse buffer full. Dropped oldest rows.', { dropped: over, totalDropped: this.dropped });
     }
     if (this.buffer.length >= this.cfg.batchSize) void this.flush();
     else if (!this.timer) {
@@ -141,14 +153,18 @@ export class ClickHouseSink {
     }
   }
 
-  /** Sends what is buffered. Safe to call repeatedly; failed rows stay for the next call. */
+  /** Send buffered rows. Safe to call repeatedly. Failed rows stay for the next call. */
   flush(): Promise<void> {
     if (this.flushing) return this.flushing;
-    this.flushing = this.doFlush().then((ok) => {
-      this.flushing = null;
-      // Keep draining after a success; after a failure the retry timer takes over.
-      if (ok && this.buffer.length >= this.cfg.batchSize) void this.flush();
-    });
+    let ok = false;
+    this.flushing = this.doFlush()
+      .then((res) => {
+        ok = res;
+      })
+      .finally(() => {
+        this.flushing = null;
+        if (ok && this.buffer.length >= this.cfg.batchSize) void this.flush();
+      });
     return this.flushing;
   }
 
@@ -165,12 +181,14 @@ export class ClickHouseSink {
       method: 'POST',
       headers: this.headers(),
       body,
+      redirect: 'error',
       signal: AbortSignal.timeout(this.cfg.timeoutMs),
     });
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 200);
       throw new Error(`clickhouse: HTTP ${res.status} ${text}`);
     }
+    await res.body?.cancel().catch(() => {});
   }
 
   private async doFlush(): Promise<boolean> {
@@ -179,20 +197,20 @@ export class ClickHouseSink {
       if (!this.tableReady) {
         await this.post(`CREATE DATABASE IF NOT EXISTS ${this.database}`, '');
         await this.post(createTableSql(this.database, this.table, this.cfg.retentionDays), '');
-        // Columns added after the first release (CREATE TABLE IF NOT EXISTS keeps an old table as it is)
         await this.post(`ALTER TABLE ${this.database}.${this.table} ADD COLUMN IF NOT EXISTS integration_tier UInt8`, '');
-        // CREATE TABLE IF NOT EXISTS leaves an old TTL in place, so set it every start.
         if (this.cfg.retentionDays > 0) {
           await this.post(`ALTER TABLE ${this.database}.${this.table} MODIFY TTL toDateTime(ts) + INTERVAL ${Math.floor(this.cfg.retentionDays)} DAY`, '');
         }
         this.tableReady = true;
       }
       const batch = this.buffer.slice(0, this.cfg.batchSize);
+      const sentSet = new Set(batch);
       await this.post(`INSERT INTO ${this.database}.${this.table} FORMAT JSONEachRow`, batch.map((r) => JSON.stringify(r)).join('\n'));
-      this.buffer.splice(0, batch.length);
+      // Remove only the exact row objects that were sent so concurrent deleteSite() calls stay safe.
+      this.buffer = this.buffer.filter((r) => !sentSet.has(r));
       return true;
     } catch (err) {
-      logger.warn('ClickHouse insert failed; rows stay buffered', { error: err instanceof Error ? err.message : String(err), buffered: this.buffer.length });
+      logger.warn('ClickHouse insert failed. Rows remain buffered.', { error: err instanceof Error ? err.message : String(err), buffered: this.buffer.length });
       if (!this.timer) {
         this.timer = setTimeout(() => {
           this.timer = null;
@@ -205,13 +223,17 @@ export class ClickHouseSink {
   }
 
   /**
-   * Deletes a site's rows (used when the site's data is deleted). Rows still in the
-   * buffer for that site are dropped too. Throws when ClickHouse refuses, so the caller can say so.
+   * Delete all rows for one site. Waits for any active flush to finish first
+   * so in-flight batches cannot re-insert rows after the DELETE mutation completes.
    */
   async deleteSite(siteId: string): Promise<void> {
-    this.buffer = this.buffer.filter((r) => r.site_id !== siteId);
-    // Site ids are letters, digits, underscore, dash and dot; anything else is refused instead of escaped.
     if (!/^[A-Za-z0-9_.-]{1,64}$/.test(siteId)) throw new Error('clickhouse: unsupported site id');
+    this.deletedSites.add(siteId);
+    this.buffer = this.buffer.filter((r) => r.site_id !== siteId);
+    if (this.flushing) {
+      await this.flushing.catch(() => {});
+      this.buffer = this.buffer.filter((r) => r.site_id !== siteId);
+    }
     await this.post(`ALTER TABLE ${this.database}.${this.table} DELETE WHERE site_id = '${siteId}' SETTINGS mutations_sync = 1`, '');
   }
 

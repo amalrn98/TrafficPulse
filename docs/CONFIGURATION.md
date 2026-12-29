@@ -33,20 +33,21 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `TRUST_PROXY` | Boolean | `false` | When `true`, the client IP is read from `CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`. Only enable when every request passes through your own reverse proxy and the app port is not reachable directly. When `false`, no client IP is available for per-IP limits or IP verification. |
 | `TRUSTED_PROXY_HOPS` | Number | `1` | Number of trusted proxies in front of the app. The client IP is the `X-Forwarded-For` entry this many positions from the right (the leftmost entries are client-controlled and ignored). Only used when `TRUST_PROXY=true`. |
 | `REQUIRE_API_KEY` | Boolean | `false` | When `true`, every ingestion request must carry a valid site API key. This disables keyless browser beacons, so the JavaScript tracker stops working. Use it when events come only from server-side middleware. |
-| `API_KEY_SALT` | String | *Built-in default* | Salt for API key hashing. Set a random value (`openssl rand -hex 16`) **before creating your first site**. Changing it later invalidates existing keys. |
+| `API_KEY_SALT` | String | *Required in prod* | Salt for legacy SHA-256 API key verification. New keys use per-key random-salt `scrypt`. Generate with `openssl rand -hex 32`. Required in production when creating sites or verifying legacy keys. |
 | `INGEST_SITE_RPS` | Number | `300` | Sustained ingestion rate ceiling per site (requests per second). |
 | `INGEST_SITE_BURST` | Number | `1200` | Burst allowance for the per-site ingestion ceiling. |
-| `POSTGRES_PASSWORD` | String | *Required for docker compose* | Password for the bundled PostgreSQL service. `docker-compose.yml` builds `DATABASE_URL` from it. |
-| `REDIS_URL` | String | *None* | Redis connection string (Redis 6.2 or later: the nonce store uses `SET ... PXAT` and the queue uses `XPENDING ... IDLE`). Used for distributed rate limiting, the shared Web Bot Auth nonce table and the ingest queue. |
-| `INGEST_MODE` | `inline` / `queue` | `inline` | `queue` sends accepted events to a Redis Stream and answers `202`; needs `REDIS_URL`. The job holds the unmasked IP while queued (DEC-036). |
+| `POSTGRES_PASSWORD` | String | *Required for docker compose* | Password for the bundled PostgreSQL service. `docker-compose.yml` builds `DATABASE_URL` from it. Use hex (`openssl rand -hex 24`). |
+| `REDIS_PASSWORD` | String | *Required for docker compose* | Password for the bundled Redis service. Use hex (`openssl rand -hex 24`). |
+| `REDIS_URL` | String | *None* | Redis connection string (Redis 6.2 or later, because the nonce store uses `SET ... PXAT` and the queue uses `XPENDING ... IDLE`). Used for distributed rate limiting, the shared Web Bot Auth nonce table and the ingest queue. |
+| `INGEST_MODE` | `inline` / `queue` | `inline` | `queue` sends accepted events to a Redis Stream and answers `202`. Needs `REDIS_URL`. The job holds the unmasked IP while queued (DEC-036). |
 | `INGEST_WORKER` | Boolean | `false` | Starts the queue worker in this server process. |
 | `INGEST_QUEUE_MAX_LENGTH` | Number | `100000` | At this many queued jobs the route processes events inline. |
 | `INGEST_VISIBILITY_MS` | Number | `60000` | A job not acknowledged in this time is reclaimed by another worker. |
 | `INGEST_MAX_DELIVERIES` | Number | `5` | After this many tries a job goes to the dead-letter stream `tp:ingest:dead`. |
 | `INGEST_WORKER_CONCURRENCY` | Number | `4` | Jobs processed at once per worker. |
 | `INGEST_STREAM` | String | `tp:ingest` | Stream name. |
-| `WEB_BOT_AUTH_NONCE_STORE` | `redis` / `memory` | `redis` when `REDIS_URL` is set | Where used signature nonces are kept (DEC-035). |
-| `LIVE_UPDATES` | Boolean | `true` | `false` turns off the dashboard's live-update stream; the dashboard then polls. |
+| `WEB_BOT_AUTH_NONCE_STORE` | `redis` / `memory` | `redis` when `REDIS_URL` is set | Where used signature nonces live (DEC-035). Store errors fail closed (`status: 'error'`, `reason: 'nonce_store_error'`). |
+| `LIVE_UPDATES` | Boolean | `true` | `false` turns off the dashboard's live-update stream. The dashboard then polls. |
 | `LIVE_MAX_STREAMS` | Number | `50` | Open live-update streams per process. |
 | `CLICKHOUSE_URL` | String | *None* | HTTP address of ClickHouse. Turns the analytics copy on (DEC-037). |
 | `CLICKHOUSE_DATABASE`, `CLICKHOUSE_TABLE` | String | `trafficpulse`, `events` | Letters, digits and underscores only. |
@@ -60,23 +61,26 @@ Complete reference of all environment variables supported by TrafficPulse compon
 | `DECISION_MODEL_TIMEOUT_MS` | Number | `50` (tree), `200` (others) | After this the evidence-scoring label stands. |
 | `DECISION_MODEL_CONFIDENCE` | `heuristic` / `model` | `heuristic` | `model` replaces the confidence with the tree model's calibrated probability of the final label (`confidenceType: calibrated`, DEC-040). Ignored, with a log line, unless the model file has a calibration with a held-out spread of at least 0.02 and was trained on real rows (or `DECISION_MODEL_ALLOW_SYNTHETIC=true`). |
 | `DECISION_MODEL_CALIBRATION` | Boolean | `true` | `false` makes the tree backend answer with raw probabilities even when the file has a calibration. |
-| `DECISION_MODEL_SEND_VISITOR_DATA` | Boolean | `false` | Must be `true` for a backend that sends request data off the machine (Gemini, or a `/v1/systemone` server that is not localhost). Owner decision; see DEC-022 and DEC-039. |
+| `DECISION_MODEL_SEND_VISITOR_DATA` | Boolean | `false` | Must be `true` for a backend that sends request data off the machine (Gemini, or a `/v1/systemone` server that is not localhost). Owner decision. See DEC-022 and DEC-039. |
 | `DECISION_MODEL_ALLOW_SYNTHETIC` | Boolean | `false` | Lets a tree model trained only on synthetic harness rows change labels. Without it such a model runs in shadow mode. |
 | `RETENTION_DAYS` | Number | `90` | Automatic data retention lifecycle limit in days. Events older than this are purged. |
 | `PORT` | Number | `3000` | HTTP port on which the dashboard server listens. |
 | `NODE_ENV` | String | `development` | Runtime environment (`production`, `development`, or `test`). |
-| `ASN_DB_PATH` | String | `data/asn/ip2asn-combined.tsv.gz` | Path to the iptoasn.com IP-to-ASN table (gzipped or plain TSV), relative to the working directory. Used for datacenter, VPN and residential IP detection. Without it, network type is `unknown` and those signals are skipped. |
+| `ASN_DB_PATH` | String | `data/asn/ip2asn-combined.tsv.gz` | Path to the iptoasn.com IP-to-ASN table (gzipped or plain TSV), relative to the working directory. Used for data centre, VPN and residential IP detection. Without it, network type is `unknown` and those signals are skipped. |
 | `ASN_DB_URL` | String | `https://iptoasn.com/data/ip2asn-combined.tsv.gz` | Where to download the table from. |
 | `ASN_DB_AUTO_DOWNLOAD` | Boolean | `true` | When the table is missing, download it once in the background on first start. Set `false` for air-gapped installs and run `node scripts/refresh-asn-db.mjs` instead (for example from a daily cron job). The server re-reads the file within 10 minutes of it changing. |
+| `EXPORT_S3_ALLOW_HTTP` | Boolean | `false` | Allow plain HTTP object-storage endpoints in production (for example private MinIO). |
+| `ASN_DB_ALLOW_HTTP` | Boolean | `false` | Allow plain HTTP downloads for `ASN_DB_URL`. |
+| `ASN_DB_MIN_ROWS` | Number | `100000` | Minimum valid rows required before replacing the ASN table. |
 | `RDNS_ENABLED` | Boolean | `true` | Forward-confirmed reverse DNS for declared crawlers that publish it. Set `false` if the server cannot make DNS queries. |
 | `RDNS_TIMEOUT_MS` | Number | `300` | Timeout for each reverse and forward DNS lookup. Results are cached for 24 hours (failures for 1 hour). |
-| `WEB_BOT_AUTH_ENABLED` | Boolean | `true` | Verify signed agent requests (Web Bot Auth) forwarded by server-side integrations. The server fetches key directories only for Signature-Agent origins in the known facts (bundled: `https://chatgpt.com`, `https://agent.bot.goog`). Set `false` if the server cannot make outbound HTTPS requests. |
-| `WEB_BOT_AUTH_NONCE_CAPACITY` | Number | `10000` | Most Web Bot Auth nonces kept in memory to catch a replayed signature (DEC-029). The table is per process and lost on restart. `0` turns nonce tracking off. |
-| `WEB_BOT_AUTH_TIMEOUT_MS` | Number | `3000` | Timeout for fetching a key directory. Directories are cached by their `Cache-Control` max-age (1 minute to 24 hours, 1 hour by default); failed fetches are cached for 5 minutes. |
+| `WEB_BOT_AUTH_ENABLED` | Boolean | `true` | Verify signed agent requests (Web Bot Auth) forwarded by server-side integrations. The server fetches key directories only for `Signature-Agent` origins in the known facts (bundled: `https://chatgpt.com`, `https://agent.bot.goog`). Set `false` if the server cannot make outbound HTTPS requests. |
+| `WEB_BOT_AUTH_NONCE_CAPACITY` | Number | `10000` | Maximum Web Bot Auth nonces kept in memory to catch a replayed signature (DEC-029). The table is per process and clears on restart. `0` turns nonce tracking off. |
+| `WEB_BOT_AUTH_TIMEOUT_MS` | Number | `3000` | Timeout for fetching a key directory. The cache respects `Cache-Control` max-age (1 minute to 24 hours, 1 hour by default). Failed fetches stay cached for 5 minutes. |
 | `REVIEW_MIN_COUNT` | Number | `5` | Requests a User-Agent or network must reach before it appears in the review queue. |
 | `REVIEW_QUEUE_CAP` | Number | `200` | Maximum pending review items per site. Further items keep collecting until space frees up. |
 | `REVIEW_CANDIDATE_CAP` | Number | `1000` | Maximum items still collecting per site. New identifiers beyond this are not tracked. |
-| `KNOWN_FACTS_REFRESH_SEC` | Number | `60` | How often each instance re-reads the known-facts table. Changes made through the admin API apply on the receiving instance at once. |
+| `KNOWN_FACTS_REFRESH_SEC` | Number | `60` | How often each instance re-reads the known-facts table. Changes through the admin API apply on the receiving instance at once. |
 
 ## Middleware Configuration
 
@@ -86,15 +90,15 @@ Configuration options accepted by `withTrafficPulse` (Next.js), `createTrafficPu
 |---|---|---|---|
 | `siteId` | String | Yes | Unique site identifier registered in TrafficPulse. |
 | `apiKey` | String | No | Site API key for authenticated server-to-server dispatch. |
-| `apiHost` | String | Yes | Base URL of your TrafficPulse instance (e.g., `https://analytics.company.com`). |
+| `apiHost` | String | Yes | Base URL of your TrafficPulse instance (for example `https://analytics.company.com`). |
 | `timeoutMs` | Number | No (Default: 3000) | Timeout for asynchronous telemetry dispatch. |
 | `maxRetries` | Number | No (Default: 2) | Maximum retry attempts with exponential backoff on transient network failures. |
-| `ignoredPaths` | Array | No | URL path prefixes to bypass without classification or telemetry logging. The Express adapter matches whole path segments (`/static` matches `/static/a.js`, not `/staticfoo`); the Next.js and Cloudflare adapters match plain string prefixes. |
-| `trustForwardedFor` | Boolean | No | Express and Next.js only. Whether to read the visitor IP from `X-Forwarded-For` / `X-Real-IP`. **Express default: `false`** (the socket address is used). **Next.js default: `true`**, because Next middleware has no socket address; set `false` if clients can reach your server directly. When enabled, the rightmost entry (appended by your own proxy) is used, not the client-supplied leftmost one. Cloudflare Workers always use `CF-Connecting-IP`. |
-| `trustEdgeHeaders` | Boolean | No (Default: false) | Express and Next.js only. Forward the `tp-*` edge fingerprint headers set by a CDN rule ([docs/EDGE.md](EDGE.md)). Off by default, because a visitor who can reach the origin could send them. The Cloudflare Worker wrapper needs no option: it builds them from `request.cf`. |
-| `onClassified` | Function | No | Custom defense hook called immediately after classification (e.g. for blocking bots). |
+| `ignoredPaths` | Array | No | URL path prefixes to bypass without classification or telemetry logging. Express matches whole path segments (`/static` matches `/static/a.js`, not `/staticfoo`). Next.js and Cloudflare match plain string prefixes. |
+| `trustForwardedFor` | Boolean | No | Express and Next.js only. Whether to read the visitor IP from `X-Forwarded-For` / `X-Real-IP`. **Express default: `false`** (uses the socket address). **Next.js default: `true`** because Next.js middleware has no socket address. Set `false` if clients can reach your server directly. When enabled, the rightmost entry (added by your proxy) is used. Cloudflare Workers always use `CF-Connecting-IP`. |
+| `trustEdgeHeaders` | Boolean | No (Default: false) | Express and Next.js only. Forward the `tp-*` edge fingerprint headers set by a CDN rule ([docs/EDGE.md](EDGE.md)). Off by default because a visitor who can reach the origin could spoof them. Cloudflare Workers build them from `request.cf`. |
+| `onClassified` | Function | No | Custom defence hook called immediately after classification (for example to block bots). |
 
-Server-side middleware forwards the visitor IP and a few request headers (`accept`, `accept-language`, `sec-ch-ua`) with each event. The dashboard uses them **only when the request carries a valid API key**; keyless requests are classified from the connection itself.
+Server-side middleware forwards the visitor IP and a few request headers (`accept`, `accept-language`, `sec-ch-ua`) with each event. The dashboard uses them **only when the request carries a valid API key**. Keyless requests use the connection itself.
 
 ## Client Tracker Configuration
 
@@ -103,18 +107,29 @@ Attributes accepted by the `<script>` tag or constructor options for `TrafficPul
 | Attribute | Type | Default | Description |
 |---|---|---|---|
 | `data-site-id` | String | *Required* | Site identifier. |
-| `data-api-host` | String | Host origin | Ingestion API base URL. The tracker appends `?siteId=` to the events URL so the server can answer the CORS preflight for the right domain. |
+| `data-api-host` | String | Host origin | Ingestion API base URL. The tracker appends `?siteId=` so the server can answer CORS preflights for the right domain. |
 | `data-auto-track` | Boolean | `true` | Automatically track page views on load. |
-| `data-respect-dnt` | Boolean | `true` | Honor Do Not Track (DNT) and Global Privacy Control (GPC). |
-| `data-enable-behavior` | Boolean | `false` | Opt-in to mouse/scroll entropy, pointer path shape, click check and WebGL telemetry (GDPR/ePrivacy compliant). The environment checks (booleans) do not need it. |
+| `data-respect-dnt` | Boolean | `true` | Honour Do Not Track (DNT) and Global Privacy Control (GPC). |
+| `data-enable-behavior` | Boolean | `false` | Opt in to mouse and scroll entropy, pointer path shape, click check and WebGL telemetry. Environment checks (booleans) do not need this flag. |
 | `data-disable-biometrics` | Boolean | `true` | *Deprecated alias* for backward compatibility. |
 
+## Harness Environment Variables
+
+Optional variables for the private test harness (`packages/harness`):
+
+| Variable | Description |
+|---|---|
+| `HARNESS_TRACKER_SCRIPT` | Custom path to `trafficpulse.js` when running the harness. |
+| `HARNESS_RECORDS_TOKEN` | Bearer token (at least 24 characters) required for `harness serve --records-endpoint`. |
+| `HARNESS_FORWARD_API_KEY` | Site API key used with `harness serve --forward-url`. |
+| `HARNESS_CHROMIUM_PATH` | Optional path to a Chromium executable for the Playwright driver. |
+| `HARNESS_WITHOUT_NEW_SENSOR_CHECKS` | Set to `1` to hide DEC-021 sensor fields for ablation runs. |
 
 ## Known facts
 
-Known facts are the classifier's first layer: referrer hosts, `utm_source` values, hosting networks, reverse-DNS rules, vendor IP ranges and approved identifiers. The bundled defaults live in `packages/classifier/src/facts/defaults.ts`. Facts stored in the database are merged over them and apply without a release.
+Known facts form the first layer of the classifier: referrer hosts, `utm_source` values, hosting networks, reverse-DNS rules, vendor IP ranges, approved identifiers and approved TLS fingerprints. Bundled defaults live in `packages/classifier/src/facts/defaults.ts`. Database facts merge over them without a release.
 
-Manage them with the admin API (needs `ADMIN_API_KEY`):
+Manage them with the admin API (needs `ADMIN_API_KEY` or an admin token):
 
 ```bash
 curl -X POST https://analytics.example.com/api/v1/admin/known-facts \
@@ -130,7 +145,8 @@ curl -X POST https://analytics.example.com/api/v1/admin/known-facts \
 | `rdns` | bot identifier, for example `Googlebot` | `actorFamily`, `suffixes` (for example `[".googlebot.com"]`) |
 | `vendor_cidr` | CIDR range | `actorFamily` |
 | `user_agent_token`, `ip_cidr`, `asn` | token, CIDR or AS number | `actorType`, `actorName`, optional `actorFamily` and `intent` |
-| `in_app` | Android package (for example `com.example.reader`) or User-Agent token (3 to 60 characters, matched as a case-insensitive substring) | `match` (`package` or `ua_token`), `app` (name shown on the dashboard) |
-| `signature_agent` | HTTPS origin of a Web Bot Auth signer (for example `https://agent.example.com`) | `actorType`, `actorName`, `actorFamily`, optional `intent`. The server then fetches `<origin>/.well-known/http-message-signatures-directory` to verify that agent's signatures |
+| `in_app` | Android package (for example `com.example.reader`) or User-Agent token (3 to 60 characters, case-insensitive substring) | `match` (`package` or `ua_token`), `app` (name shown on the dashboard) |
+| `signature_agent` | HTTPS origin of a Web Bot Auth signer (for example `https://agent.example.com`) | `actorType`, `actorName`, `actorFamily`, optional `intent`. The server fetches `<origin>/.well-known/http-message-signatures-directory`. |
+| `tls_fingerprint` | JA4 or JA3 fingerprint string | `actorType`, `actorName`, optional `actorFamily` and `intent`. Checked after stronger evidence (DEC-033). |
 
-Every fact is validated before it is stored. Ranges broader than IPv4 /8 or IPv6 /16 and User-Agent tokens shorter than 4 characters are refused. `PATCH` with `{ id, enabled }` turns a fact off; `DELETE ?id=` removes it.
+The API validates every fact before storage. It rejects ranges broader than IPv4 `/8` or IPv6 `/16` and User-Agent tokens shorter than 4 characters. `PATCH` with `{ id, enabled }` toggles a fact. `DELETE ?id=` removes it.

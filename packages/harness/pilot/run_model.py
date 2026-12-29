@@ -17,6 +17,7 @@ labeled review items hold visitor-supplied text and do not leave the instance.
 """
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -90,8 +91,36 @@ def build_gemini_request(row, reverse=False):
     return {"model": GEMINI_MODEL, "input": json.dumps(row["state"], sort_keys=True), "questions": q}
 
 
+MAX_RESPONSE_BYTES = 1024 * 1024
+
+
+def _read_limited(resp):
+    raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError("response body exceeds limit")
+    return raw
+
+
+def _check_http_url(url):
+    if not (url.startswith("https://") or url.startswith("http://")):
+        raise ValueError(f"unsupported URL scheme: {url}")
+
+
+def _retry_after_seconds(headers, fallback):
+    value = headers.get("Retry-After") if headers else None
+    if not value:
+        return fallback
+    try:
+        secs = float(value.strip())
+        if math.isfinite(secs) and secs > 0:
+            return min(secs, 120.0)
+    except ValueError:
+        pass
+    return fallback
+
+
 def post_gemini(body, timeout=60):
-    """The key comes from the environment's network secret (added by the proxy) or GEMINI_API_KEY."""
+    """The key comes from the environment network secret or GEMINI_API_KEY."""
     headers = {"content-type": "application/json"}
     if os.environ.get("GEMINI_API_KEY"):
         headers["x-goog-api-key"] = os.environ["GEMINI_API_KEY"]
@@ -101,28 +130,38 @@ def post_gemini(body, timeout=60):
         try:
             t0 = time.perf_counter()
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read())
+                data = json.loads(_read_limited(resp))
             data["_ms"] = (time.perf_counter() - t0) * 1000
             _token_log.append((time.time(), int((data.get("usage") or {}).get("total_tokens", 0))))
             return data
         except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 503) and attempt < 7:
-                time.sleep(15 * (attempt + 1) if e.code == 429 else 2 ** attempt)
+            code = e.code
+            retry_headers = e.headers
+            e.close()
+            if code in (429, 500, 503) and attempt < 7:
+                wait = _retry_after_seconds(retry_headers, 15 * (attempt + 1)) if code == 429 else 2 ** attempt
+                time.sleep(wait)
                 continue
             raise
 
 
 def post(url, body, timeout=120):
+    _check_http_url(url)
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read())
+        return json.loads(_read_limited(resp))
 
 
 def probabilities(resp):
-    """Probability per class from a /v1/systemone choice answer."""
+    """Return normalised probability per class from a /v1/systemone choice answer."""
     ans = resp["answers"]["actor"]
     probs = ans.get("probabilities") or {}
-    out = {c: float(probs.get(c, 0.0)) for c in CLASSES}
+    out = {}
+    for c in CLASSES:
+        v = float(probs.get(c, 0.0))
+        if not math.isfinite(v) or v < 0:
+            raise ValueError(f"invalid probability for {c}: {v}")
+        out[c] = v
     total = sum(out.values())
     if total <= 0:
         raise ValueError(f"no probabilities in answer: {ans}")
@@ -133,7 +172,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--gemini", action="store_true", help="use the Gemini Decisions API (harness rows only; the free tier lets Google use the data)")
+    ap.add_argument("--gemini", action="store_true", help="use the Gemini Decisions API (harness rows only. The free tier lets Google use the data)")
     ap.add_argument("--name", help="name for a server you run yourself")
     ap.add_argument("--base-url")
     ap.add_argument("--view", action="append", default=None, help="combined and/or middleware (default both)")
@@ -151,7 +190,9 @@ def main():
     rows = load_rows(a.rows, views)
     if a.limit:
         rows = rows[: a.limit]
-    base = a.base_url
+    base = a.base_url.rstrip("/") if a.base_url else None
+    if base:
+        _check_http_url(base)
     def ask(r):
         if a.gemini:
             time.sleep(GEMINI_MIN_INTERVAL)
@@ -160,16 +201,30 @@ def main():
 
     for r in rows[: a.warmup]:
         ask(r)
+    expected_model = GEMINI_MODEL if a.gemini else a.name
+    expected_order = list(reversed(CLASSES)) if a.reverse_order else CLASSES
     done = set()
     if a.resume and os.path.exists(a.out):
         with open(a.out) as f:
             for line in f:
-                d = json.loads(line)
-                if d.get("type") == "pred":
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if d.get("type") == "meta":
+                    if d.get("model") != expected_model or d.get("order") != expected_order:
+                        raise SystemExit("Existing --out meta does not match current flags.")
+                elif d.get("type") == "pred":
                     done.add((d["runId"], d["visitId"], d["view"]))
+    parent = os.path.dirname(os.path.abspath(a.out))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(a.out, "a" if done else "w") as out:
         if not done:
-            out.write(json.dumps({"type": "meta", "model": GEMINI_MODEL if a.gemini else a.name, "hardware": hw, "order": list(reversed(CLASSES)) if a.reverse_order else CLASSES, "zero_shot": True, "latency": ("client side over the internet, one request at a time, after warm-up" if a.gemini else "client side, one request at a time, after warm-up; includes the local HTTP hop, excludes any network")}) + "\n")
+            out.write(json.dumps({"type": "meta", "model": expected_model, "hardware": hw, "order": expected_order, "zero_shot": True, "latency": ("client side over the internet, one request at a time, after warm-up" if a.gemini else "client side, one request at a time, after warm-up. Includes the local HTTP hop, excludes network delay")}) + "\n")
         for i, r in enumerate(rows):
             if (r["runId"], r["visitId"], r["view"]) in done:
                 continue

@@ -26,13 +26,12 @@ function aiInApps(): InAppFact[] {
 }
 
 /**
- * Bundled known facts. These are defaults: the server can add to them at runtime
- * (see KnownFacts.merge) without a release.
+ * Bundled known facts. These are defaults. The server can add facts at runtime
+ * through KnownFacts.merge without a release.
  */
 
 /**
- * Referrer domains. More specific hosts are listed before their parent domains. The AI
- * entries come from the vendor registry (vendors.ts).
+ * Referrer domains. AI entries come from the vendor registry (vendors.ts).
  */
 export const DEFAULT_REFERRERS: ReferrerFact[] = [
   ...aiReferrers(),
@@ -61,17 +60,17 @@ export const DEFAULT_REFERRERS: ReferrerFact[] = [
   { domain: 'news.ycombinator.com', source: 'hacker_news', type: 'social' },
 ];
 
-/** utm_source values AI products add to outbound links, from the vendor registry. */
+/** utm_source values that AI products add to outbound links, from the vendor registry. */
 export const DEFAULT_UTM_SOURCES: UtmFact[] = aiUtmSources();
 
 /**
  * Reverse-DNS suffixes published by crawler operators for forward-confirmed
- * reverse DNS verification.
+ * reverse-DNS verification.
  */
 export const DEFAULT_RDNS: RdnsFact[] = [
   {
     actorFamily: 'Google',
-    identifiers: ['Googlebot', 'Google-Extended', 'GoogleOther'],
+    identifiers: ['Googlebot', 'Google-Extended', 'GoogleOther', 'Google-CloudVertexBot'],
     suffixes: ['.googlebot.com', '.google.com', '.googleusercontent.com'],
     sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/verifying-googlebot',
   },
@@ -116,7 +115,7 @@ export const DEFAULT_RDNS: RdnsFact[] = [
 /**
  * Autonomous systems that mainly host servers. Traffic from them is very unlikely to
  * be a person on a home or mobile connection (VPNs aside, which are listed separately).
- * The list is a starting point; the server can add more at runtime.
+ * The list is a starting point. The server can add more at runtime.
  */
 export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
   { asn: 16509, org: 'Amazon AWS', kind: 'cloud' },
@@ -152,7 +151,7 @@ export const DEFAULT_HOSTING_ASNS: HostingAsnFact[] = [
 ];
 
 /**
- * Apps whose in-app browsers can be recognized. Android WebViews may send the app's
+ * Apps whose in-app browsers can be recognised. Android WebViews may send the app's
  * package in X-Requested-With (newer WebView versions can turn this off). Social apps
  * add their own User-Agent tokens on both Android and iOS. Other iOS in-app browsers
  * have no reliable marker, so only the referrer and utm_source identify them.

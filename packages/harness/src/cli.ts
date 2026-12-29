@@ -137,11 +137,17 @@ async function main(): Promise<number> {
         str(flags['forward-url']) && str(flags['forward-site-id']) && str(flags['forward-api-key'])
           ? { url: str(flags['forward-url'])!, siteId: str(flags['forward-site-id'])!, apiKey: str(flags['forward-api-key'])! }
           : undefined;
+      const repeatStr = str(flags.repeat);
+      const repeat = repeatStr !== undefined ? Number(repeatStr) : 1;
+      if (!Number.isInteger(repeat) || repeat < 1 || repeat > 1000) {
+        log('--repeat must be a whole number from 1 to 1000.');
+        return 2;
+      }
       const result = await runHarness({
         runId,
         driver: (str(flags.driver) as DriverName) || 'simulated',
         filter: filterFrom(flags),
-        repeat: Number(str(flags.repeat) || 1),
+        repeat,
         outPath: out,
         browserForHumanCells: flags['browser-human-cells'] === true,
         stealth: flags['browser-stealth'] === true,
@@ -203,7 +209,13 @@ async function main(): Promise<number> {
       const runId = newRunId();
       const out = resolve(str(flags.out) || `data/harness/${runId}-sessions.jsonl`);
       const controlOut = out.replace(/\.jsonl$/, '') + '-control.jsonl';
-      const common = { filter: filterFrom(flags), sessionsPerCell: Number(str(flags.sessions) || 3), trackerScriptPath: str(flags.tracker), log };
+      const sessionsStr = str(flags.sessions);
+      const sessionsPerCell = sessionsStr !== undefined ? Number(sessionsStr) : 3;
+      if (!Number.isInteger(sessionsPerCell) || sessionsPerCell < 1 || sessionsPerCell > 1000) {
+        log('--sessions must be a whole number from 1 to 1000.');
+        return 2;
+      }
+      const common = { filter: filterFrom(flags), sessionsPerCell, trackerScriptPath: str(flags.tracker), log };
       const assumed = await runSessions({ ...common, runId, outPath: out });
       const control = await runSessions({ ...common, runId, control: true, outPath: controlOut });
       log(`Run ${runId}: ${assumed.records.length} sessions written to ${out}, ${control.records.length} control sessions to ${controlOut}`);
@@ -231,6 +243,12 @@ async function main(): Promise<number> {
         log('--forwarded-hops must be a whole number of at least 1.');
         return 2;
       }
+      const portStr = str(flags.port);
+      const port = portStr !== undefined ? Number(portStr) : 8787;
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        log('--port must be a whole number from 0 to 65535.');
+        return 2;
+      }
       if (flags['records-endpoint'] === true && (process.env.HARNESS_RECORDS_TOKEN || '').length < 24) {
         log('--records-endpoint needs the HARNESS_RECORDS_TOKEN environment variable, at least 24 characters.');
         return 2;
@@ -248,7 +266,7 @@ async function main(): Promise<number> {
       }
       const server = await serveForAgents({
         forward,
-        port: Number(str(flags.port) || 8787),
+        port,
         host: str(flags.host),
         runId,
         outPath: out,

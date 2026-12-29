@@ -1,7 +1,16 @@
-import { PrismaClient } from '@prisma/client';
 import crypto from 'crypto';
+import { createJiti } from 'jiti';
+import { promisify } from 'util';
 
-const prisma = new PrismaClient();
+const scryptAsync = promisify(crypto.scrypt);
+const jiti = createJiti(import.meta.url);
+const { prisma } = await jiti.import('../src/lib/prisma.ts');
+
+async function hashApiKeyPerKey(apiKey) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = (await scryptAsync(apiKey.trim(), salt, 32)).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
 
 async function main() {
   if (process.env.NODE_ENV === 'production' && process.env.FORCE_SEED !== 'true') {
@@ -12,17 +21,17 @@ async function main() {
   console.log('Seeding TrafficPulse demo sandbox data...');
 
   const demoDomain = 'demo.trafficpulse.io';
-  const rawDemoKey = 'tp_demo_key_9999999999999999';
-  const keyHash = crypto.createHash('sha256').update(rawDemoKey).digest('hex');
+  const rawDemoKey = process.env.DEMO_API_KEY?.trim() || `tp_live_${crypto.randomBytes(18).toString('hex')}`;
+  const keyHash = await hashApiKeyPerKey(rawDemoKey);
 
   const demoSite = await prisma.site.upsert({
     where: { domain: demoDomain },
-    update: { isDemo: true, keyHash },
+    update: { isDemo: true, apiKey: null, keyHash },
     create: {
       id: 'site_demo_sandbox',
       name: 'Interactive Demo Sandbox',
       domain: demoDomain,
-      apiKey: rawDemoKey,
+      apiKey: null,
       keyHash,
       isDemo: true,
     },
@@ -30,7 +39,7 @@ async function main() {
 
   console.log(`Demo site ready: ${demoSite.name} (ID: ${demoSite.id}, isDemo: ${demoSite.isDemo})`);
 
-  // Clear previous demo events for clean state
+  // Clear previous demo events for a clean state.
   await prisma.event.deleteMany({
     where: { siteId: demoSite.id, isDemo: true },
   });
@@ -43,7 +52,7 @@ async function main() {
       actorFamily: 'OpenAI',
       verified: true,
       ua: 'Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)',
-      ip: '20.15.240.12',
+      ip: '20.15.240.0',
     },
     {
       name: 'PerplexityBot',
@@ -52,7 +61,7 @@ async function main() {
       actorFamily: 'Perplexity',
       verified: true,
       ua: 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-      ip: '18.97.9.100',
+      ip: '18.97.9.0',
     },
     {
       name: 'ClaudeBot',
@@ -61,7 +70,7 @@ async function main() {
       actorFamily: 'Anthropic',
       verified: true,
       ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
-      ip: '160.79.104.8',
+      ip: '160.79.104.0',
     },
     {
       name: 'ChatGPT-User',
@@ -70,7 +79,7 @@ async function main() {
       actorFamily: 'OpenAI',
       verified: true,
       ua: 'Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)',
-      ip: '20.171.206.5',
+      ip: '20.171.206.0',
     },
     {
       name: 'Bytespider',
@@ -79,7 +88,7 @@ async function main() {
       actorFamily: 'ByteDance',
       verified: false,
       ua: 'Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com)',
-      ip: '110.242.68.3',
+      ip: '110.242.68.0',
     },
     {
       name: 'Googlebot',
@@ -88,7 +97,7 @@ async function main() {
       actorFamily: 'Google',
       verified: true,
       ua: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-      ip: '66.249.66.8',
+      ip: '66.249.66.0',
     },
     {
       name: 'Autonomous-Agent-Swarm',
@@ -97,7 +106,7 @@ async function main() {
       actorFamily: 'AutonomousAgent',
       verified: false,
       ua: 'LangChain-Agent/0.2 (browser-use crawler)',
-      ip: '45.33.32.156',
+      ip: '45.33.32.0',
     },
     {
       name: 'Playwright',
@@ -106,7 +115,7 @@ async function main() {
       actorFamily: 'HeadlessBrowser',
       verified: false,
       ua: 'Mozilla/5.0 (Windows NT 10.0; HeadlessChrome/126.0)',
-      ip: '194.26.29.11',
+      ip: '194.26.29.0',
     },
     {
       name: 'Organic Browsers',
@@ -115,7 +124,7 @@ async function main() {
       actorFamily: 'VerifiedHuman',
       verified: false,
       ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0',
-      ip: '98.210.45.19',
+      ip: '98.210.45.0',
     },
   ];
 
@@ -129,7 +138,7 @@ async function main() {
     '/about',
   ];
 
-  // Demo referral mix for human visits (the rest are direct)
+  // Demo referral mix for human visits (the rest are direct).
   const demoReferrals = [
     { type: 'ai_answer', source: 'chatgpt', referer: 'https://chatgpt.com/' },
     { type: 'ai_answer', source: 'perplexity', referer: 'https://www.perplexity.ai/' },
@@ -174,8 +183,7 @@ async function main() {
       statusCode: 200,
       durationMs: Math.floor(Math.random() * 80) + 15,
       isDemo: true,
-      // Simulated: the demo site behaves as if it runs the browser sensor and a server
-      // integration; people arrive through both, bots only through the server integration.
+      // Simulated: people arrive through both tiers, bots only through the server integration.
       integrationTier: bot.actorType === 'human_browser' && Math.random() < 0.5 ? 1 : 2,
     });
   }

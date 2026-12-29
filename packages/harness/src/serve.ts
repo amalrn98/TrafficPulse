@@ -90,7 +90,7 @@ export async function forwardVisit(f: ForwardOptions, visit: VisitObservations, 
 
 /**
  * Runs the test site for real agents. Give an agent a cell's URL (for example, ask a
- * ChatGPT agent to open it, or point a crawler at it); its visit is recorded with the
+ * ChatGPT agent to open it, or point a crawler at it). Its visit is recorded with the
  * cell's label and provenance `real_agent`. Real IP addresses are used for the lookups
  * and then dropped: records keep the network facts, never the address.
  */
@@ -146,6 +146,19 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
       if (r.failed) log(`Forwarding ${visit.cellId} ${visit.visitId} to the dashboard: ${r.failed} of ${r.sent + r.failed} payloads failed.`);
     }
     log(`Recorded ${visit.cellId} ${visit.visitId}: ${record.predictions.combined?.actorType || record.predictions.middleware?.actorType || record.predictions.browser_sensor?.actorType}`);
+    site.clearVisit(key);
+  };
+
+  const inFlight = new Set<Promise<void>>();
+  const scheduleFinalize = (visit: Parameters<typeof finalize>[0]) => {
+    const p = finalize(visit)
+      .catch((err) => {
+        log(`Error recording ${visit.cellId} ${visit.visitId}: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        inFlight.delete(p);
+      });
+    inFlight.add(p);
   };
 
   const site = new TestSite({
@@ -160,10 +173,10 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
       const key = `${visit.cellId}/${visit.visitId}`;
       if (done.has(key)) return;
       if (visit.middleware && visit.browser_sensor) {
-        void finalize(visit);
+        scheduleFinalize(visit);
       } else if (!timers.has(key)) {
-        // Wait for the other tier; clients that run no JavaScript never send the sensor beacon.
-        timers.set(key, setTimeout(() => void finalize(site.visits.get(key) || visit), settleMs));
+        // Wait for the other tier. Clients without JavaScript never send the sensor beacon.
+        timers.set(key, setTimeout(() => scheduleFinalize(site.visits.get(key) || visit), settleMs));
       }
     },
   });
@@ -180,8 +193,10 @@ export async function serveForAgents(opts: ServeOptions): Promise<{ site: TestSi
       for (const [key, t] of timers) {
         clearTimeout(t);
         const v = site.visits.get(key);
-        if (v) await finalize(v);
+        if (v) scheduleFinalize(v);
       }
+      timers.clear();
+      await Promise.allSettled([...inFlight]);
       await site.stop();
     },
   };

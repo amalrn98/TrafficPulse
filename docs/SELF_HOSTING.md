@@ -21,16 +21,17 @@ cp .env.example .env
 Edit `.env` and set real values. The app refuses admin and metrics access while the example placeholders are in place.
 ```ini
 POSTGRES_PASSWORD="<openssl rand -hex 24>"
+REDIS_PASSWORD="<openssl rand -hex 24>"
 ADMIN_API_KEY="<openssl rand -hex 32>"
 METRICS_AUTH_TOKEN="<openssl rand -hex 32>"
-API_KEY_SALT="<openssl rand -hex 16>"   # set before creating your first site
+API_KEY_SALT="<openssl rand -hex 32>"   # required in production (hex only for Compose URLs)
 RETENTION_DAYS=90
 ```
-`docker-compose.yml` builds `DATABASE_URL` from `POSTGRES_PASSWORD`, so you do not set it yourself.
+`docker-compose.yml` builds `DATABASE_URL` and `REDIS_URL` from `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, so you do not set them yourself.
 
 **Proxy trust.** Compose binds the app to `127.0.0.1:3000`. Run a TLS reverse proxy in front of it and set
 `TRUST_PROXY=true` only then (and `TRUSTED_PROXY_HOPS` if more than one proxy is in the chain).
-Never set `TRUST_PROXY=true` while port 3000 is reachable directly: clients could then choose their own IP
+Never set `TRUST_PROXY=true` while port 3000 is reachable directly. Clients could spoof their IP
 and bypass per-IP rate limiting.
 
 ### 3. Launch Services
@@ -39,7 +40,7 @@ and bypass per-IP rate limiting.
 docker compose up -d
 ```
 
-The `db-init` job creates the tables (`prisma db push`) before the app starts. Verify:
+The `db-init` job creates the tables (`npm run db:push:postgres --workspace=@trafficpulse/dashboard`) before the app starts. Verify:
 ```bash
 docker compose ps
 curl http://localhost:3000/api/health
@@ -79,7 +80,7 @@ Then set `SSO_ROLE_MAP`, for example `domain:corp.example=viewer,group:tp-analys
 
 Both are off by default. Redis 6.2 or later is required for the shared nonce table and the queue.
 
-- **Queue**: set `REDIS_URL`, `INGEST_MODE=queue` and `INGEST_WORKER=true` on at least one server process. A process with `INGEST_WORKER=true` reads jobs; processes without it only add them. Run extra workers by starting more processes with the same Redis. Jobs wait in Redis with the visitor's unmasked IP, so protect Redis (password, `rediss://`, private network) and read the queue section of [PRIVACY.md](PRIVACY.md) first. Failed jobs end in the `tp:ingest:dead` stream.
+- **Queue**: set `REDIS_URL`, `INGEST_MODE=queue` and `INGEST_WORKER=true` on at least one server process. A process with `INGEST_WORKER=true` reads jobs. Processes without it only add them. Run extra workers by starting more processes with the same Redis. Jobs wait in Redis with the visitor's unmasked IP, so protect Redis (password, `rediss://`, private network) and read the queue section of [PRIVACY.md](PRIVACY.md) first. Failed jobs end in the `tp:ingest:dead` stream.
 - **ClickHouse**: set `CLICKHOUSE_URL` (and user and password). The table and its retention TTL are created and updated at startup. Dashboard reads still use the main database.
 
 ## Warehouse Exports (optional)

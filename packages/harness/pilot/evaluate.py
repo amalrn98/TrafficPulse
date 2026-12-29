@@ -104,9 +104,11 @@ def ece(conf, correct, bins=10):
     if len(conf) == 0:
         return float("nan")
     total = 0.0
-    for lo in np.linspace(0, 1, bins, endpoint=False):
-        hi = lo + 1.0 / bins
-        m = (conf > lo) & (conf <= hi) if lo > 0 else (conf >= lo) & (conf <= hi)
+    edges = np.linspace(0, 1, bins + 1)
+    for i in range(bins):
+        lo = float(edges[i])
+        hi = 1.0 if i == bins - 1 else float(edges[i + 1])
+        m = (conf > lo) & (conf <= hi) if i > 0 else (conf >= lo) & (conf <= hi)
         if m.any():
             total += m.mean() * abs(correct[m].mean() - conf[m].mean())
     return total
@@ -163,8 +165,10 @@ def summarize(rows, preds, confs):
 
 
 def cross_validate(rows, names, classes):
-    """Leave-one-group-out. Returns {system: (preds, confs)} aligned with rows."""
+    """Leave-one-group-out validation. Return {system: (preds, confs)} aligned with rows."""
     groups = sorted({r["group"] for r in rows})
+    if len(groups) < 2:
+        raise ValueError("cross_validate requires at least two groups")
     X = matrix(rows, names)
     y = [r["label"]["actorType"] for r in rows]
     out = {m: ([None] * len(rows), [0.0] * len(rows)) for m in MODELS}
@@ -205,11 +209,7 @@ def cpu_name():
 
 
 def latency(rows, names, classes):
-    """Single-row latency of the final model, native and as ONNX, on this machine."""
-    import onnxruntime as ort
-    from onnxmltools import convert_lightgbm
-    from onnxmltools.convert.common.data_types import FloatTensorType
-
+    """Measure single-row latency of the final model, native and optionally as ONNX."""
     X = matrix(rows, names)
     y = [r["label"]["actorType"] for r in rows]
     model = make_gbt()
@@ -226,37 +226,53 @@ def latency(rows, names, classes):
         return {"p50_ms": ts[len(ts) // 2], "p95_ms": ts[int(len(ts) * 0.95)]}
 
     native = time_calls(lambda x: model.predict_proba(x.reshape(1, -1)))
+    os_mod = __import__("os")
+    vcpu = len(os_mod.sched_getaffinity(0)) if hasattr(os_mod, "sched_getaffinity") else (os_mod.cpu_count() or 1)
+    result = {
+        "native": native,
+        "features": len(names),
+        "hardware": f"{cpu_name()}, {vcpu} vCPU, 1 thread, Python {platform.python_version()}",
+    }
+    try:
+        import onnxruntime as ort
+        from onnxmltools import convert_lightgbm
+        from onnxmltools.convert.common.data_types import FloatTensorType
+    except ImportError:
+        result["onnx"] = None
+        return result
+
     onx = convert_lightgbm(model, initial_types=[("input", FloatTensorType([None, X.shape[1]]))], zipmap=False, target_opset=15)
     so = ort.SessionOptions()
     so.intra_op_num_threads = 1
     sess = ort.InferenceSession(onx.SerializeToString(), so, providers=["CPUExecutionProvider"])
     onnx_t = time_calls(lambda x: sess.run(None, {"input": x.reshape(1, -1)}))
-    # Same probabilities from both runtimes, or the export is wrong.
     a = model.predict_proba(sample[:50])
     b = np.array([sess.run(None, {"input": s.reshape(1, -1)})[1][0] for s in sample[:50]])
-    return {
-        "native": native,
-        "onnx": onnx_t,
-        "onnx_max_abs_diff": float(np.abs(a - b).max()),
-        "onnx_bytes": len(onx.SerializeToString()),
-        "features": len(names),
-        "hardware": f"{cpu_name()}, {len(__import__('os').sched_getaffinity(0))} vCPU, 1 thread, Python {platform.python_version()}",
-    }
+    result.update(
+        {
+            "onnx": onnx_t,
+            "onnx_max_abs_diff": float(np.abs(a - b).max()),
+            "onnx_bytes": len(onx.SerializeToString()),
+        }
+    )
+    return result
 
 
 def reliability(conf, correct, bins=5):
     conf, correct = np.asarray(conf), np.asarray(correct, dtype=float)
     out = []
-    for lo in np.linspace(0, 1, bins, endpoint=False):
-        hi = lo + 1.0 / bins
-        m = (conf > lo) & (conf <= hi) if lo > 0 else (conf >= lo) & (conf <= hi)
+    edges = np.linspace(0, 1, bins + 1)
+    for i in range(bins):
+        lo = float(edges[i])
+        hi = 1.0 if i == bins - 1 else float(edges[i + 1])
+        m = (conf > lo) & (conf <= hi) if i > 0 else (conf >= lo) & (conf <= hi)
         if m.any():
             out.append({"range": f"{lo:.1f} to {hi:.1f}", "events": int(m.sum()), "mean_confidence": float(conf[m].mean()), "accuracy": float(correct[m].mean())})
     return out
 
 
 def load_predictions(paths):
-    """{model: {"meta": ..., "preds": {(runId, visitId, view): (class, confidence, latency_ms)}}}"""
+    """Return {model: {"meta": ..., "preds": {(runId, visitId, view): (class, confidence, latency_ms)}}}."""
     out = {}
     for path in paths:
         meta, preds = None, {}
@@ -268,7 +284,11 @@ def load_predictions(paths):
                 else:
                     top = max(d["probs"], key=d["probs"].get)
                     preds[(d["runId"], d["visitId"], d["view"])] = (top, d["probs"][top], d["latency_ms"])
-        name = meta["model"] + ("" if not meta else (" (reversed options)" if meta["order"][0] != "human_browser" else ""))
+        if meta is None:
+            raise ValueError(f"Missing meta line in {path}")
+        name = meta["model"] + (" (reversed options)" if meta["order"][0] != "human_browser" else "")
+        if name in out:
+            raise ValueError(f"Duplicate prediction model key: {name}")
         out[name] = {"meta": meta, "preds": preds}
     return out
 

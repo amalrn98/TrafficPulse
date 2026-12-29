@@ -14,11 +14,11 @@ export interface ValidatedIngestEvent {
   durationMs?: number;
   userAgent: string;
   referer?: string;
-  /** Visitor IP reported by a server-side integration. Only honored when a valid API key is presented. */
+  /** Visitor IP reported by a server-side integration. Only honoured when a valid API key is presented. */
   clientIp?: string;
   /** utm_source of the visited URL (the only query parameter TrafficPulse keeps). */
   utmSource?: string;
-  /** Visitor request headers forwarded by a server-side integration. Only honored with a valid API key. */
+  /** Visitor request headers forwarded by a server-side integration. Only honoured with a valid API key. */
   visitorHeaders?: Record<string, string>;
   clientSignals?: {
     webdriver?: boolean;
@@ -169,7 +169,7 @@ export function validateIngestPayload(
   }
   let cleanVisitorHeaders: Record<string, string> | undefined;
   if (b.visitorHeaders && typeof b.visitorHeaders === 'object' && !Array.isArray(b.visitorHeaders)) {
-    // Only allowlisted headers are kept; anything else (cookies, auth) is dropped.
+    // Only allowlisted headers are kept. Anything else (cookies, auth) is dropped.
     cleanVisitorHeaders = {};
     for (const name of FORWARDED_VISITOR_HEADERS) {
       const v = (b.visitorHeaders as Record<string, unknown>)[name];
@@ -206,7 +206,7 @@ export function validateIngestPayload(
   if (b.clientSignals && typeof b.clientSignals === 'object' && !Array.isArray(b.clientSignals)) {
     const cs = b.clientSignals;
 
-    // Defense-in-depth: Reject any attempt to transmit keystroke strings or form contents
+    // Defence-in-depth: Reject any attempt to transmit keystroke strings or form contents
     if (cs.key !== undefined || cs.keys !== undefined || cs.keystrokes !== undefined || cs.inputs !== undefined) {
       return {
         error: {

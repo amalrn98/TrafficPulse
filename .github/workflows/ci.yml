@@ -53,19 +53,16 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
 
       - name: Install Clean Dependencies
         run: npm ci || (sleep 5 && npm ci)
-
-      - name: Lint Workspaces
-        run: npm run lint
 
       - name: Setup Prisma Database Client (SQLite Local Mode)
         run: |
@@ -74,6 +71,15 @@ jobs:
 
       - name: Build All Workspaces
         run: npm run build
+
+      - name: Typecheck Workspaces
+        run: npm run typecheck
+
+      - name: Lint Workspaces
+        run: npm run lint
+
+      - name: Check ASD-STE100 Compliance (Advisory)
+        run: npm run check:ste100
 
       - name: Run Full Test Suite (SQLite)
         run: npm test
@@ -86,7 +92,7 @@ jobs:
           npm run db:push:postgres --workspace=@trafficpulse/dashboard
           npm test --workspace=@trafficpulse/dashboard
 
-      - name: Validate Docker Compose Configuration
+      - name: Validate Docker Compose Configuration and Build Image
         run: |
           cp .env.example .env
           docker compose config -q

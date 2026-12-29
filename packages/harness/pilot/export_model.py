@@ -50,10 +50,10 @@ def simplify(node):
 
 
 def fit_calibration(method, rows, X, y, classes):
-    """Out-of-fold probabilities with whole groups held out, then a calibrator on them.
-
-    The before/after numbers are measured with the calibrator itself held out by group too."""
+    """Fit out-of-fold probabilities with whole groups held out, then fit a calibrator."""
     groups = sorted({r["group"] for r in rows})
+    if len(groups) < 2:
+        raise ValueError("fit_calibration requires at least two groups")
     oof = np.zeros((len(rows), len(classes)))
     for g in groups:
         test = [i for i, r in enumerate(rows) if r["group"] == g]
@@ -89,13 +89,20 @@ def fit_calibration(method, rows, X, y, classes):
         "brierRaw": brier_raw,
         "brierCalibrated": brier_cal,
         "majorityRate": float(base_rate),
-        # Standard deviation of the calibrated top probability. Near zero means the calibrator
-        # learned the base rate: the held-out model had nothing it could rank by.
+        # Standard deviation of the calibrated top probability. Near zero means it learned the base rate.
         "spread": spread,
         "synthetic": not any(r.get("provenance") == "real_agent" for r in rows),
         "note": "Measured with whole groups held out for the model and for the calibrator.",
     }
     return cal
+
+
+def _file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def main():
@@ -104,7 +111,7 @@ def main():
     ap.add_argument("--out", default="data/pilot/tree-model.json")
     ap.add_argument("--view", default="combined", choices=["combined", "middleware", "sensor"])
     ap.add_argument("--feature-set", default="base", choices=FEATURE_SETS)
-    ap.add_argument("--include-real", action="store_true", help="also train on real_agent rows (the file must then stay local)")
+    ap.add_argument("--include-real", action="store_true", help="also train on real_agent rows (keep the file local)")
     ap.add_argument("--calibrate", default="isotonic", choices=["isotonic", "sigmoid", "none"])
     a = ap.parse_args()
 
@@ -122,7 +129,9 @@ def main():
     dump = model.booster_.dump_model()
     if dump.get("num_class", 1) != len(classes) and len(classes) > 2:
         raise SystemExit("class count mismatch")
-    objective = dump.get("objective", "")
+    objective = dump.get("objective", "").split(" ")[0]
+    if objective not in {"binary", "multiclass"}:
+        raise SystemExit(f"unsupported objective: {objective}")
     trees = [simplify(t["tree_structure"]) for t in dump["tree_info"]]
 
     cal = None
@@ -145,7 +154,7 @@ def main():
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "classes": classes,
         "featureNames": names,
-        "objective": objective.split(" ")[0],
+        "objective": objective,
         "numClass": len(classes),
         "trees": trees,
         "training": {
@@ -154,7 +163,7 @@ def main():
             "rows": len(rows),
             "provenance": dict(provenance),
             "synthetic": "real_agent" not in provenance,
-            "rowsSha256": hashlib.sha256(open(a.rows, "rb").read()).hexdigest(),
+            "rowsSha256": _file_sha256(a.rows),
             "params": model.get_params(),
         },
         "parity": parity,
@@ -166,9 +175,9 @@ def main():
     print(f"Wrote {a.out}: {len(trees)} trees, {len(names)} features, classes {classes}, {len(rows)} rows ({dict(provenance)})")
     if cal is not None:
         m = cal["measured"]
-        print(f"Calibration ({cal['method']}, {m['groups']} groups held out): ECE {m['eceRaw']:.3f} before, {m['eceCalibrated']:.3f} after; "
-              f"accuracy {m['accuracyRaw']:.3f} before, {m['accuracyCalibrated']:.3f} after (majority class {m['majorityRate']:.3f}); "
-              f"Brier {m['brierRaw']:.3f} before, {m['brierCalibrated']:.3f} after; spread {m['spread']:.3f}")
+        print(f"Calibration ({cal['method']}, {m['groups']} groups held out): ECE {m['eceRaw']:.3f} before, {m['eceCalibrated']:.3f} after. "
+              f"Accuracy {m['accuracyRaw']:.3f} before, {m['accuracyCalibrated']:.3f} after (majority class {m['majorityRate']:.3f}). "
+              f"Brier {m['brierRaw']:.3f} before, {m['brierCalibrated']:.3f} after. Spread {m['spread']:.3f}")
         if m["spread"] < 0.02:
             print("Warning: the calibrated probabilities are almost constant. The held-out model does not separate the classes, "
                   "so the calibration only learned the base rate. Do not use these probabilities as confidence.")

@@ -68,19 +68,32 @@ export function ReviewQueue({ siteId, isDemo, adminKey }: { siteId?: string; isD
     if (isDemo) params.set('demo', 'true');
     try {
       const res = await fetch(`/api/v1/admin/review?${params.toString()}`, { headers: authHeaders() });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (res.status !== 401 && res.status !== 403) {
+          setError(`Failed to load review queue (${res.status}).`);
+        }
+        return;
+      }
       const json = await res.json();
       setItems(json.items || []);
       setSummary(json.summary || null);
+      setError('');
     } catch {
-      // The panel stays as it was; the next refresh tries again.
+      setError('Unable to reach server for review queue updates.');
     }
   }, [siteId, isDemo, authHeaders]);
 
   useEffect(() => {
-    load();
+    let active = true;
+    const initialTimer = setTimeout(() => {
+      if (active) void load();
+    }, 0);
     const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    return () => {
+      active = false;
+      clearTimeout(initialTimer);
+      clearInterval(t);
+    };
   }, [load]);
 
   const decide = async (item: ReviewItem, body: Record<string, unknown>) => {
@@ -104,7 +117,7 @@ export function ReviewQueue({ siteId, isDemo, adminKey }: { siteId?: string; isD
   };
 
   return (
-    <div className="bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-sm">
+    <div className="bg-[#0f172a]/90 border border-slate-800/80 rounded-xl p-5 shadow-xs">
       <div className="flex items-baseline justify-between mb-1">
         <h3 className="text-sm font-semibold text-slate-200">Review queue</h3>
         {summary && (
@@ -114,10 +127,10 @@ export function ReviewQueue({ siteId, isDemo, adminKey }: { siteId?: string; isD
         )}
       </div>
       <p className="text-[11px] text-slate-500 mb-3">
-        Identifiers and sessions the classifier could not settle. Approving a User-Agent or network adds a known fact, so the next request is labeled at once.
-        Approved items are exported as labeled examples (<code>/api/v1/admin/review/export</code>). Text below comes from visitors.
+        Identifiers and sessions the classifier could not settle. Approving a User-Agent or network adds a known fact, so the next request is labelled at once.
+        Approved items are exported as labelled examples (<code>/api/v1/admin/review/export</code>). Text below comes from visitors.
       </p>
-      {error && <p className="text-xs text-rose-400 mb-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-rose-400 mb-2">{error}</p>}
       {items.length === 0 ? (
         <p className="text-[11px] text-slate-500">Nothing to review.</p>
       ) : (

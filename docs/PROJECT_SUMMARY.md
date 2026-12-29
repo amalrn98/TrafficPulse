@@ -4,34 +4,34 @@ Closing summary of TrafficPulse, written on 7 December 2026 when active developm
 
 ## What TrafficPulse is
 
-A self-hosted analytics service that reports how much of a site's traffic comes from AI crawlers, AI agents acting for a user, scripts, people sent by AI answers, and ordinary visitors. A site sends requests through a browser script, a server middleware or a CDN worker. The server classifies each request and each visit, and a dashboard shows the mix. It measures this traffic; it does not block it.
+A self-hosted analytics service that reports how much of a site's traffic comes from AI crawlers, AI agents acting for a user, scripts, people sent by AI answers, and ordinary visitors. A site sends requests through a browser script, a server middleware or a CDN worker. The server classifies each request and each visit, and a dashboard shows the mix. It measures this traffic. It does not block it.
 
 ## State at close
 
 | Item | State |
 | :--- | :--- |
-| Version | 0.1.0, not released. No `v*.*.*` tag has been pushed; the first release tag is an owner decision. |
+| Version | 0.1.0, not released. No `v*.*.*` tag has been pushed. The first release tag is an owner decision. |
 | Classifier | 3.6.0-evidence |
 | Packages | `@trafficpulse/classifier`, `tracker`, `middleware`, `harness`, and the `dashboard` app |
-| Code | About 21,000 lines of TypeScript outside tests and builds |
+| Code | About 19,070 lines of TypeScript/TSX outside tests and builds |
 | Decisions recorded | 46 (DEC-001 to DEC-046 in [DECISIONS.md](DECISIONS.md)) |
-| Tests | Classifier 140, middleware 13, tracker 10, harness 41, dashboard 106 (97 pass and 9 need Redis or Postgres, which CI provides). CI runs these plus CodeQL and a Trivy image scan on every pull request. |
-| Test deployment | The Render test services are suspended. The free Postgres instance expires on 5 January 2027; the free Key Value instance has no cost. |
+| Tests | Classifier 144, middleware 15, tracker 11, harness 41 (40 pass, 1 skipped without Playwright), dashboard 114 (including `audit-fixes.test.mjs`). CI runs these with SQLite, PostgreSQL 16, Redis 7, CodeQL, and Trivy. |
+| Test deployment | The Render test services are suspended. The free Postgres instance expires on 5 January 2027. The free Key Value instance has no cost. |
 
 ## What was built
 
 **Classifier** (`packages/classifier`), four layers:
 
-1. Fast path: verified identities and known facts. Vendor IP ranges, reverse DNS, signed agent requests (Web Bot Auth), and a registry of 13 AI vendors with five modes each (training crawl, search index, user fetch, browser agent, link click).
-2. Evidence scoring: weighted evidence from headers, network, User-Agent, the browser sensor and the edge TLS fingerprint, combined with a softmax over five classes. A label needs a score of at least 0.60 and a lead of at least 0.15, otherwise the answer is `unknown`.
-3. Session judgment: the requests of one visitor over time get their own label, revised as requests arrive. Evidence includes robots.txt, regular timing, missing JavaScript on a sensor site, interaction across pages, and (since 3.6.0) a hosted page view whose sensor beacon never came.
-4. Decision model: an optional second opinion (gradient-boosted trees in process, any model behind `/v1/systemone`, or the Gemini Decisions API). Off by default, and in shadow mode when on.
+1. Fast path: verified identities and known facts. Uses vendor IP ranges, reverse DNS, signed agent requests (Web Bot Auth), and a registry of 19 AI vendors with five modes each (training crawl, search index, user fetch, browser agent, link click).
+2. Evidence scoring: weighted evidence from headers, network, User-Agent, browser sensor, and edge TLS fingerprint, combined with softmax over five classes. A label needs a score of at least 0.60 and a lead of at least 0.15. Otherwise the result is `unknown`.
+3. Session judgment: the requests of one visitor over time get a session label that updates as requests arrive. Evidence includes robots.txt, regular timing, missing JavaScript on a sensor site, interaction across pages, and (since 3.6.0) a hosted page view whose sensor beacon never arrived.
+4. Decision model: an optional second opinion (gradient-boosted trees in process, a server behind `/v1/systemone`, or the Gemini Decisions API). Off by default, and in shadow mode when on.
 
-**Browser sensor** (`packages/tracker`, and `apps/dashboard/public/trafficpulse.js` as the served script): sends one beacon per page view with environment checks as booleans. Behavior signals are opt-in.
+**Browser sensor** (`packages/tracker`, built into `apps/dashboard/public/trafficpulse.js`, 3,555 bytes gzipped): sends one beacon per page view with boolean environment checks. Behaviour signals are opt-in.
 
-**Integrations**: Express and Next.js middleware, a Cloudflare Worker, and connectors for Cloudflare, Fastly and Akamai edge fingerprints.
+**Integrations**: Express and Next.js middleware, a Cloudflare Worker, and connectors for Cloudflare, Fastly, and Akamai edge fingerprints.
 
-**Dashboard** (`apps/dashboard`, Next.js with Prisma on SQLite or Postgres): ingestion API, classification pipeline, sessions, a review queue for unknown traffic, live updates, roles and site-scoped tokens with SSO through a signed proxy JWT, audit log, warehouse exports to S3-compatible storage, webhook and Slack alerts, an optional Redis Streams queue and an optional ClickHouse copy.
+**Dashboard** (`apps/dashboard`, Next.js 16 with React 19, Tailwind CSS 4, and Prisma 7 on SQLite or Postgres): ingestion API, classification pipeline, sessions, review queue for unknown traffic, live updates, roles and site-scoped tokens with SSO, audit log, warehouse exports to S3-compatible storage, webhook and Slack alerts, optional Redis Streams queue, and optional ClickHouse copy.
 
 **Agent test harness** (`packages/harness`): replays 148 cells (13 vendors, 5 modes, 5 platforms and controls) against a test site with the real middleware and sensor. It reports accuracy per integration tier and runs the decision-model comparisons.
 
@@ -52,7 +52,7 @@ Every figure here is from test traffic. None is from a production site.
 Works on the test traffic:
 
 - Declared crawlers and agents, and agents on vendor IP ranges, through the fast path.
-- Automated Chromium browsers that run the page script, on datacenter and residential networks.
+- Automated Chromium browsers that run the page script, on data centre and residential networks.
 - Script clients (curl, Python, Go, Node) and hosting networks.
 - Since 3.6.0: no-script fetches with a browser User-Agent from hosting networks on a site that has the sensor, and a Chromium driver that sends a Firefox or Safari User-Agent.
 
@@ -83,7 +83,7 @@ The 0.60 label threshold and 0.15 margin have not changed since DEC-007. Changin
 
 In order of value:
 
-1. **Put it on a real site.** Every open question above waits on real labeled traffic: the share of people who block the sensor script, the decision model's false alarms on people, and accuracy on real visitors.
+1. **Put it on a real site.** Every open question above waits on real labelled traffic: the share of people who block the sensor script, the decision model's false alarms on people, and accuracy on real visitors.
 2. **Measure people.** Have several people visit a test site from home and phone networks, with and without content blockers. This gives the baseline that the no-beacon check and the narrow decision-model scope need before they apply to home networks.
 3. **Sample Firefox automation.** Run Selenium with geckodriver and Playwright Firefox against the test site, and add checks for whatever separates them from a person's Firefox.
 4. **Test the untested providers.** Real CDN connectors, S3 and warehouse loads, Slack, an identity provider, ClickHouse, and the queue under load.

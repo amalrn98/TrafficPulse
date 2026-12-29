@@ -16,7 +16,7 @@ export default withTrafficPulse({
   apiKey: process.env.TRAFFICPULSE_API_KEY!,
   apiHost: process.env.TRAFFICPULSE_API_HOST || 'https://analytics.yourcompany.com',
   onClassified: (req, classification) => {
-    // Optional defense hook.
+    // Optional defence hook.
     // Use actorType from the documented taxonomy:
     //   'human_browser' | 'ai_crawler' | 'ai_agent' | 'search_crawler' | 'automation_tool' | 'unknown'
     if (classification.actorType === 'automation_tool' && classification.verificationStatus !== 'verified') {

@@ -1,16 +1,16 @@
 # Code of Conduct
 
-We are committed to providing a friendly, safe, and welcoming environment for everyone, regardless of background, identity, or experience level.
+We commit to a friendly, safe, and welcoming environment for all contributors. This applies regardless of background, identity, or experience level.
 
 ## Standards
 
 - Be respectful, constructive, and kind.
-- Value differing viewpoints and experiences.
-- Focus on what is best for the overall community.
-- Harassment, trolling, derogatory comments, or unwelcome behavior will not be tolerated.
+- Value different viewpoints and experiences.
+- Focus on what benefits the community.
+- Do not tolerate harassment, trolling, derogatory comments, or unwelcome behaviour.
 
-## Reporting & Questions
+## Reporting and Questions
 
-If you experience or witness unacceptable behavior, please reach out directly to **@mythicavalon on Discord**.
+If you experience or witness unacceptable behaviour, contact the repository maintainer privately via **@mythicavalon on Discord**.
 
-All concerns will be reviewed promptly and handled with confidentiality and care.
+The maintainers review all concerns promptly and keep reports confidential.

@@ -9,10 +9,11 @@
     "trafficpulse-harness": "./dist/harness/src/cli.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.9.0"
   },
   "scripts": {
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
     "test": "node --test dist/harness/tests/*.test.js",
     "harness": "node dist/harness/src/cli.js"
   },
@@ -23,7 +24,7 @@
   "author": "Amal Nair",
   "license": "Apache-2.0",
   "devDependencies": {
-    "@types/node": "^20.18.0",
-    "typescript": "^5.4.5"
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3"
   }
 }

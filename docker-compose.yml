@@ -1,14 +1,17 @@
 services:
-  # One-shot job: creates/updates tables before the app starts.
+  # One-shot job: creates or updates tables before the app starts.
   # Uses the builder stage because it contains the Prisma CLI (the runtime image does not).
   db-init:
     build:
       context: .
       dockerfile: Dockerfile
       target: builder
-    command: ['npx', 'prisma', 'db', 'push', '--schema=apps/dashboard/prisma/schema.postgres.prisma', '--skip-generate']
+    command: ['npm', 'run', 'db:push:postgres', '--workspace=@trafficpulse/dashboard']
     environment:
+      # Generate POSTGRES_PASSWORD with `openssl rand -hex 24` so it needs no URL encoding.
       - DATABASE_URL=postgresql://trafficpulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/trafficpulse?schema=public
+    networks:
+      - backend
     depends_on:
       postgres:
         condition: service_healthy
@@ -30,7 +33,11 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATABASE_URL=postgresql://trafficpulse:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/trafficpulse?schema=public
-      - REDIS_URL=redis://redis:6379
+      # Generate REDIS_PASSWORD with `openssl rand -hex 24` so it needs no URL encoding.
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
+    networks:
+      - frontend
+      - backend
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -57,6 +64,8 @@ services:
       POSTGRES_DB: trafficpulse
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U trafficpulse -d trafficpulse']
       interval: 10s
@@ -71,10 +80,15 @@ services:
     image: redis:7-alpine
     container_name: trafficpulse-redis
     restart: unless-stopped
+    command: ['sh', '-c', 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     volumes:
       - redis_data:/data
+    networks:
+      - backend
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -82,6 +96,11 @@ services:
       resources:
         limits:
           memory: 256M
+
+networks:
+  frontend:
+  backend:
+    internal: true
 
 volumes:
   postgres_data:

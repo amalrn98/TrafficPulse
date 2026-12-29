@@ -3,11 +3,11 @@ import assert from 'node:assert';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { MemoryRateLimiter, RedisRateLimiter } = jiti(resolve(__dirname, '../src/lib/rate-limit.ts'));
+const jiti = createJiti(import.meta.url);
+const { MemoryRateLimiter, RedisRateLimiter } = await jiti.import(resolve(__dirname, '../src/lib/rate-limit.ts'));
 
 test('RateLimiter - Allows requests within token burst capacity', () => {
   const limiter = new MemoryRateLimiter({ maxTokens: 5, refillRatePerSec: 1 });
@@ -70,13 +70,13 @@ test('RedisRateLimiter - Executes RESP EVAL against Redis TCP server and enforce
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 6379;
 
-  try {
-    const redisLimiter = new RedisRateLimiter(`redis://127.0.0.1:${port}`, {
-      maxTokens: 2,
-      refillRatePerSec: 1,
-      timeoutMs: 200,
-    });
+  const redisLimiter = new RedisRateLimiter(`redis://127.0.0.1:${port}`, {
+    maxTokens: 2,
+    refillRatePerSec: 1,
+    timeoutMs: 200,
+  });
 
+  try {
     const r1 = await redisLimiter.check('site_redis_1');
     assert.strictEqual(r1.allowed, true);
     assert.strictEqual(r1.remaining, 1);
@@ -89,6 +89,8 @@ test('RedisRateLimiter - Executes RESP EVAL against Redis TCP server and enforce
     assert.strictEqual(r3.allowed, false);
     assert.strictEqual(r3.retryAfterSec, 2);
   } finally {
+    redisLimiter.close();
+    server.closeAllConnections?.();
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }
 });
@@ -100,10 +102,14 @@ test('RedisRateLimiter - Falls back gracefully to in-memory limiter when Redis i
     timeoutMs: 50,
   });
 
-  const r1 = await offlineLimiter.check('fallback_client');
-  assert.strictEqual(r1.allowed, true);
-  const r2 = await offlineLimiter.check('fallback_client');
-  assert.strictEqual(r2.allowed, true);
-  const r3 = await offlineLimiter.check('fallback_client');
-  assert.strictEqual(r3.allowed, false);
+  try {
+    const r1 = await offlineLimiter.check('fallback_client');
+    assert.strictEqual(r1.allowed, true);
+    const r2 = await offlineLimiter.check('fallback_client');
+    assert.strictEqual(r2.allowed, true);
+    const r3 = await offlineLimiter.check('fallback_client');
+    assert.strictEqual(r3.allowed, false);
+  } finally {
+    offlineLimiter.close();
+  }
 });

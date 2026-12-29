@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const jiti = createJiti(root);
-const { maskIpAddress, extractClientIp } = jiti(resolve(root, 'src/lib/ip-utils.ts'));
-const { MemoryRateLimiter } = jiti(resolve(root, 'src/lib/rate-limit.ts'));
-const { metricsRegistry } = jiti(resolve(root, 'src/lib/metrics.ts'));
-const { verifyAdminAuth } = jiti(resolve(root, 'src/lib/auth.ts'));
-const { validateIngestPayload } = jiti(resolve(root, 'src/lib/validation.ts'));
+const jiti = createJiti(import.meta.url);
+const { maskIpAddress, extractClientIp } = await jiti.import(resolve(root, 'src/lib/ip-utils.ts'));
+const { MemoryRateLimiter } = await jiti.import(resolve(root, 'src/lib/rate-limit.ts'));
+const { metricsRegistry } = await jiti.import(resolve(root, 'src/lib/metrics.ts'));
+const { verifyAdminAuth } = await jiti.import(resolve(root, 'src/lib/auth.ts'));
+const { validateIngestPayload } = await jiti.import(resolve(root, 'src/lib/validation.ts'));
 
 test('maskIpAddress truncates compressed IPv6 to /64', () => {
   assert.strictEqual(maskIpAddress('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::');
@@ -21,26 +21,43 @@ test('maskIpAddress truncates compressed IPv6 to /64', () => {
 });
 
 test('extractClientIp ignores forwarding headers unless TRUST_PROXY=true', () => {
-  const h = new Headers({ 'x-forwarded-for': '1.2.3.4' });
-  delete process.env.TRUST_PROXY;
-  assert.strictEqual(extractClientIp(h), '');
+  const prev = process.env.TRUST_PROXY;
+  try {
+    const h = new Headers({ 'x-forwarded-for': '1.2.3.4' });
+    delete process.env.TRUST_PROXY;
+    assert.strictEqual(extractClientIp(h), '');
+  } finally {
+    if (prev === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = prev;
+  }
 });
 
 test('extractClientIp does not take the client-controlled leftmost XFF entry', () => {
-  process.env.TRUST_PROXY = 'true';
-  delete process.env.TRUSTED_PROXY_HOPS;
-  const ip = extractClientIp(new Headers({ 'x-forwarded-for': '66.249.66.1, 203.0.113.9' }));
-  delete process.env.TRUST_PROXY;
-  assert.strictEqual(ip, '203.0.113.9');
+  const prevTrust = process.env.TRUST_PROXY;
+  const prevHops = process.env.TRUSTED_PROXY_HOPS;
+  try {
+    process.env.TRUST_PROXY = 'true';
+    delete process.env.TRUSTED_PROXY_HOPS;
+    const ip = extractClientIp(new Headers({ 'x-forwarded-for': '66.249.66.1, 203.0.113.9' }));
+    assert.strictEqual(ip, '203.0.113.9');
+  } finally {
+    if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+    else process.env.TRUST_PROXY = prevTrust;
+    if (prevHops === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+    else process.env.TRUSTED_PROXY_HOPS = prevHops;
+  }
 });
 
 test('MemoryRateLimiter cleanup removes idle drained buckets and is bounded', () => {
   const rl = new MemoryRateLimiter({ maxTokens: 5, refillRatePerSec: 1 });
   for (let i = 0; i < 5; i++) rl.check('k');
   const real = Date.now;
-  Date.now = () => real() + 11 * 60 * 1000;
-  rl.cleanup();
-  Date.now = real;
+  try {
+    Date.now = () => real() + 11 * 60 * 1000;
+    rl.cleanup();
+  } finally {
+    Date.now = real;
+  }
   assert.strictEqual(rl.buckets.has('k'), false);
   const big = new MemoryRateLimiter();
   for (let i = 0; i < 120000; i++) big.check('x' + i);
@@ -55,12 +72,21 @@ test('histogram buckets are cumulative exactly once', () => {
 });
 
 test('malformed cookie header cannot crash admin auth, and cookies are not accepted', () => {
-  process.env.ADMIN_API_KEY = 'secret';
-  process.env.NODE_ENV = 'production';
-  const ok = verifyAdminAuth(new Request('http://x/', { headers: { authorization: 'Bearer secret', cookie: 'tp_admin_key=%E0%A4%A' } }));
-  assert.strictEqual(ok.authorized, true);
-  const viaCookie = verifyAdminAuth(new Request('http://x/', { headers: { cookie: 'tp_admin_key=secret' } }));
-  assert.strictEqual(viaCookie.authorized, false);
+  const prevKey = process.env.ADMIN_API_KEY;
+  const prevEnv = process.env.NODE_ENV;
+  try {
+    process.env.ADMIN_API_KEY = 'secret';
+    process.env.NODE_ENV = 'production';
+    const ok = verifyAdminAuth(new Request('http://x/', { headers: { authorization: 'Bearer secret', cookie: 'tp_admin_key=%E0%A4%A' } }));
+    assert.strictEqual(ok.authorized, true);
+    const viaCookie = verifyAdminAuth(new Request('http://x/', { headers: { cookie: 'tp_admin_key=secret' } }));
+    assert.strictEqual(viaCookie.authorized, false);
+  } finally {
+    if (prevKey === undefined) delete process.env.ADMIN_API_KEY;
+    else process.env.ADMIN_API_KEY = prevKey;
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+  }
 });
 
 test('validation strips query strings and fragments from path and referer', () => {
@@ -88,8 +114,8 @@ test('validation keeps only allowlisted visitor headers and a clean utm_source',
   assert.strictEqual(bad.data.utmSource, undefined);
 });
 
-test('traffic mix buckets split humans by AI referral and keep unknown separate', () => {
-  const { trafficMixBucket } = jiti(resolve(root, 'src/lib/db.ts'));
+test('traffic mix buckets split humans by AI referral and keep unknown separate', async () => {
+  const { trafficMixBucket } = await jiti.import(resolve(root, 'src/lib/db.ts'));
   assert.strictEqual(trafficMixBucket('human_browser', 'ai_answer'), 'human_from_ai');
   assert.strictEqual(trafficMixBucket('human_browser', 'search'), 'human_other');
   assert.strictEqual(trafficMixBucket('human_browser', null), 'human_other');
@@ -98,8 +124,8 @@ test('traffic mix buckets split humans by AI referral and keep unknown separate'
   assert.strictEqual(trafficMixBucket('something_new', null), 'unknown');
 });
 
-test('humans from AI answers are broken down by platform and by app', () => {
-  const { summarizeAiReferralBreakdown } = jiti(resolve(root, 'src/lib/db.ts'));
+test('humans from AI answers are broken down by platform and by app', async () => {
+  const { summarizeAiReferralBreakdown } = await jiti.import(resolve(root, 'src/lib/db.ts'));
   const b = summarizeAiReferralBreakdown([
     { clientOs: 'android', inAppBrowser: true, inAppName: 'ChatGPT', count: 4 },
     { clientOs: 'ios', inAppBrowser: true, inAppName: null, count: 3 },
@@ -120,8 +146,8 @@ test('humans from AI answers are broken down by platform and by app', () => {
   ]);
 });
 
-test('declared AI agents are grouped by mode in the documented order', () => {
-  const { summarizeAiAgentModes } = jiti(resolve(root, 'src/lib/db.ts'));
+test('declared AI agents are grouped by mode in the documented order', async () => {
+  const { summarizeAiAgentModes } = await jiti.import(resolve(root, 'src/lib/db.ts'));
   const rows = summarizeAiAgentModes([
     { agentMode: 'user_fetch', vendorId: 'openai', count: 2 },
     { agentMode: 'search_index', vendorId: 'perplexity', count: 1 },
@@ -133,8 +159,8 @@ test('declared AI agents are grouped by mode in the documented order', () => {
   assert.deepStrictEqual(rows[1].vendors.map((v) => v.vendorId), ['openai', 'perplexity']);
 });
 
-test('signed agent requests are summed by outcome and by Signature-Agent', () => {
-  const { summarizeSignedRequests } = jiti(resolve(root, 'src/lib/db.ts'));
+test('signed agent requests are summed by outcome and by Signature-Agent', async () => {
+  const { summarizeSignedRequests } = await jiti.import(resolve(root, 'src/lib/db.ts'));
   const s = summarizeSignedRequests([
     { signatureAgent: 'https://chatgpt.com', signatureStatus: 'verified', count: 7 },
     { signatureAgent: 'https://chatgpt.com', signatureStatus: 'invalid', count: 1 },
@@ -147,8 +173,8 @@ test('signed agent requests are summed by outcome and by Signature-Agent', () =>
   assert.deepStrictEqual(s.byAgent[0], { agent: 'https://chatgpt.com', verified: 7, failed: 2, unlisted: 0, other: 0 });
 });
 
-test('review queue: only unsure non-browser User-Agents, datacenter unknowns and unsure sessions are candidates', () => {
-  const { reviewCandidates, suggestUaToken, nextStatus, REVIEW_MIN_COUNT, REVIEW_QUEUE_CAP } = jiti(resolve(root, 'src/lib/review.ts'));
+test('review queue: only unsure non-browser User-Agents, datacenter unknowns and unsure sessions are candidates', async () => {
+  const { reviewCandidates, suggestUaToken, nextStatus, REVIEW_MIN_COUNT, REVIEW_QUEUE_CAP } = await jiti.import(resolve(root, 'src/lib/review.ts'));
   const bot = { actorType: 'unknown', confidence: 0.4, evidence: JSON.stringify(['non_browser_unrecognized_signature']), userAgent: 'FooBot/1.0', asn: 64500, networkType: 'datacenter', verifiedOrigin: false };
   assert.deepStrictEqual(reviewCandidates(bot).map((c) => c.kind), ['user_agent', 'asn']);
   // A browser User-Agent is never queued as an identifier
@@ -173,14 +199,14 @@ test('review queue: only unsure non-browser User-Agents, datacenter unknowns and
   assert.strictEqual(nextStatus('collecting', 1, 'session', 0), 'pending');
 });
 
-test('sessions: key uses stored values only, and labels are revised with history', () => {
-  const { sessionKey, reviseSession, MAX_REVISIONS } = jiti(resolve(root, 'src/lib/sessions.ts'));
+test('sessions: key uses stored values only, and labels are revised with history', async () => {
+  const { sessionKey, reviseSession, MAX_REVISIONS } = await jiti.import(resolve(root, 'src/lib/sessions.ts'));
   const k = sessionKey('site1', '198.51.100.0', 'Mozilla/5.0');
   assert.match(k, /^[0-9a-f]{64}$/);
   assert.notStrictEqual(k, sessionKey('site2', '198.51.100.0', 'Mozilla/5.0'));
 
   const at = new Date('2026-12-01T12:00:00Z');
-  // A new session is labeled, not revised
+  // A new session is labelled, not revised
   assert.strictEqual(reviseSession({ actorType: 'unknown', eventCount: 0, revisions: [] }, { actorType: 'human_browser', evidence: [] }, at).revised, false);
   // Same label: no revision
   assert.strictEqual(reviseSession({ actorType: 'human_browser', eventCount: 3, revisions: [] }, { actorType: 'human_browser', evidence: [] }, at).revised, false);

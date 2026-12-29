@@ -51,7 +51,7 @@ export interface HostingAsnFact {
 export type IdentifierKind = 'user_agent_token' | 'ip_cidr' | 'asn' | 'tls_fingerprint';
 
 /**
- * An identifier labeled by a person (review queue or admin API).
+ * An identifier labelled by a person (review queue or admin API).
  * user_agent_token is a case-insensitive substring, never a regular expression,
  * so stored facts cannot cause slow pattern matching.
  */
@@ -67,7 +67,7 @@ export interface ApprovedIdentifierFact {
 }
 
 /**
- * An app whose in-app browser can be recognized. `package` matches the Android package
+ * An app whose in-app browser can be recognised. `package` matches the Android package
  * name in X-Requested-With (sent by some Android WebViews). `ua_token` is a
  * case-insensitive substring of the User-Agent, e.g. "FBAV/" or "Instagram".
  */
@@ -80,7 +80,7 @@ export interface InAppFact {
 
 /**
  * An agent that signs requests with Web Bot Auth. `origin` is the Signature-Agent
- * origin; the server fetches its key directory only for origins listed here.
+ * origin. The server fetches its key directory only for origins listed here.
  */
 export interface SignatureAgentFact {
   origin: string;

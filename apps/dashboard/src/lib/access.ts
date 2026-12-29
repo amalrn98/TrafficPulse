@@ -9,11 +9,11 @@ import { JwksKeySource, verifyJwt, KeySource } from './jwt';
  * Access control for the dashboard API (DEC-042).
  *
  * Who can call:
- * - The ADMIN_API_KEY holder: role admin, every site. Unchanged from before; it is the break-glass key.
+ * - The ADMIN_API_KEY holder: role admin, every site. Unchanged from before. It is the break-glass key.
  * - An API token (`Authorization: Bearer tp_tok_...`): the role and sites it was created with.
  * - An SSO user: a signed JWT from an identity-aware proxy (Cloudflare Access, oauth2-proxy,
  *   Pomerium, ...), checked against the provider's JWKS, issuer and audience. The role comes
- *   from SSO_ROLE_MAP; a user who matches no rule gets SSO_DEFAULT_ROLE (default: no access).
+ *   from SSO_ROLE_MAP. A user who matches no rule gets SSO_DEFAULT_ROLE (default: no access).
  *
  * Roles, each including the one before:
  * - viewer: read analytics and the live stream.
@@ -172,22 +172,34 @@ function sameOrigin(req: Request, cfg: SsoConfig): boolean {
   if (!origin) return req.headers.get('sec-fetch-site') === 'same-origin';
   if (cfg.allowedOrigins.includes(origin)) return true;
   try {
-    return new URL(origin).host === new URL(req.url).host || new URL(origin).host === req.headers.get('host');
+    const parsedOrigin = new URL(origin);
+    if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') return false;
+    const reqUrl = new URL(req.url);
+    if (parsedOrigin.origin === reqUrl.origin) return true;
+    const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+    const expectedProto =
+      forwardedProto === 'https' || forwardedProto === 'http'
+        ? `${forwardedProto}:`
+        : reqUrl.protocol;
+    const host = req.headers.get('host');
+    return !!host && parsedOrigin.protocol === expectedProto && parsedOrigin.host === host;
   } catch {
     return false;
   }
 }
 
-// ---------------------------------------------------------------- authorization
+// ---------------------------------------------------------------- authorisation
 
 async function tokenPrincipal(token: string): Promise<Principal | 'invalid'> {
   const row = await prisma.apiToken.findUnique({ where: { tokenHash: hashToken(token) } });
   const now = new Date();
   if (!row || row.revokedAt || (row.expiresAt && row.expiresAt < now)) return 'invalid';
   if (!(ROLES as string[]).includes(row.role)) return 'invalid';
-  // lastUsedAt at most once a minute per token
+  // Update lastUsedAt at most once a minute per token.
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
-    prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: now } }).catch(() => undefined);
+    prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: now } }).catch((err) => {
+      logger.warn('Failed to update API token lastUsedAt', { tokenId: row.id, error: err instanceof Error ? err.message : String(err) });
+    });
   }
   let siteIds: string[] | null = null;
   if (row.siteIds) {
@@ -259,7 +271,7 @@ export async function identify(req: Request): Promise<Principal | { error: strin
     // A bearer value that is not the admin key may be an SSO token sent in Authorization.
     if (!(sso && sso.header === 'authorization' && bearer && !xAdmin)) return { error: admin.error || 'Unauthorized' };
   } else if (!sso) {
-    // No credentials and no SSO: development without ADMIN_API_KEY is open; anything else is refused.
+    // No credentials and no SSO: development without ADMIN_API_KEY is open. Anything else is refused.
     const admin = verifyAdminAuth(req);
     return admin.authorized ? adminPrincipal() : { error: admin.error || 'Unauthorized' };
   }

@@ -5,16 +5,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/amalrn98/TrafficPulse/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D20.0.0-green.svg" alt="Node Version"></a>
+  <a href="https://github.com/amalrn98/TrafficPulse/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Licence: Apache 2.0"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D20.9.0-green.svg" alt="Node Version"></a>
   <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
 </p>
 
-TrafficPulse is a self-hosted analytics service. You add a script tag, a middleware package or a CDN worker to your site. Every request is classified on the server, and a dashboard shows the traffic mix: which AI systems read your pages, how many visits are agents acting for a user, how many people arrive from ChatGPT, Perplexity or Gemini answers, and how much traffic it cannot classify with confidence.
+TrafficPulse is a self-hosted analytics service. You add a script tag, a middleware package or a CDN worker to your site. The server classifies every request. A dashboard shows the traffic mix, including AI crawlers, agents acting for users, visitors from AI answers, and uncertain traffic.
 
-It is built for marketing, content and data teams who want to **measure** this traffic. Bot-management products (Cloudflare, Akamai, DataDome, HUMAN) detect much of it too, but they are built to block it.
+It helps marketing, content and data teams **measure** this traffic. Bot-management products (Cloudflare, Akamai, DataDome, HUMAN) detect much of it too, but they exist to block it.
 
-**Status: version 0.1.0, not released. Active development stopped on 7 December 2026.** Everything described below is built and tested. The classifier has been measured on simulated traffic and on two small runs of real agents; it has not been measured on a production site. See [What has been measured](#what-has-been-measured), [Known limits](#known-limits) and the closing [project summary](docs/PROJECT_SUMMARY.md).
+**Status: version 0.1.0, not released. Active development stopped on 7 December 2026.** All described features are built and tested. We measured the classifier on simulated traffic and two small real-agent runs, not on a production site. See [What has been measured](#what-has-been-measured), [Known limits](#known-limits) and the closing [project summary](docs/PROJECT_SUMMARY.md).
 
 ---
 
@@ -66,7 +66,7 @@ The data is also available through the analytics API, an NDJSON or CSV export, a
 
 ## How a request is classified
 
-The classifier is in `packages/classifier` and is a pure function: `classify()` does no I/O, so the same code runs in the ingestion API, in Express or Next.js middleware, and in Cloudflare Workers. Network lookups run on the server first and are passed in. The label the server computes is the one stored; anything a client says about itself is discarded.
+The classifier is in `packages/classifier` and is a pure function: `classify()` does no I/O, so the same code runs in the ingestion API, in Express or Next.js middleware, and in Cloudflare Workers. Network lookups run on the server first and are passed in. The label the server computes is the one stored. Anything a client says about itself is discarded.
 
 ```mermaid
 flowchart TD
@@ -131,8 +131,8 @@ flowchart TD
 The rules behind the diagram:
 
 - **Hard evidence wins.** An IP inside a vendor's published range, a forward-confirmed reverse DNS name or a valid signature decides the label, and nothing later overrides it.
-- **A declared identity is not trusted on its own.** A GPTBot User-Agent from an address outside OpenAI's published list is labeled `unverified`, with lower confidence.
-- **No single weak signal decides.** A Chrome User-Agent with an automation flag from a cloud network adds up to automation; each of those alone does not.
+- **A declared identity is not trusted on its own.** A GPTBot User-Agent from an address outside OpenAI's published list is labelled `unverified`, with lower confidence.
+- **No single weak signal decides.** A Chrome User-Agent with an automation flag from a cloud network adds up to automation. Each of those alone does not.
 - **`unknown` is an answer.** Below the 0.60 score or the 0.15 lead, the event is `unknown` and the dashboard counts it as such.
 - **Confidence is heuristic.** It is capped by how the identity was checked and is not a measured probability. A calibrated mode exists for the decision model and is off until it is measured on real traffic.
 
@@ -144,7 +144,7 @@ The rules behind the diagram:
 flowchart TD
     subgraph SRC["Your site"]
         direction LR
-        T1["Tier 1: browser sensor<br/>trafficpulse.js, ~3 KB gzipped<br/>beacon after load"]
+        T1["Tier 1: browser sensor<br/>trafficpulse.js, ~3.5 KB gzipped<br/>beacon after load"]
         T2["Tier 2: middleware<br/>Next.js / Express / Workers<br/>fail-open, 2 retries"]
         T3["Tier 3: CDN worker or rule<br/>Cloudflare / Fastly / Akamai<br/>adds JA3, JA4, HTTP/2 fingerprint"]
     end
@@ -153,7 +153,7 @@ flowchart TD
 
     subgraph API["Ingestion API (app/api/v1/events/route.ts)"]
         direction LR
-        A1["64 KB limit, JSON parse,<br/>schema check, client labels dropped"] --> A2["Auth: site API key (SHA-256),<br/>or Origin match for keyless beacons"] --> A3["Rate limits per IP and per site<br/>memory, or Redis when REDIS_URL"]
+        A1["64 KB limit, JSON parse,<br/>schema check, client labels dropped"] --> A2["Auth: site API key (scrypt),<br/>or Origin match for keyless beacons"] --> A3["Rate limits per IP and per site<br/>memory, or Redis when REDIS_URL"]
     end
 
     A3 -->|"INGEST_MODE=inline (default)"| P1
@@ -165,11 +165,11 @@ flowchart TD
         P1["Enrich + classify<br/>(diagram above)"] --> P2["Store event: IP masked<br/>to /24 or /64, idempotency key"] --> P3["Session judgment"] --> P4["Review queue counts"]
     end
 
-    P2 --> DB[("SQLite or PostgreSQL via Prisma<br/>retention 90 days")]
+    P2 --> DB[("SQLite or PostgreSQL via Prisma 7<br/>retention 90 days")]
     P2 -.->|"CLICKHOUSE_URL"| CH[("ClickHouse copy<br/>masked IP only")]
     P2 -.->|"LIVE_UPDATES=true"| SSE["Server-Sent Events<br/>to open dashboards"]
 
-    DB --> DASH["Dashboard + analytics API<br/>viewer / analyst / admin,<br/>API tokens, SSO via proxy JWT"]
+    DB --> DASH["Dashboard + analytics API<br/>viewer / analyst / admin,<br/>API tokens (SHA-256), SSO via proxy JWT"]
     DB --> DL["Export download<br/>NDJSON or CSV, up to 31 days"]
     DB -.->|"EXPORT_WORKER=true, hourly"| S3[("S3-compatible bucket<br/>gzipped NDJSON per hour")]
     DB -.->|"ALERT_WORKER=true, every minute"| WH["Webhook or Slack<br/>count / share / spike, counts only"]
@@ -177,7 +177,9 @@ flowchart TD
     KF -->|"reloaded every 60 s"| P1
 ```
 
-Solid lines are always on. Dotted lines are optional and off by default; each is switched on by the setting on its label. Every optional sink fails open: if Redis, ClickHouse, the bucket or the webhook is down, ingestion still stores the event.
+Solid lines are always on. Dotted lines are optional and off by default. Each optional sink fails open so ingestion still stores the event if Redis, ClickHouse, object storage, or a webhook is down.
+
+Unkeyed browser beacons receive only `{ success, eventId }`. Keyed server-side callers receive the full classification fields.
 
 ---
 
@@ -195,11 +197,11 @@ All numbers below are from test traffic. None are from a production site.
 | TinyFish fetch | AWS | no | 6 | 0 | 0 |
 | **Total** | | | **36** | **24** | **13** |
 
-When the page script runs, the classifier caught every automated browser. When it does not run and the request comes through a residential proxy, the request looks like a person to the classifier. Gemini catches that case and misses everything from AWS, so it is recorded but not used to decide labels. Classifier 3.6.0 adds a check that turns the TinyFish fetch pattern (AWS, no script, on a site with the sensor) into `automation_tool` after 30 seconds; this was checked on a synthetic replay, not on a new run. The full write-up, including the 45 visits without a confirmed source, is in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md).
+When the page script runs, the classifier caught every automated browser. When it does not run and the request comes through a residential proxy, the request looks like a person to the classifier. Gemini catches that case and misses everything from AWS, so it is recorded but not used to decide labels. Classifier 3.6.0 adds a check that turns the TinyFish fetch pattern (AWS, no script, on a site with the sensor) into `automation_tool` after 30 seconds. This was checked on a synthetic replay, not on a new run. The full write-up, including the 45 visits without a confirmed source, is in [docs/REAL_AGENT_RUNS.md](docs/REAL_AGENT_RUNS.md).
 
 **Real agents, run 1.** 39 visits, mostly remote-desktop sessions, with unconfirmed labels. Useful findings, no accuracy figure. Same document.
 
-**Simulated traffic.** The agent test harness replays 148 cells (13 AI vendors, 5 modes, 5 platforms, plus controls) against a test site with the real middleware and sensor. Accuracy per integration tier is in [docs/ACCURACY.md](docs/ACCURACY.md). It measures the classifier against our own profiles of each vendor, so it is labeled synthetic and is not a claim about real traffic.
+**Simulated traffic.** The agent test harness replays 148 cells (13 AI vendors, 5 modes, 5 platforms, plus controls) against a test site with the real middleware and sensor. Accuracy per integration tier is in [docs/ACCURACY.md](docs/ACCURACY.md). It measures the classifier against our own profiles of each vendor, so it is labelled synthetic and is not a claim about real traffic.
 
 **Decision models.** Gradient-boosted trees and the Gemini Decisions API (zero-shot) were compared with evidence scoring on harness data: Gemini 65.0%, evidence scoring 66.5%. Neither model is the default. See [docs/DECISION_MODELS.md](docs/DECISION_MODELS.md).
 
@@ -218,7 +220,7 @@ When the page script runs, the classifier caught every automated browser. When i
 
 ## Quick start
 
-Requires Node.js 20 or later.
+Requires Node.js 20.9.0 or later.
 
 ```bash
 npm install
@@ -250,7 +252,7 @@ Start the dashboard in development mode:
 npm run dev
 ```
 
-For Docker, PostgreSQL and production settings, see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md). For the network table that the datacenter check needs, see `ASN_DB_PATH` in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+For Docker, PostgreSQL and production settings, see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md). For the network table that the data centre check needs, see `ASN_DB_PATH` in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ---
 
@@ -360,7 +362,7 @@ Everything here is off by default. Settings are listed in [docs/CONFIGURATION.md
 | `decidedBy` | `fast_path`, `evidence_scoring`, `decision_model` | Which layer decided |
 | `scores` | class to `0.00`-`1.00` | Evidence-scoring output per class, when that layer ran |
 | `activityType` | `page_view`, `content_fetch`, `api_query`, `unknown` | What the client appeared to be doing |
-| `referralType`, `referralSource` | `ai_answer`, `search`, `social`, `other`, `direct`; for example `chatgpt` | Where the visit came from |
+| `referralType`, `referralSource` | `ai_answer`, `search`, `social`, `other`, `direct`. For example `chatgpt` | Where the visit came from |
 | `asn`, `networkType` | number; `datacenter`, `vpn_proxy`, `residential_or_mobile`, `unknown` | The visitor's network |
 
 Each event also belongs to a session (`sessionId`) with its own label and revision history. The ingestion response returns `sessionActorType` and `sessionRevised`. The API is described in [docs/openapi.yaml](docs/openapi.yaml).
@@ -369,13 +371,13 @@ Each event also belongs to a session (`sessionId`) with its own label and revisi
 
 ## Security and privacy
 
-- **Tenant isolation:** events and aggregates are scoped by `siteId`; viewer and analyst tokens can be limited to sites.
-- **Validation:** payloads over 64 KB get `413`; malformed payloads and timestamps outside `[-7 days, +24 hours]` get `400`.
+- **Tenant isolation:** events and aggregates are scoped by `siteId`. Viewer and analyst tokens can be limited to sites.
+- **Validation:** payloads over 64 KB get `413`. Malformed payloads and timestamps outside `[-7 days, +24 hours]` get `400`.
 - **Authentication:** server integrations use per-site API keys, stored hashed. Browser beacons must match the site's Origin, and keyless beacons can be turned off with `REQUIRE_API_KEY=true`.
 - **Rate limiting:** per client IP and per site, with `429` and `Retry-After`.
 - **Spoof resistance:** `X-Forwarded-For` is ignored unless you say a proxy sets it.
 - **IP masking:** stored IPs have their host bits removed (`192.168.1.0`, `2001:db8:1:2::`).
-- **No hidden collection:** no keystrokes, form values or raw input; pointer signals are opt-in; DNT and GPC are honored.
+- **No hidden collection:** no keystrokes, form values or raw input. Pointer signals are opt-in. DNT and GPC are honoured.
 - **Outbound calls** (key directories, webhooks, decision-model APIs) have timeouts, size limits and no redirects. Webhook URLs must be public https addresses.
 - **Retention:** events are pruned after `RETENTION_DAYS` (default 90).
 
@@ -391,7 +393,7 @@ npm test
 
 Each package also has its own suite, for example `npm run test --workspace=@trafficpulse/classifier`. CI runs the tests on Node 22, CodeQL and a Trivy scan on every pull request.
 
-The classifier's regression suite (`packages/classifier/tests/evaluation.test.ts`) locks in intended behavior on labeled fixtures written alongside the code. It is not an accuracy benchmark; see [docs/EVALUATION.md](docs/EVALUATION.md).
+The classifier's regression suite (`packages/classifier/tests/evaluation.test.ts`) locks in intended behaviour on labelled fixtures written alongside the code. It is not an accuracy benchmark. See [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ---
 

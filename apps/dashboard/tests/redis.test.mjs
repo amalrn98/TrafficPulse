@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { RespParser, RespError, RespClient, encodeCommand, RespProtocolError } = jiti(resolve(__dirname, '../src/lib/redis.ts'));
+const jiti = createJiti(import.meta.url);
+const { RespParser, RespError, RespClient, encodeCommand, RespProtocolError } = await jiti.import(resolve(__dirname, '../src/lib/redis.ts'));
 
 const FIXTURE = Buffer.from(
   [

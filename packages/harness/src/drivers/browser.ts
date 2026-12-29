@@ -40,7 +40,7 @@ export async function openBrowserDriver(opts: { stealth?: boolean; stealthPatche
   const executablePath = process.env.HARNESS_CHROMIUM_PATH || undefined;
   const browser = await pw.chromium.launch({ executablePath });
   const info: BrowserInfo = { chromium: String(browser.version()), headless: true };
-  // A person does not patch their browser, so cells labeled human never get the patches.
+  // A person does not patch their browser, so cells labelled human never get the patches.
   const patches = opts.stealthPatches || STEALTH_PATCH_NAMES;
   const stealthFor = (cell: HarnessCell) => !!opts.stealth && cell.label.actorType !== 'human_browser';
 

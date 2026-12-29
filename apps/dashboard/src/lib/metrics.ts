@@ -23,15 +23,20 @@ function createHistogram(): LatencyHistogram {
 }
 
 function observeHistogram(histogram: LatencyHistogram, durationSec: number) {
+  if (!Number.isFinite(durationSec) || durationSec < 0) return;
   histogram.count += 1;
   histogram.sum += durationSec;
-  // Store the count in the first bucket that fits; render accumulates once.
+  // Store the count in the first bucket that fits. Render accumulates once.
   for (let i = 0; i < histogram.buckets.length; i++) {
     if (durationSec <= histogram.buckets[i]) {
       histogram.bucketCounts[i] += 1;
       break;
     }
   }
+}
+
+function escapeLabel(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
 }
 
 class MetricsRegistry {
@@ -44,23 +49,26 @@ class MetricsRegistry {
 
   /** Records one decision-model call (Layer 4): its outcome and, when it answered, its latency. */
   public recordDecisionModel(outcome: 'applied' | 'not_applied' | 'error' | 'timeout', durationMs?: number) {
-    this.decisionOutcomes.set(outcome, (this.decisionOutcomes.get(outcome) || 0) + 1);
-    if (durationMs !== undefined) observeHistogram(this.decisionLatency, durationMs / 1000);
+    const safeOutcome = escapeLabel(outcome);
+    this.decisionOutcomes.set(safeOutcome, (this.decisionOutcomes.get(safeOutcome) || 0) + 1);
+    if (durationMs !== undefined && Number.isFinite(durationMs) && durationMs >= 0) {
+      observeHistogram(this.decisionLatency, durationMs / 1000);
+    }
   }
 
   /**
    * Records an ingestion request.
    */
   public recordIngestRequest(status: 'success' | 'duplicate' | 'error', actorType: string = 'unknown') {
-    const key = `status="${status}",actor_type="${actorType}"`;
+    const key = `status="${escapeLabel(status)}",actor_type="${escapeLabel(actorType)}"`;
     this.ingestRequests.set(key, (this.ingestRequests.get(key) || 0) + 1);
   }
 
   /**
-   * Records an ingestion rejection with specific reason code.
+   * Records an ingestion rejection with a reason code.
    */
   public recordIngestRejection(reason: string) {
-    const key = `reason="${reason}"`;
+    const key = `reason="${escapeLabel(reason)}"`;
     this.ingestRejections.set(key, (this.ingestRejections.get(key) || 0) + 1);
   }
 

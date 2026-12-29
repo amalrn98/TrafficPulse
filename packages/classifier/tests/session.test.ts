@@ -85,11 +85,11 @@ test('session: no sensor on the site means missing JavaScript is not evidence', 
 
 test('session: js_without_interaction needs interaction to be measurable (DEC-024)', () => {
   const run = (extra: Partial<SessionEventInput>) => classifySession(pageViews(4, 30, () => ({ ranJs: true, interacted: false, ...extra })), { siteHasSensor: true });
-  // Behavior on, nobody interacted: the rule fires
+  // Behaviour on, nobody interacted: the rule fires
   assert.ok(run({ interactionObserved: true }).evidence.includes('session:js_without_interaction'));
   // Missing flag means observed, as before
   assert.ok(run({}).evidence.includes('session:js_without_interaction'));
-  // Behavior off: interaction was never measured, so a person is not marked idle
+  // Behaviour off: interaction was never measured, so a person is not marked idle
   const off = run({ interactionObserved: false });
   assert.ok(!off.evidence.includes('session:js_without_interaction'));
   assert.strictEqual(off.features.observedJsPageViews, 0);
@@ -97,11 +97,11 @@ test('session: js_without_interaction needs interaction to be measurable (DEC-02
 
 test('session: sessionInteraction reads behavior-only fields', () => {
   assert.deepStrictEqual(sessionInteraction(undefined), { interacted: false, interactionObserved: false });
-  // Behavior off: the sensor still sends interactionCount 0 and no entropy fields
+  // Behaviour off: the sensor still sends interactionCount 0 and no entropy fields
   assert.deepStrictEqual(sessionInteraction({ interactionCount: 0, dwellTimeMs: 4000 }), { interacted: false, interactionObserved: false });
-  // Behavior on, no movement: observed, not interacted
+  // Behaviour on, no movement: observed, not interacted
   assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 0, scrollEntropy: 0, interactionCount: 0 }), { interacted: false, interactionObserved: true });
-  // Behavior on, varied movement: interacted
+  // Behaviour on, varied movement: interacted
   assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 1.8, scrollEntropy: 1, interactionCount: 8, pointerSpeedCv: 0.6 }), { interacted: true, interactionObserved: true });
   // A scripted pointer is observed but is not interaction
   assert.deepStrictEqual(sessionInteraction({ mouseEntropy: 1.3, interactionCount: 8, pointerSpeedCv: 0.05 }), { interacted: false, interactionObserved: true });
@@ -140,7 +140,7 @@ test('session: crawl evidence supports ai_agent for declared search indexers onl
     events.unshift({ timestamp: T0 - 1000, path: '/robots.txt', actorType: 'ai_agent', verificationStatus: 'unverified', confidence: 0.75, ranJs: false, agentMode });
     return events;
   };
-  // Without the mode, robots.txt and a wide crawl favor the crawler classes and the session is unknown
+  // Without the mode, robots.txt and a wide crawl favour the crawler classes and the session is unknown
   assert.strictEqual(classifySession(indexer(undefined)).actorType, 'unknown');
   assert.strictEqual(classifySession(indexer('user_fetch')).actorType, 'unknown');
   // A session made of declared indexer requests keeps ai_agent, because the same evidence now supports it

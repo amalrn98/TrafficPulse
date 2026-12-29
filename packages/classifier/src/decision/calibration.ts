@@ -5,7 +5,7 @@
  * out-of-fold probabilities with whole groups held out. The tests compare this evaluator with
  * the Python one on the parity samples in the model file.
  *
- * - isotonic: per class, thresholds `x` and values `y`; linear interpolation, clipped at both ends.
+ * - isotonic: per class, thresholds `x` and values `y`. Linear interpolation, clipped at both ends.
  * - sigmoid: per class, p' = 1 / (1 + exp(-(a * p + b))).
  * A two-class calibration adjusts only `classes[1]` and sets the other to 1 - p. With more
  * classes each one is adjusted and the result divided by the sum (uniform if the sum is zero).
@@ -49,6 +49,7 @@ export interface CalibrationFile {
 export const MIN_CALIBRATION_SPREAD = 0.02;
 
 function interp(p: number, xs: number[], ys: number[]): number {
+  if (!Number.isFinite(p)) throw new Error('calibration: probability must be finite');
   if (p <= xs[0]) return ys[0];
   const last = xs.length - 1;
   if (p >= xs[last]) return ys[last];

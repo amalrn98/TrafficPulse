@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { RedisStreamQueue, queueFromEnv, QueueFullError } = jiti(resolve(__dirname, '../src/lib/queue.ts'));
-const { RespClient } = jiti(resolve(__dirname, '../src/lib/redis.ts'));
+const jiti = createJiti(import.meta.url);
+const { RedisStreamQueue, queueFromEnv, QueueFullError } = await jiti.import(resolve(__dirname, '../src/lib/queue.ts'));
+const { RespClient } = await jiti.import(resolve(__dirname, '../src/lib/redis.ts'));
 
 const REDIS = process.env.REDIS_TEST_URL;
 const skip = REDIS ? false : 'set REDIS_TEST_URL to run against a real Redis';

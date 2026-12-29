@@ -88,7 +88,7 @@ export class TreeModel {
     }
   }
 
-  /** Feature vector in model order. Features the model does not know are ignored; missing ones read as 0. */
+  /** Feature vector in model order. Features the model does not know are ignored. Missing ones read as 0. */
   vector(features: Record<string, number>): Float64Array {
     const x = new Float64Array(this.featureNames.length);
     for (const [name, v] of Object.entries(features)) {
@@ -121,7 +121,7 @@ export class TreeModel {
     return exps.map((e) => e / sum);
   }
 
-  /** Calibrated probabilities in the order of `classes`; the raw ones when the file has no calibration. */
+  /** Calibrated probabilities in the order of `classes`. The raw ones when the file has no calibration. */
   predictCalibratedVector(x: Float64Array): number[] {
     const p = this.predictVector(x);
     return this.calibrator ? this.calibrator.apply(p) : p;
@@ -147,7 +147,7 @@ export function validateTreeModel(f: TreeModelFile): void {
   if (!Array.isArray(f.trees) || f.trees.length === 0) throw new Error('tree-model: no trees');
   if (f.objective === 'multiclass' && f.trees.length % f.numClass !== 0) throw new Error('tree-model: tree count is not a multiple of the class count');
   const check = (n: TreeNode, depth: number): void => {
-    if (depth > MAX_DEPTH) throw new Error('tree-model: tree too deep');
+    if (depth >= MAX_DEPTH) throw new Error('tree-model: tree too deep');
     if (isLeaf(n)) {
       if (!Number.isFinite(n.leaf)) throw new Error('tree-model: bad leaf');
       return;

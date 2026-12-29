@@ -34,7 +34,7 @@ export const FORWARDED_VISITOR_HEADERS = [
   'signature-input',
   'signature-agent',
   // Edge fingerprints set by a CDN connector (see edge.ts). A CDN rule must overwrite
-  // any copy the visitor sent; the ingestion API honors them only with an API key.
+  // any copy the visitor sent. The ingestion API honours them only with an API key.
   'tp-edge',
   'tp-ja4',
   'tp-ja3',
@@ -58,7 +58,7 @@ export function maxHeaderLength(name: string): number {
 
 /**
  * Picks the allowlisted visitor headers using a getter, so it works with Node, Fetch
- * and Express header objects. Values are truncated; empty values are dropped.
+ * and Express header objects. Values are truncated. Empty values are dropped.
  */
 export function pickForwardedHeaders(get: (name: string) => string | string[] | undefined | null): Record<string, string> {
   const out: Record<string, string> = {};

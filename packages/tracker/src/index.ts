@@ -1,6 +1,6 @@
 /**
- * TrafficPulse Micro-Sensor Tracker
- * Privacy-preserving, zero-dependency client telemetry sensor with opt-out,
+ * TrafficPulse browser sensor.
+ * Privacy-first, zero-dependency client telemetry sensor with opt-out,
  * idempotency, and clean teardown support.
  */
 
@@ -10,12 +10,12 @@ export interface TrackerConfig {
   autoTrack?: boolean;
   respectDnt?: boolean;
   /**
-   * Set to true to enable behavioral signal collection (mouse entropy, scroll entropy, WebGL renderer).
-   * Default: false (opt-in required for GDPR/ePrivacy compliance).
+   * Set to true to collect behavioural signals (mouse entropy, scroll entropy, and WebGL renderer).
+   * Default is false (opt-in required for GDPR and ePrivacy compliance).
    */
   enableBehavior?: boolean;
   /**
-   * @deprecated Use enableBehavior instead. disableBiometrics=false is equivalent to enableBehavior=true.
+   * @deprecated Use enableBehavior instead. Setting disableBiometrics to false equals enableBehavior set to true.
    */
   disableBiometrics?: boolean;
 }
@@ -26,9 +26,9 @@ export interface CollectedTelemetry {
   path: string;
   method: string;
   userAgent: string;
-  /** document.referrer of the page view (query strings are removed by the server). */
+  /** Value of document.referrer for the page view. The server removes query strings. */
   referer?: string;
-  /** utm_source of the page URL, if present. */
+  /** Value of utm_source from the page URL, when present. */
   utmSource?: string;
   timestamp: string;
   clientSignals: {
@@ -36,18 +36,18 @@ export interface CollectedTelemetry {
     hasChromeObject: boolean;
     hasPlugins: boolean;
     screenConsistency: boolean;
-    /** Environment checks: booleans only, no raw navigator values leave the page. */
+    /** Environment checks. Only booleans leave the page, never raw navigator values. */
     navigatorConsistency: boolean;
     languagesPresent: boolean;
     windowConsistency: boolean;
-    /** Engine found by feature tests (gecko, blink, webkit), compared with the User-Agent on the server. */
+    /** Rendering engine from feature tests (gecko, blink, or webkit). Compared with the User-Agent on the server. */
     engine?: 'gecko' | 'blink' | 'webkit';
-    /** Milliseconds a short fixed loop took. Recorded only, carries no weight. */
+    /** Milliseconds taken by a short fixed loop. Recorded only and carries no weight. */
     jsTimingMs?: number;
     webglRenderer?: string;
     mouseEntropy?: number;
     scrollEntropy?: number;
-    /** Behavior checks, collected only when behavior is enabled (DEC-005). */
+    /** Behavioural checks. Collected only when enableBehavior is true (DEC-005). */
     pointerStraightness?: number;
     pointerSpeedCv?: number;
     clickWithoutPointer?: boolean;
@@ -56,6 +56,35 @@ export interface CollectedTelemetry {
     viewportWidth: number;
     viewportHeight: number;
   };
+}
+
+interface NavigatorLike {
+  userAgent?: string;
+  webdriver?: unknown;
+  plugins?: { length: number };
+  languages?: { length: number };
+  doNotTrack?: string;
+  msDoNotTrack?: string;
+  globalPrivacyControl?: boolean;
+  buildID?: unknown;
+  userAgentData?: unknown;
+  vendor?: string;
+  sendBeacon?: (url: string, data?: BodyInit | null) => boolean;
+}
+
+interface WindowLike {
+  chrome?: unknown;
+  doNotTrack?: string;
+  mozInnerScreenX?: unknown;
+  GestureEvent?: unknown;
+  outerWidth?: number;
+  outerHeight?: number;
+  innerWidth?: number;
+  innerHeight?: number;
+  scrollY?: number;
+  screen?: Screen;
+  localStorage?: Storage;
+  TrafficPulse?: TrafficPulseTracker;
 }
 
 export class TrafficPulseTracker {
@@ -67,12 +96,13 @@ export class TrafficPulseTracker {
   private clickWithoutPointer: boolean = false;
   private lastPointerType: string | undefined;
   private hasDispatched: boolean = false;
-  /** Path of the page view being measured; kept so an SPA view can be sent after the URL changed. */
+  /** Path of the active page view. Kept so an SPA view can be sent after the URL changes. */
   private pagePath: string | undefined = typeof location !== 'undefined' ? location.pathname : undefined;
-  /** document.referrer belongs to the first page view only; later SPA views come from this site. */
+  /** document.referrer applies to the first page view only. Later SPA views come from this site. */
   private isFirstView: boolean = true;
   private currentIdempotencyKey: string = '';
   private isDestroyed: boolean = false;
+  private flushTimer?: ReturnType<typeof setTimeout>;
   private origPushState?: typeof history.pushState;
   private wrappedPushState?: typeof history.pushState;
   private listeners: Array<{ target: EventTarget; type: string; handler: EventListenerOrEventListenerObject; capture: boolean }> = [];
@@ -86,47 +116,61 @@ export class TrafficPulseTracker {
     this.currentIdempotencyKey = this.generateIdempotencyKey();
 
     if (typeof window !== 'undefined' && !this.isOptedOut()) {
-      this.initListeners();
-      if (this.config.autoTrack !== false && this.config.siteId) {
-        // Schedule non-blocking telemetry flush after initial page settle
-        setTimeout(() => {
-          if (!this.hasDispatched && !this.isDestroyed) {
-            this.flush();
-          }
-        }, 2000);
-      }
+      this.start();
     }
   }
 
+  private start(): void {
+    this.isDestroyed = false;
+    if (this.listeners.length === 0) {
+      this.initListeners();
+    }
+    if (this.config.autoTrack !== false && this.config.siteId) {
+      this.scheduleFlush(2000);
+    }
+  }
+
+  private scheduleFlush(delayMs: number): void {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+    }
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      if (!this.hasDispatched && !this.isDestroyed) {
+        this.flush();
+      }
+    }, delayMs);
+  }
+
   private generateIdempotencyKey(): string {
+    const uuid = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : '';
+    if (uuid) {
+      return `tp_${uuid}`;
+    }
     const rand = Math.random().toString(36).substring(2, 9);
     return `tp_${Date.now()}_${rand}`;
   }
 
   /**
-   * Checks whether the user has opted out via Do Not Track (DNT), GPC, or explicit opt-out preference.
+   * Check whether the visitor opted out via Do Not Track (DNT), GPC, or local preference.
    */
   public isOptedOut(): boolean {
     if (typeof window === 'undefined') return true;
 
-    // Check localStorage opt-out flag
     try {
       if (window.localStorage && window.localStorage.getItem('trafficpulse_opt_out') === '1') {
         return true;
       }
     } catch {
-      // Storage access blocked by browser privacy policy
+      // Storage access is blocked by browser privacy policy.
     }
 
-    // Check Do Not Track and Global Privacy Control if configured
     if (this.config.respectDnt !== false) {
-      const nav = window.navigator as any;
-      const win = window as any;
-      // Do Not Track
+      const nav = window.navigator as unknown as NavigatorLike;
+      const win = window as unknown as WindowLike;
       if (nav.doNotTrack === '1' || win.doNotTrack === '1' || nav.msDoNotTrack === '1') {
         return true;
       }
-      // Global Privacy Control (GPC)
       if (nav.globalPrivacyControl === true) {
         return true;
       }
@@ -136,7 +180,7 @@ export class TrafficPulseTracker {
   }
 
   /**
-   * Explicitly sets opt-out preference and ceases telemetry collection.
+   * Save the opt-out preference and stop telemetry collection.
    */
   public optOut(): void {
     try {
@@ -144,13 +188,13 @@ export class TrafficPulseTracker {
         window.localStorage.setItem('trafficpulse_opt_out', '1');
       }
     } catch {
-      // Storage access blocked
+      // Storage access is blocked.
     }
     this.teardown();
   }
 
   /**
-   * Clears opt-out preference.
+   * Clear the opt-out preference and resume collection if DNT and GPC allow it.
    */
   public optIn(): void {
     try {
@@ -158,7 +202,12 @@ export class TrafficPulseTracker {
         window.localStorage.removeItem('trafficpulse_opt_out');
       }
     } catch {
-      // Storage access blocked
+      // Storage access is blocked.
+    }
+    if (typeof window !== 'undefined' && !this.isOptedOut() && this.isDestroyed) {
+      this.hasDispatched = false;
+      this.currentIdempotencyKey = this.generateIdempotencyKey();
+      this.start();
     }
   }
 
@@ -173,25 +222,38 @@ export class TrafficPulseTracker {
       return { siteId: '' };
     }
     const currentScript =
-      (document.currentScript as HTMLScriptElement) ||
+      (document.currentScript as HTMLScriptElement | null) ||
       (typeof document.querySelector === 'function' ? document.querySelector('script[data-site-id]') : null);
 
-    const disableBiometrics = currentScript?.getAttribute('data-disable-biometrics');
-    const enableBehavior = currentScript?.getAttribute('data-enable-behavior');
+    const disableBiometricsAttr = currentScript?.getAttribute('data-disable-biometrics');
+    const enableBehaviorAttr = currentScript?.getAttribute('data-enable-behavior');
+
+    let enableBehavior: boolean | undefined;
+    if (enableBehaviorAttr === 'true') enableBehavior = true;
+    else if (enableBehaviorAttr === 'false') enableBehavior = false;
+
+    let disableBiometrics: boolean | undefined;
+    if (disableBiometricsAttr === 'true') disableBiometrics = true;
+    else if (disableBiometricsAttr === 'false') disableBiometrics = false;
 
     return {
       siteId: currentScript?.getAttribute('data-site-id') || '',
       apiHost: currentScript?.getAttribute('data-api-host') || '',
       autoTrack: currentScript?.getAttribute('data-auto-track') !== 'false',
       respectDnt: currentScript?.getAttribute('data-respect-dnt') !== 'false',
-      enableBehavior: enableBehavior === 'true' || disableBiometrics === 'false',
-      disableBiometrics: disableBiometrics === 'true' || enableBehavior === 'false',
+      enableBehavior,
+      disableBiometrics,
     };
   }
 
-  private addTrackedListener(target: EventTarget, type: string, handler: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean): void {
+  private addTrackedListener(
+    target: EventTarget,
+    type: string,
+    handler: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions | boolean
+  ): void {
     target.addEventListener(type, handler, options);
-    // removeEventListener needs the same capture flag, or a capture listener stays attached
+    // removeEventListener requires the same capture flag, or capture listeners stay attached.
     const capture = typeof options === 'boolean' ? options : !!options?.capture;
     this.listeners.push({ target, type, handler, capture });
   }
@@ -199,11 +261,8 @@ export class TrafficPulseTracker {
   private initListeners(): void {
     if (typeof window === 'undefined') return;
 
-    // Interaction listeners (only if behavior is enabled)
     if (this.isBehaviorEnabled()) {
-      // Mouse movement (throttled to 20 samples maximum)
-      // Touch and pen taps send compatibility mouse events: they are not a pointer path, so they
-      // are not sampled and do not count as a click without a path.
+      // Touch and pen taps emit compatibility mouse events. Ignore them for pointer paths.
       const pointerHandler = (e: Event) => {
         this.lastPointerType = (e as PointerEvent).pointerType;
       };
@@ -219,15 +278,14 @@ export class TrafficPulseTracker {
       };
       this.addTrackedListener(window, 'mousemove', mouseHandler, { passive: true });
 
-      // A pointer click (detail > 0, so not a keyboard activation) with no pointer path before it.
-      // Capture phase: it must run before the page's own handler, which may call pushState and
-      // reset the path for the next page view.
+      // Capture phase runs before page handlers that might call pushState and reset the path.
       const clickHandler = (e: Event) => {
-        if ((e as MouseEvent).detail > 0 && this.isMousePointer() && this.mouseCoords.length < 2) this.clickWithoutPointer = true;
+        if ((e as MouseEvent).detail > 0 && this.isMousePointer() && this.mouseCoords.length < 2) {
+          this.clickWithoutPointer = true;
+        }
       };
       this.addTrackedListener(window, 'click', clickHandler, { passive: true, capture: true });
 
-      // Scroll interaction
       const scrollHandler = () => {
         this.interactionCount++;
         if (this.scrollDeltas.length < 20) {
@@ -237,13 +295,16 @@ export class TrafficPulseTracker {
       this.addTrackedListener(window, 'scroll', scrollHandler, { passive: true });
     }
 
-    // Key presses count only - NEVER logs key contents, characters, or form input
+    // Count key presses only. Never collect key values, characters, or form input.
     const keyHandler = () => {
       this.interactionCount++;
     };
     this.addTrackedListener(window, 'keydown', keyHandler, { passive: true });
 
-    // Page lifecycle listeners (with strict deduplication guard)
+    if (this.config.autoTrack === false) {
+      return;
+    }
+
     const visibilityHandler = () => {
       if (document.visibilityState === 'hidden' && !this.hasDispatched) {
         this.flush();
@@ -258,14 +319,20 @@ export class TrafficPulseTracker {
     };
     this.addTrackedListener(window, 'pagehide', pagehideHandler);
 
-    // Single-Page-App (SPA) navigation listeners
+    // Single-page application navigation hooks.
     const origPushState = typeof history !== 'undefined' ? history.pushState : undefined;
     if (origPushState && typeof history !== 'undefined') {
       this.origPushState = origPushState;
       const wrapper = (...args: Parameters<typeof history.pushState>) => {
-        // Send the page view being left if its beacon has not gone out yet.
-        if (!this.hasDispatched && !this.isDestroyed) this.flush();
+        const prevPayload =
+          !this.hasDispatched && !this.isDestroyed && this.config.siteId && !this.isOptedOut()
+            ? this.collectSignals()
+            : undefined;
         origPushState.apply(history, args);
+        if (prevPayload) {
+          this.hasDispatched = true;
+          this.sendPayload(prevPayload);
+        }
         this.handleSpaNavigation();
       };
       this.wrappedPushState = wrapper;
@@ -273,7 +340,7 @@ export class TrafficPulseTracker {
     }
 
     const popstateHandler = () => {
-      // The URL has already changed; pagePath still names the page being left.
+      // The URL already changed. pagePath still holds the page being left.
       if (!this.hasDispatched && !this.isDestroyed) this.flush();
       this.handleSpaNavigation();
     };
@@ -281,6 +348,10 @@ export class TrafficPulseTracker {
   }
 
   private handleSpaNavigation(): void {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
     this.hasDispatched = false;
     this.isFirstView = false;
     this.pagePath = typeof location !== 'undefined' ? location.pathname : undefined;
@@ -292,15 +363,13 @@ export class TrafficPulseTracker {
     this.lastPointerType = undefined;
     this.currentIdempotencyKey = this.generateIdempotencyKey();
 
-    setTimeout(() => {
-      if (!this.hasDispatched && !this.isDestroyed) {
-        this.flush();
-      }
-    }, 1500);
+    if (this.config.autoTrack !== false && this.config.siteId && !this.isDestroyed) {
+      this.scheduleFlush(1500);
+    }
   }
 
   /**
-   * Calculates Shannon entropy of directional vector changes in mouse movements.
+   * Calculate Shannon entropy of direction changes in mouse movements.
    */
   private calculateMouseEntropy(): number {
     if (this.mouseCoords.length < 3) return 0;
@@ -309,14 +378,16 @@ export class TrafficPulseTracker {
     for (let i = 1; i < this.mouseCoords.length; i++) {
       const dx = this.mouseCoords[i].x - this.mouseCoords[i - 1].x;
       const dy = this.mouseCoords[i].y - this.mouseCoords[i - 1].y;
+      if (dx === 0 && dy === 0) continue;
       angles.push(Math.atan2(dy, dx));
     }
+    if (angles.length === 0) return 0;
 
     const bins = 8;
-    const counts = new Array(bins).fill(0);
+    const counts = new Array<number>(bins).fill(0);
     angles.forEach((a) => {
-      const normalized = (a + Math.PI) / (2 * Math.PI);
-      const binIdx = Math.min(Math.floor(normalized * bins), bins - 1);
+      const normalised = (a + Math.PI) / (2 * Math.PI);
+      const binIdx = Math.min(Math.floor(normalised * bins), bins - 1);
       counts[binIdx]++;
     });
 
@@ -333,9 +404,9 @@ export class TrafficPulseTracker {
   }
 
   /**
-   * Straightness (net distance over path length, 0 to 1) and the coefficient of variation of
-   * the speed between samples. Scripted pointer moves tend to be straight and evenly timed.
-   * Needs at least 5 samples; otherwise both are undefined.
+   * Measure straightness (net distance divided by path length, from 0 to 1) and speed variation.
+   * Scripted pointer moves tend to be straight and evenly timed.
+   * Needs at least 5 samples. Otherwise both fields are undefined.
    */
   private calculatePointerShape(): { straightness?: number; speedCv?: number } {
     const c = this.mouseCoords;
@@ -354,13 +425,13 @@ export class TrafficPulseTracker {
     return { straightness: Math.min(1, net / path), speedCv: mean > 0 ? Math.sqrt(variance) / mean : undefined };
   }
 
-  /** False after a touch or pen event; true for a mouse, or when the browser sent no pointer event. */
+  /** Return false after a touch or pen event, and true for a mouse or missing pointer event. */
   private isMousePointer(): boolean {
     return this.lastPointerType !== 'touch' && this.lastPointerType !== 'pen';
   }
 
-  /** True when the navigator object looks unmodified: no own properties, native getters. */
-  private static navigatorLooksNative(nav: any): boolean {
+  /** Return true when the navigator object has no own properties and keeps native getters. */
+  private static navigatorLooksNative(nav: NavigatorLike): boolean {
     try {
       if (Object.getOwnPropertyNames(nav).length > 0) return false;
       const proto = Object.getPrototypeOf(nav);
@@ -374,7 +445,7 @@ export class TrafficPulseTracker {
     }
   }
 
-  /** Time of a short fixed loop, in milliseconds. Not scored. */
+  /** Measure the duration of a short fixed loop in milliseconds. Not scored. */
   private static measureJsTiming(): number | undefined {
     try {
       if (typeof performance === 'undefined' || typeof performance.now !== 'function') return undefined;
@@ -401,28 +472,27 @@ export class TrafficPulseTracker {
         return String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '');
       }
     } catch {
-      // Ignored in restricted environments
+      // WebGL can be disabled in restricted environments.
     }
     return undefined;
   }
 
   /**
-   * The rendering engine, found by features only that engine has, not by the User-Agent:
-   * mozInnerScreenX or buildID for Gecko, window.chrome, userAgentData or the Google vendor for
-   * Blink, GestureEvent or the Apple vendor for WebKit. Undefined when no test is clear.
+   * Detect the rendering engine from browser features instead of the User-Agent.
+   * Return undefined when no test gives a clear answer.
    */
-  public static detectEngine(win: any, nav: any): 'gecko' | 'blink' | 'webkit' | undefined {
+  public static detectEngine(win: WindowLike, nav: NavigatorLike): 'gecko' | 'blink' | 'webkit' | undefined {
     try {
       if (typeof win.mozInnerScreenX === 'number' || typeof nav.buildID === 'string') return 'gecko';
       if (win.chrome || nav.userAgentData || nav.vendor === 'Google Inc.') return 'blink';
       if (typeof win.GestureEvent === 'function' || nav.vendor === 'Apple Computer, Inc.') return 'webkit';
     } catch {
-      // fall through
+      // Feature inspection failed. Return undefined.
     }
     return undefined;
   }
 
-  /** The visitor's referrer for this page view, or undefined for direct visits. */
+  /** Return the referrer URL for this page view, or undefined for direct visits. */
   public static readReferrer(): string | undefined {
     try {
       const r = typeof document !== 'undefined' ? document.referrer : '';
@@ -432,7 +502,7 @@ export class TrafficPulseTracker {
     }
   }
 
-  /** utm_source of the current page URL, or undefined. */
+  /** Return the utm_source query parameter from the current URL, or undefined. */
   public static readUtmSource(): string | undefined {
     try {
       if (typeof location === 'undefined' || !location.search) return undefined;
@@ -444,19 +514,19 @@ export class TrafficPulseTracker {
   }
 
   public collectSignals(): CollectedTelemetry {
-    const nav = typeof navigator !== 'undefined' ? navigator : ({} as Navigator);
-    const win = typeof window !== 'undefined' ? window : ({} as Window);
-    const scr = typeof screen !== 'undefined' ? screen : ((win as any).screen || ({} as Screen));
+    const nav = (typeof navigator !== 'undefined' ? navigator : {}) as unknown as NavigatorLike;
+    const win = (typeof window !== 'undefined' ? window : {}) as unknown as WindowLike;
+    const scr = typeof screen !== 'undefined' ? screen : (win.screen || ({ width: 0, height: 0, colorDepth: 0 } as Screen));
 
-    const webdriver = !!(nav as any).webdriver;
-    const hasChromeObject = !!(win as any).chrome;
+    const webdriver = !!nav.webdriver;
+    const hasChromeObject = !!win.chrome;
     const hasPlugins = !!(nav.plugins && nav.plugins.length > 0);
     const screenConsistency = scr.width > 0 && scr.height > 0 && scr.colorDepth > 0;
     const behaviorEnabled = this.isBehaviorEnabled();
     const shape = behaviorEnabled ? this.calculatePointerShape() : {};
     const navigatorConsistency = TrafficPulseTracker.navigatorLooksNative(nav);
-    const languagesPresent = !!((nav as any).languages && (nav as any).languages.length > 0);
-    // Headless builds can report an outer window of 0. Outer versus inner size is not compared: page zoom changes it.
+    const languagesPresent = !!(nav.languages && nav.languages.length > 0);
+    // Headless builds can report an outer window of 0. Do not compare outer and inner size because zoom changes it.
     const windowConsistency = (win.outerWidth ?? 0) > 0 && (win.outerHeight ?? 0) > 0;
 
     return {
@@ -492,14 +562,8 @@ export class TrafficPulseTracker {
     };
   }
 
-  public flush(): void {
-    if (!this.config.siteId || this.isDestroyed || this.isOptedOut()) return;
-
-    // Immediately mark dispatched to avoid race condition between visibilitychange and pagehide
-    this.hasDispatched = true;
-
-    const payload = this.collectSignals();
-    // siteId in the query lets the server answer the CORS preflight for the right domain
+  private sendPayload(payload: CollectedTelemetry): boolean {
+    // Include siteId in the query so the server answers CORS preflight for the correct domain.
     const endpoint =
       (this.config.apiHost || '').replace(/\/$/, '') +
       '/api/v1/events?siteId=' +
@@ -516,27 +580,47 @@ export class TrafficPulseTracker {
       }
     }
 
-    if (!beaconSent && typeof fetch !== 'undefined') {
+    if (beaconSent) return true;
+
+    if (typeof fetch !== 'undefined') {
       fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Idempotency-Key': this.currentIdempotencyKey,
+          'X-Idempotency-Key': payload.idempotencyKey,
         },
         body: jsonStr,
         keepalive: true,
       }).catch(() => {});
+      return true;
+    }
+
+    return false;
+  }
+
+  public flush(): void {
+    if (!this.config.siteId || this.isDestroyed || this.isOptedOut()) return;
+
+    const payload = this.collectSignals();
+    // Mark dispatched before sending to stop duplicate sends from visibilitychange and pagehide.
+    this.hasDispatched = true;
+    const sent = this.sendPayload(payload);
+    if (!sent) {
+      this.hasDispatched = false;
     }
   }
 
   /**
-   * Cleans up event listeners and stops tracking on this instance.
+   * Remove event listeners, clear pending timers, and stop tracking on this instance.
    */
   public teardown(): void {
     this.isDestroyed = true;
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
     if (this.origPushState && typeof history !== 'undefined') {
-      // Only restore if our wrapper is still the active one. If another tracker (or library)
-      // wrapped on top of it, leave the chain alone: our wrapper becomes a no-op once destroyed.
+      // Restore pushState only if this wrapper is still active at the top of the chain.
       if (history.pushState === this.wrappedPushState) {
         history.pushState = this.origPushState;
       }
@@ -550,9 +634,9 @@ export class TrafficPulseTracker {
   }
 }
 
-// Global initialization in browser
+// Start one global instance in browser environments.
 if (typeof window !== 'undefined') {
-  const win = window as any;
+  const win = window as unknown as WindowLike;
   if (!win.TrafficPulse) {
     win.TrafficPulse = new TrafficPulseTracker();
   }

@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 
 /**
  * Live dashboard updates (Phase 3). The ingestion pipeline calls publishEventStored after it
- * stores an event; the stream endpoint (/api/v1/analytics/stream) tells connected dashboards
+ * stores an event. The stream endpoint (/api/v1/analytics/stream) tells connected dashboards
  * that a site has new data, and the dashboard reloads its numbers.
  *
  * The notice carries no event data, only the site id, so nothing new is exposed. The bus is
@@ -40,7 +40,7 @@ export interface LiveStreamOptions {
   heartbeatMs?: number;
   /** Several stored events within this time produce one notice. */
   debounceMs?: number;
-  /** The stream ends after this long; the client reconnects (bounds stale connections). */
+  /** The stream ends after this long. The client reconnects (bounds stale connections). */
   maxLifetimeMs?: number;
   signal?: AbortSignal;
   onClose?: () => void;
@@ -103,15 +103,22 @@ export function createLiveStream(opts: LiveStreamOptions): ReadableStream<Uint8A
       } catch {
         last = null;
       }
+      if (closed) return;
+
+      let polling = false;
       const poll = setInterval(async () => {
+        if (closed || polling) return;
+        polling = true;
         try {
           const now = await opts.latest();
-          if (now !== last) {
+          if (!closed && now !== last) {
             last = now;
             notify('poll');
           }
         } catch {
-          // A failed check is retried at the next interval
+          // A failed check retries at the next interval.
+        } finally {
+          polling = false;
         }
       }, pollMs);
       cleanups.push(() => clearInterval(poll));

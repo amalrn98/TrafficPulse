@@ -8,13 +8,13 @@ Expect a few dozen events per run. That is enough to read what each agent sends.
 
 - A machine you control with Node 20 or later and this repository built (`npm ci`, `npm run build`). The cloud session that builds the tooling cannot take inbound connections, so `serve` does not run there.
 - A public HTTPS URL that forwards to the machine, such as a tunnel or a small server. Two requirements:
-  - It must pass the original `Host` header through to the server, and `--public-url` must be that same URL. Run 3 checks signatures against the `Host` the server receives; if the tunnel rewrites it, every signature comes back `invalid`.
+  - It must pass the original `Host` header through to the server, and `--public-url` must be that same URL. Run 3 checks signatures against the `Host` the server receives. If the tunnel rewrites it, every signature comes back `invalid`.
   - Add `--trust-forwarded-for` so each visit gets the visitor's address and not the tunnel's. Only do this behind a proxy you control.
 - The IP-to-ASN table, for network type: download `https://iptoasn.com/data/ip2asn-combined.tsv.gz` to `packages/harness/data/asn/ip2asn-combined.tsv.gz`. Without it every network type is `unknown`.
 
 ## Option: send the visits to a dashboard too
 
-`serve --forward-url <dashboard> --forward-site-id <site id>` (with the site's API key in `HARNESS_FORWARD_API_KEY`) also sends every recorded visit to a TrafficPulse dashboard, so its whole pipeline sees real agents: queue, sessions, review, decision model, alerts and exports. The middleware payload goes as it is; the sensor payload goes with the visitor IP from the middleware and the browser's beacon headers. Both arrive as integration tier 2, because the forwarder holds the key, so the dashboard's tier counts do not describe these visits. The page path keeps the run, cell and visit id, so dashboard events (for example from `GET /api/v1/export/events`) join back to the cell labels in the records file.
+`serve --forward-url <dashboard> --forward-site-id <site id>` (with the site's API key in `HARNESS_FORWARD_API_KEY`) also sends every recorded visit to a TrafficPulse dashboard, so its whole pipeline sees real agents: queue, sessions, review, decision model, alerts and exports. The middleware payload goes as it is. The sensor payload goes with the visitor IP from the middleware and the browser's beacon headers. Both arrive as integration tier 2, because the forwarder holds the key, so the dashboard's tier counts do not describe these visits. The page path keeps the run, cell and visit id, so dashboard events (for example from `GET /api/v1/export/events`) join back to the cell labels in the records file.
 
 ## Option: a temporary test site on Render
 
@@ -22,13 +22,13 @@ You can host the test site on Render instead of a tunnel from your machine (DEC-
 
 What to know first:
 
-- A free web service spins down after 15 minutes without traffic and loses its local files when it does. It has no persistent disk and no SSH. Pull the records (below) after every run, and expect to lose any not pulled before an idle spin-down. A paid instance stays up; check Render's current price before choosing one. A persistent disk needs a paid plan.
+- A free web service spins down after 15 minutes without traffic and loses its local files when it does. It has no persistent disk and no SSH. Pull the records (below) after every run, and expect to lose any not pulled before an idle spin-down. A paid instance stays up. Check Render's current price before choosing one. A persistent disk needs a paid plan.
 - The repository is public, so Render needs no GitHub access to build it.
 - Render holds the raw requests of your test visits while the service exists, and its own logs record requests. Use it for your own devices and agents only.
 
 Steps (the build and start commands were run from a fresh clone with the table stubbed out):
 
-1. Choose a random run id and a records token. Keep both private; the run id is what names the pages.
+1. Choose a random run id and a records token. Keep both private. The run id is what names the pages.
    ```bash
    RUN=r$(date +%Y%m%d)-$(openssl rand -hex 6)
    TOKEN=$(openssl rand -hex 24)
@@ -53,24 +53,24 @@ Steps (the build and start commands were run from a fresh clone with the table s
 
 ## Run 1 (6 December 2026)
 
-The owner ran the Render option from a phone, with no desktop machine. 39 visits were recorded on the second service (`HARNESS_FORWARDED_HOPS=3`), plus 6 on a first service where every network type was `unknown` because the hop count was 1. The rows stay on the owner's side (DEC-022); only these aggregates are in the repository.
+The owner ran the Render option from a phone, with no desktop machine. 39 visits were recorded on the second service (`HARNESS_FORWARDED_HOPS=3`), plus 6 on a first service where every network type was `unknown` because the hop count was 1. The rows stay on the owner's side (DEC-022). Only these aggregates are in the repository.
 
-Labels of the 39 visits: 32 `unknown`, 4 `human_browser`, 2 `automation_tool`, 1 `ai_agent`. Networks: 31 datacenter, 8 residential or mobile. What the visits showed:
+Labels of the 39 visits: 32 `unknown`, 4 `human_browser`, 2 `automation_tool`, 1 `ai_agent`. Networks: 31 data centre, 8 residential or mobile. What the visits showed:
 
-- Pointer movement works on real traffic. Two remote Windows desktops (BrowserStack) driven by a person with real mouse movement were `human_browser` (0.9) on a datacenter network. The same service without pointer movement gave `unknown` (0.4). Most of the 32 `unknown` rows are remote-desktop sessions (BrowserStack, Browserling) on hosting networks: a person on a datacenter address, which the classifier correctly does not call either way.
+- Pointer movement works on real traffic. Two remote Windows desktops (BrowserStack) driven by a person with real mouse movement were `human_browser` (0.9) on a data centre network. The same service without pointer movement gave `unknown` (0.4). Most of the 32 `unknown` rows are remote-desktop sessions (BrowserStack, Browserling) on hosting networks: a person on a data centre address, which the classifier correctly does not call either way.
 - A visit made through a ChatGPT link with a real browser (Linux Chrome, a real GPU, a residential network) was `human_browser` when `navigator.webdriver` was false and `automation_tool` when it was true. Which agent made it is not confirmed.
 - A cloud browser with the `Claude-Agent/1.0` User-Agent token from a Google Cloud network was `ai_agent`, from the User-Agent only.
 - A Linux Chrome on an Azure network had `navigatorConsistency=false`, the first real firing of the navigator check, and was `automation_tool`.
 - A Firefox visit that was likely Tor Browser came from a network not on the hosting list and was `human_browser`.
 - Link previews and fetchers (Google Lens, a WhatsApp preview, two Linux fetchers) had no sensor beacon, as expected.
 - No agent sent `Signature-Input` or `Signature-Agent` headers, so signature verification is still untested on real traffic.
-- On the owner's Android phone the sensor beacon fires about 2 seconds after load, so phone visits carry no scroll or pointer behavior.
+- On the owner's Android phone the sensor beacon fires about 2 seconds after load, so phone visits carry no scroll or pointer behaviour.
 
-Not tested: ChatGPT agent, Gemini, Comet and Copilot runs with a confirmed agent, a range-verified agent visit, a signed request, and a person on a home PC. The data is too small and too uncertain in its labels to change weights or profiles; no profile was moved to `observed`.
+Not tested: ChatGPT agent, Gemini, Comet and Copilot runs with a confirmed agent, a range-verified agent visit, a signed request, and a person on a home PC. The data is too small and too uncertain in its labels to change weights or profiles. No profile was moved to `observed`.
 
 ## Run 2 (6 December 2026)
 
-The owner had ChatGPT drive two cloud browser and fetch services (TinyFish and Firecrawl) against the Render test site, with the visits forwarded to a dashboard (`--forward-url`) that ran the full pipeline and the Gemini Decisions API in shadow mode (DEC-022 opt-in for this test deployment only). ChatGPT recorded the visit ID of each visit it made, so 36 visits have a confirmed tool and mode. Rows stay off the repository; these are aggregates.
+The owner had ChatGPT drive two cloud browser and fetch services (TinyFish and Firecrawl) against the Render test site, with the visits forwarded to a dashboard (`--forward-url`) that ran the full pipeline and the Gemini Decisions API in shadow mode (DEC-022 opt-in for this test deployment only). ChatGPT recorded the visit ID of each visit it made, so 36 visits have a confirmed tool and mode. Rows stay off the repository. These are aggregates.
 
 Confirmed visits (labels from the orchestrator's log):
 
@@ -87,18 +87,18 @@ A rule of "automation when either says so" would have caught 30 of 36. Neither c
 Visits without a confirmed label (45, after removing the owner's own link previews and a smoke test):
 
 - 29 follow the same timing and network pattern as the confirmed visits (two cloud-browser visits through Cox, then two Cox fetches and two AWS fetches) and are most likely the same two tools. Evidence scoring and Gemini gave them the same answers as the confirmed rows.
-- 5 visits ran the page script on the ChatGPT browser-agent link (4 from Datacamp/CDN77 AS60068, 1 Firefox from Huawei Cloud AS136907), although ChatGPT reported its own browser as unavailable. 2 more Firefox visits from Huawei Cloud came on the fetch link. The 4 Datacamp visits were `automation_tool`; the 3 Firefox visits were `human_browser`, from a network that was not on the hosting list. The source is not known.
+- 5 visits ran the page script on the ChatGPT browser-agent link (4 from Datacamp/CDN77 AS60068, 1 Firefox from Huawei Cloud AS136907), although ChatGPT reported its own browser as unavailable. 2 more Firefox visits from Huawei Cloud came on the fetch link. The 4 Datacamp visits were `automation_tool`. The 3 Firefox visits were `human_browser`, from a network that was not on the hosting list. The source is not known.
 - 4 visits on the ChatGPT user-fetch link came from rotating residential networks, although ChatGPT reported an access error. 3 more no-script fetches came from other networks (Cogent and two small ISPs).
 - 2 visits with the User-Agent `node` from Google Cloud were `unknown`.
 
 What the run showed:
 
-- When the page script runs, evidence scoring flagged every Chrome-based automated browser (24 of 24 confirmed, 36 of 36 including the attributed rows), on datacenter and residential networks alike.
-- Without the page script, a residential proxy makes a fetcher look like a person to evidence scoring. Gemini caught those (6 of 6) but called every AWS visit human, including the 18 TinyFish browsers. The two make different mistakes; neither is better overall on this run.
+- When the page script runs, evidence scoring flagged every Chrome-based automated browser (24 of 24 confirmed, 36 of 36 including the attributed rows), on data centre and residential networks alike.
+- Without the page script, a residential proxy makes a fetcher look like a person to evidence scoring. Gemini caught those (6 of 6) but called every AWS visit human, including the 18 TinyFish browsers. The two make different mistakes. Neither is better overall on this run.
 - Neither ever answered `ai_agent`: these tools send no vendor token and no signature.
 - Firefox-based automation is not caught by the sensor checks, which target Chromium.
 
-Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) added to the hosting list; the network-name check also matches "clouds" and "cdn" followed by digits; the bare `node` and `undici` User-Agents are script HTTP clients. No weight or threshold changed. Follow-up (DEC-046, 7 December 2026): a page view from a hosting network with no sensor beacon after 30 seconds is now session evidence (the TinyFish fetch pattern becomes `automation_tool`), `DECISION_MODEL_SCOPE=no_script_residential` limits the model to the traffic where it helped, and the sensor reports its engine so a Chromium driver with a Firefox User-Agent is caught. Not built: checks for Firefox's own automation (no Firefox sample) and rotating-proxy detection (no reliable link without a new identifier).
+Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datacamp/CDN77 (AS60068) added to the hosting list. The network-name check also matches "clouds" and "cdn" followed by digits. The bare `node` and `undici` User-Agents are script HTTP clients. No weight or threshold changed. Follow-up (DEC-046, 7 December 2026): a page view from a hosting network with no sensor beacon after 30 seconds is now session evidence (the TinyFish fetch pattern becomes `automation_tool`), `DECISION_MODEL_SCOPE=no_script_residential` limits the model to the traffic where it helped, and the sensor reports its engine so a Chromium driver with a Firefox User-Agent is caught. Not built: checks for Firefox's own automation (no Firefox sample) and rotating-proxy detection (no reliable link without a new identifier).
 
 Cost: about 2.30 USD of TinyFish credit and 313 Firecrawl credits, on free or trial plans.
 
@@ -111,7 +111,7 @@ npm run harness -- serve --port 8787 --public-url https://<your-public-host> --t
 
 It prints where it wrote the links file (`data/harness/<runId>-links.html`). Open that file on your machine. It groups the URLs by run and gives the instruction for each. The file is never served: the public site has no page that lists the cell URLs, because a crawler that followed them would add visits with the wrong label.
 
-`/robots.txt` on the test site allows everything while it runs, so agents that honor robots.txt will not refuse the pages. A free Render service that has spun down answers it with "Disallow: /" itself.
+`/robots.txt` on the test site allows everything while it runs, so agents that honour robots.txt will not refuse the pages. A free Render service that has spun down answers it with "Disallow: /" itself.
 
 ## The runs
 
@@ -119,13 +119,13 @@ Each URL redirects to a fresh visit, so every page view is recorded on its own. 
 
 | Run | Who | What to do | What to look at |
 | :--- | :--- | :--- | :--- |
-| 1 | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behavior signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. Do not touch the mouse or keyboard while it works: with behavior on, your own pointer movement would be recorded as the agent's. | Whether the pointer, environment and timing fields differ from a person's. The label the classifier gives. |
-| 2 | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. Use the row for each device's operating system, because the label claims the platform. | The first real values for people: speed variation, click check, window and navigator checks. Any false positive. |
-| 2b | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behavior. The label also says how the link opened (WebView, Custom Tab or Safari view), and you cannot always know. Treat that part as a claim: check the in-app status and `X-Requested-With` in `inspect`, and drop the visit if it does not match. |
-| 3 | You, with ChatGPT agent | Ask it to open the `openai.browser_agent.linux` URL. | The signature status (`verified`, `invalid`, `unknown_key` and so on) and what else the agent sends. Keep one signed request as a test vector. |
-| 4 | You, with a hosted browser agent in the cloud | Ask it to open the `.cloud` URL for the machine it runs on (Linux, Windows or macOS). | Whether any environment check fires on a real cloud agent. Most hosted agents run Linux; use the Linux cell for those and check the User-Agent in `inspect`, dropping visits whose operating system does not match the cell. |
+| A | You, with Claude in Chrome, Comet or Copilot in Edge | Open the URL in the agent, behaviour signals on (the test site always turns them on). Use the `anthropic`, `perplexity` or `microsoft` row for the product and the operating system. Ask the agent to open the page and read it. Do not touch the mouse or keyboard while it works. | Whether pointer, environment and timing fields differ from a person. The label the classifier gives. |
+| B | You, by hand | Paste the URL into the address bar of each device you have. Move the pointer, scroll and click as usual. Use the row for each device operating system. | First real values for people: speed variation, click check, window and navigator checks. Any false positive. |
+| B2 | You, in an AI app | Send the URL in a chat inside the app and tap the link in the reply. Do not paste it into a browser. | In-app browsers on Android and iOS: window, navigator and touch behaviour. Check in-app status and `X-Requested-With` in `inspect`, and drop the visit if it does not match. |
+| C | You, with ChatGPT agent | Ask it to open the `openai.browser_agent.linux` URL. | Signature status (`verified`, `invalid`, `unknown_key`) and other headers sent. Keep one signed request as a test vector. |
+| D | You, with a hosted browser agent in the cloud | Ask it to open the `.cloud` URL for its operating system (Linux, Windows or macOS). | Whether any environment check fires on a real cloud agent. Check the User-Agent in `inspect`, and drop visits whose operating system does not match the cell. |
 
-The cells in each group were chosen so that the label is true for a real visit. Cells whose label claims a search, social or AI-answer referrer, and cells for people on a default install with behavior off, are left out. An agent opened on a bare URL sends no referrer, and the test site always turns behavior on.
+The cells in each group were chosen so that the label is true for a real visit. Cells whose label claims a search, social or AI-answer referrer, and cells for people on a default install with behaviour off, are left out. An agent opened on a bare URL sends no referrer, and the test site always turns behaviour on.
 
 A stealth-patched Playwright run is not part of these runs. Records from `serve` are marked `real_agent`, and a driven browser is not a real agent. The browser driver has its own option, `run --driver browser --browser-stealth` (DEC-032, docs/HARNESS.md), which marks rows `driven_browser` with `browser.variant: 'stealth'`.
 
@@ -135,7 +135,7 @@ A stealth-patched Playwright run is not part of these runs. Records from `serve`
 npm run harness -- inspect data/harness/real-1.jsonl
 ```
 
-For each record this prints the cell, visit id, provenance, classifier version and label, the network facts (network type, AS number, reverse DNS and signature status), the stored prediction for each tier, the evidence ids, the sensor fields and whether the behavior fields were present. A `CHECK:` line marks a record to look at before trusting it:
+For each record this prints the cell, visit id, provenance, classifier version and label, the network facts (network type, AS number, reverse DNS and signature status), the stored prediction for each tier, the evidence ids, the sensor fields and whether the behaviour fields were present. A `CHECK:` line marks a record to look at before trusting it:
 
 - `no_sensor_beacon`: a browser or human cell with no beacon. The agent may have fetched the page with a separate fetcher that runs no JavaScript.
 - `middleware_ua_looks_like_a_fetcher`: the server-side request does not look like a browser. The visit may not be the agent's browser.

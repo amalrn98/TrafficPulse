@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
+const jiti = createJiti(import.meta.url);
 
-const { metricsRegistry } = jiti(resolve(__dirname, '../src/lib/metrics.ts'));
-const { verifyMetricsAuth } = jiti(resolve(__dirname, '../src/lib/auth.ts'));
+const { metricsRegistry } = await jiti.import(resolve(__dirname, '../src/lib/metrics.ts'));
+const { verifyMetricsAuth } = await jiti.import(resolve(__dirname, '../src/lib/auth.ts'));
 
 test('Metrics - Ingestion requests, rejections, and latencies are recorded and formatted for Prometheus', () => {
   metricsRegistry.recordIngestRequest('success', 'ai_crawler');

@@ -24,20 +24,22 @@ export TRAFFICPULSE_API_HOST="https://analytics.yourcompany.com"
 
 File: `examples/express/middleware.js`
 
-Requires Node.js >= 20 and `@trafficpulse/middleware` installed:
+This example requires Node.js >= 20.9.0, `express`, and `@trafficpulse/middleware`:
 
 ```bash
-npm install @trafficpulse/middleware
+npm install express @trafficpulse/middleware
 node examples/express/middleware.js
 ```
 
-The Express adapter works with both CommonJS (`require`) and ES module bundlers.
+Note: `@trafficpulse/middleware@0.1.0` is not yet published to npm. Install it from this workspace when you run the example locally.
+
+The Express adapter supports both CommonJS (`require`) and ES modules (`import`).
 
 ## Cloudflare Workers
 
 File: `examples/cloudflare/worker.ts`
 
-Requires the Wrangler CLI:
+Install the Wrangler CLI and configure secrets before deployment:
 
 ```bash
 npm install -g wrangler
@@ -49,13 +51,13 @@ wrangler deploy
 
 ## Taxonomy Reference
 
-All examples use the documented taxonomy fields. Do NOT use the legacy `category` field in new code:
+All examples use the documented taxonomy fields. Do not use the legacy `category` field in new code:
 
 | Field | Values |
 |-------|--------|
 | `actorType` | `human_browser`, `ai_crawler`, `ai_agent`, `search_crawler`, `automation_tool`, `unknown` |
 | `verificationStatus` | `verified`, `claimed`, `inferred`, `unverified`, `unknown` |
 | `activityType` | `page_view`, `content_fetch`, `api_query`, `unknown` |
-| `confidence` | 0.00 to 1.00 (heuristic score, not calibrated probability) |
+| `confidence` | 0.00 to 1.00 (heuristic score unless a calibrated decision model sets the label) |
 
-See the [Classification Taxonomy section](../README.md) for full descriptions.
+See the [Classification output section](../README.md#classification-output) for full descriptions.

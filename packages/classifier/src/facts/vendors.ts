@@ -124,7 +124,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     country: 'US',
     publishesIpRanges: true,
     agents: [
-      { mode: 'training_crawl', name: 'Google-Extended', robotsToken: 'Google-Extended', verification: [], basis: 'documented', sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers', note: 'A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be told apart from search crawling by request.' },
+      { mode: 'training_crawl', name: 'Google-Extended', identifier: 'Google-Extended', robotsToken: 'Google-Extended', verification: [], basis: 'documented', sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers', note: 'A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be separated from search crawling by request.' },
       { mode: 'user_fetch', name: 'Google-CloudVertexBot', identifier: 'Google-CloudVertexBot', verification: ['rdns'], basis: 'documented', sourceUrl: 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers', note: 'Crawls on request of the site owner for Vertex AI Agents, not for Gemini answers.' },
       { mode: 'browser_agent', name: 'Google-Agent', identifier: 'Google-Agent', verification: ['web_bot_auth'], host: 'cloud', signatureAgent: 'https://agent.bot.goog', basis: 'documented', sourceUrl: 'https://developers.google.com/crawling/docs/crawlers-fetchers/web-bot-auth', note: 'Used by AI agents hosted on Google infrastructure. Google signs only a subset of its requests (Signature-Agent g="https://agent.bot.goog"), so unsigned requests must still be checked by IP and reverse DNS. The User-Agent contains `compatible; Google-Agent;` (mobile and desktop strings are documented) and is a rule. Google lists its ranges in user-triggered-agents.json, which is not bundled yet (the host is not reachable from the build sandbox), so an unsigned request is `unverified`, except from an address inside a bundled Google range (Googlebot), because range verification is family wide (DEC-028).' },
     ],
@@ -184,7 +184,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     country: 'US',
     publishesIpRanges: true,
     agents: [
-      { mode: 'training_crawl', name: 'Applebot-Extended', robotsToken: 'Applebot-Extended', verification: [], basis: 'documented', sourceUrl: 'https://support.apple.com/en-us/119829', note: 'A robots.txt control token. Applebot fetches the content.' },
+      { mode: 'training_crawl', name: 'Applebot-Extended', identifier: 'Applebot-Extended', robotsToken: 'Applebot-Extended', verification: [], basis: 'documented', sourceUrl: 'https://support.apple.com/en-us/119829', note: 'A robots.txt control token. Applebot fetches the content.' },
     ],
     gaps: {
       search_index: 'Applebot (a search crawler) builds the index for Siri and Spotlight.',
@@ -363,7 +363,7 @@ export const AI_VENDORS: readonly AiVendorFact[] = [
     name: 'DuckDuckGo',
     actorFamily: 'GenericCrawler',
     country: 'US',
-    publishesIpRanges: true,
+    publishesIpRanges: false,
     agents: [
       { mode: 'user_fetch', name: 'DuckAssistBot', identifier: 'DuckAssistBot', verification: [], basis: 'documented', sourceUrl: 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot' },
     ],

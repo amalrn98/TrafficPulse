@@ -10,7 +10,7 @@ function addressOnlyIn(family: string, list: string): { ip: string; cidr: string
   const cidr = info.lists![list].cidrs.find((c) => !others.has(c) && !c.includes(':') && parseIpv4(c.split('/')[0]) !== null);
   assert.ok(cidr, `${family} ${list} has a range no other list contains`);
   const base = cidr!.split('/')[0].split('.').map(Number);
-  // A single-address range is its own address; a larger one gets the next address.
+  // A single-address range is its own address. A larger one gets the next address.
   if (!cidr!.endsWith('/32')) base[3] += 1;
   return { ip: base.join('.'), cidr: cidr! };
 }

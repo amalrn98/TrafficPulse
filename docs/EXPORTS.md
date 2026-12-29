@@ -11,7 +11,7 @@ curl -H "Authorization: Bearer tp_tok_..." \
 ```
 
 - Needs the analyst role (an analyst token, an SSO analyst or the admin key). A site-scoped token can export only its sites.
-- `from` and `to` are ISO times; the range is `[from, to)`, at most 31 days. Without them you get the last 24 hours.
+- `from` and `to` are ISO times. The range is `[from, to)`, at most 31 days. Without them you get the last 24 hours.
 - `format` is `ndjson` (default) or `csv`. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`, so a spreadsheet does not run them as formulas.
 - At most `EXPORT_MAX_ROWS` rows per request (default 1,000,000), oldest first. Page with a later `from` for more.
 - Each download is written to the audit log (`data.export`).
@@ -38,7 +38,7 @@ Each closed hour of each site becomes one gzipped NDJSON file:
 The path uses Hive-style partitions, so BigQuery, Athena, Snowflake, Databricks and ClickHouse can read `site_id` and `dt` as columns. An hour with no events writes no file.
 
 - The worker runs every `EXPORT_INTERVAL_MIN` minutes (default 15) and exports an hour once it is `EXPORT_LAG_MIN` minutes old (default 10). It works off a backlog 48 hours per site per run.
-- A table `ExportCursor` remembers how far each site has been written. A failed upload is retried on the next run; the cursor moves only after a successful upload.
+- A table `ExportCursor` remembers how far each site has been written. A failed upload is retried on the next run. The cursor moves only after a successful upload.
 - The key is fixed per site and hour, so a repeated upload overwrites the same file instead of adding a duplicate.
 - A new site starts at `EXPORT_START` (default: 24 hours before the process started) or at the hour it was created, whichever is later.
 - **Late events are not exported.** An event stored after its hour has been exported (a queue backlog longer than `EXPORT_LAG_MIN`, or an integration that sends with delay) stays in the dashboard but is not in the file. Raise `EXPORT_LAG_MIN` if this matters, or re-export a range with the download endpoint.
@@ -82,4 +82,4 @@ CREATE STAGE tp_stage URL = 's3://my-trafficpulse-export/trafficpulse/events/' C
 COPY INTO events FROM @tp_stage MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE;
 ```
 
-Neither example has been run against a real warehouse yet; the upload was tested against a local server that checks the signature headers, not against S3, R2 or GCS.
+Neither example has been run against a real warehouse yet. The upload was tested against a local server that checks the signature headers, not against S3, R2 or GCS.

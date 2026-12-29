@@ -23,7 +23,7 @@ export interface EvidenceItem {
 
 /**
  * Starting scores before any evidence. Crawler classes start low because undeclared
- * crawlers are only recognized through network evidence.
+ * crawlers are only recognised through network evidence.
  */
 export const PRIOR: Record<ScoredClass, number> = {
   human_browser: 0.5,
@@ -35,7 +35,7 @@ export const PRIOR: Record<ScoredClass, number> = {
 
 /**
  * The weight table. Kept in one place so it can be tuned, and later replaced by the
- * Layer 4 decision model trained on labeled traffic. Values are heuristic.
+ * Layer 4 decision model trained on labelled traffic. Values are heuristic.
  */
 export const WEIGHTS = {
   browserUa: { human_browser: 1.0, ai_agent: 0.5, automation_tool: 0.3 },
@@ -75,11 +75,11 @@ export const WEIGHTS = {
   // DEC-046. The User-Agent names a browser whose engine the page did not find (a Chromium driver with
   // a Firefox User-Agent, or the reverse). Below navigatorTampered: a few people use User-Agent switchers.
   uaEngineMismatch: { automation_tool: 1.5, ai_agent: 1.0, human_browser: -1.5 },
-  // Phase 2 item 8. Behavior checks (only present when behavior is enabled, DEC-005).
+  // Phase 2 item 8. Behaviour checks (only present when behaviour is enabled, DEC-005).
   scriptedPointerPath: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.0 },
   clickWithoutPointerPath: { ai_agent: 0.8, automation_tool: 0.8, human_browser: -1.0 },
 
-  // Web Bot Auth. A verified signature is decided by the fast path; these cover the rest.
+  // Web Bot Auth. A verified signature is decided by the fast path. These cover the rest.
   signedAgentFailed: { automation_tool: 2.0, ai_agent: 1.0, human_browser: -2.5 },
   signedAgentUnlisted: { ai_agent: 1.5, automation_tool: 1.0, human_browser: -2.5 },
   signatureHeadersUnusable: { automation_tool: 1.0, ai_agent: 1.0, human_browser: -1.5 },
@@ -87,7 +87,10 @@ export const WEIGHTS = {
 } satisfies Record<string, Partial<Record<ScoredClass, number>>>;
 
 /** Families whose published ranges belong to AI products rather than search engines. */
-const AI_VENDOR_FAMILIES = new Set<ActorFamily>(['OpenAI', 'Anthropic', 'Perplexity', 'ByteDance', 'Cohere', 'CommonCrawl', 'Mistral', 'Meta']);
+const AI_VENDOR_FAMILIES = new Set<ActorFamily>([
+  'OpenAI', 'Anthropic', 'Perplexity', 'ByteDance', 'Cohere', 'CommonCrawl',
+  'Mistral', 'Meta', 'xAI', 'DeepSeek', 'Alibaba', 'Moonshot', 'Baidu', 'Zhipu',
+]);
 const SEARCH_VENDOR_FAMILIES = new Set<ActorFamily>(['Google', 'Microsoft', 'Apple']);
 
 const AGENT_UA_KEYWORDS = /\b(agent|assistant|operator|computer-use|computeruse)\b/i;
@@ -105,7 +108,7 @@ function isChromiumUa(ua: string): boolean {
 
 /**
  * True when the pointer moves at an almost constant speed (variation 0.15 or less over five or
- * more samples), which a person rarely does. Needs the behavior fields. Path straightness is
+ * more samples), which a person rarely does. Needs the behaviour fields. Path straightness is
  * recorded but not used: a person's first aimed movement is often nearly straight.
  */
 export function hasScriptedPointer(cs: ClientTelemetrySignals | undefined): boolean {
@@ -255,7 +258,7 @@ export function collectEvidence(meta: RequestMetadata, ua: string, facts: KnownF
     }
     if (hasHumanInteraction(cs)) {
       items.push({ id: 'human_interaction_biometrics_detected', reasonCode: REASON_CODES.BIOMETRIC_ENTROPY_OBSERVED, weights: WEIGHTS.humanInteraction, actorName: 'Interactive Browser Session' });
-    } else if ((cs.interactionCount || 0) > 5) {
+    } else if ((cs.interactionCount || 0) > 5 && !hasScriptedPointer(cs)) {
       items.push({ id: 'keyboard_or_touch_interaction', weights: WEIGHTS.keyboardInteraction });
     }
   }

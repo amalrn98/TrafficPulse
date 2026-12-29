@@ -9,7 +9,7 @@ export const LABEL_THRESHOLD = 0.6;
 export const LABEL_MARGIN = 0.15;
 
 export interface ScoreOutcome {
-  /** Normalized heuristic scores (sum to 1). */
+  /** Normalised heuristic scores (sum to 1). */
   scores: Record<ScoredClass, number>;
   top: ScoredClass;
   topScore: number;
@@ -20,9 +20,9 @@ export interface ScoreOutcome {
 }
 
 /**
- * Adds up evidence weights per class on top of the prior and normalizes with softmax.
+ * Adds up evidence weights per class on top of the prior and normalises with softmax.
  * The result is a heuristic ranking, not a calibrated probability: calibration needs
- * labeled traffic (Phase 4).
+ * labelled traffic (Phase 4).
  */
 export function combineEvidence(items: EvidenceItem[]): ScoreOutcome {
   const raw: Record<ScoredClass, number> = { ...PRIOR };

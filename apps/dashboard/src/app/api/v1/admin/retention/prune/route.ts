@@ -20,19 +20,39 @@ export async function POST(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const queryDays = searchParams.get('retentionDays');
-    if (queryDays) {
-      const parsed = parseInt(queryDays, 10);
-      if (!Number.isNaN(parsed) && parsed > 0) {
-        retentionDays = parsed;
+    if (queryDays !== null && queryDays !== '') {
+      if (!/^\d+$/.test(queryDays)) {
+        return NextResponse.json({ error: 'retentionDays must be a positive integer' }, { status: 400 });
       }
+      const parsed = Number(queryDays);
+      if (parsed < 1 || parsed > 36500) {
+        return NextResponse.json({ error: 'retentionDays must be between 1 and 36500' }, { status: 400 });
+      }
+      retentionDays = parsed;
     } else {
+      let rawText = '';
       try {
-        const body = await req.json();
-        if (body && typeof body.retentionDays === 'number' && body.retentionDays > 0) {
-          retentionDays = Math.floor(body.retentionDays);
-        }
+        rawText = await req.text();
       } catch {
-        // Optional body omitted in cron curl call
+        rawText = '';
+      }
+      if (rawText.trim()) {
+        let body: unknown;
+        try {
+          body = JSON.parse(rawText);
+        } catch {
+          return NextResponse.json({ error: 'Body must be valid JSON' }, { status: 400 });
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return NextResponse.json({ error: 'Body must be a JSON object' }, { status: 400 });
+        }
+        const d = (body as Record<string, unknown>).retentionDays;
+        if (d !== undefined) {
+          if (typeof d !== 'number' || !Number.isInteger(d) || d < 1 || d > 36500) {
+            return NextResponse.json({ error: 'retentionDays must be an integer between 1 and 36500' }, { status: 400 });
+          }
+          retentionDays = d;
+        }
       }
     }
 

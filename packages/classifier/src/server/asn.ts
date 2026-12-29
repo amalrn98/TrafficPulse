@@ -66,8 +66,10 @@ export class AsnDatabase {
 
       const parts = line.split('\t');
       if (parts.length < 3) continue;
-      const asn = Number(parts[2]);
-      if (!Number.isInteger(asn) || asn < 0) continue;
+      const asnStr = parts[2].trim();
+      if (!/^\d+$/.test(asnStr)) continue;
+      const asn = Number(asnStr);
+      if (!Number.isSafeInteger(asn) || asn < 0) continue;
       const country = (parts[3] || '').trim();
       const org = (parts[4] || '').trim();
 
@@ -105,12 +107,14 @@ export class AsnDatabase {
     );
   }
 
-  /** Loads a .tsv or .tsv.gz file. Returns null when the file is missing or unreadable. */
+  /** Load a .tsv or .tsv.gz file. Return null when the file is missing or unreadable. */
   static loadFile(path: string): AsnDatabase | null {
     if (!existsSync(path)) return null;
     try {
       const raw = readFileSync(path);
-      const text = path.endsWith('.gz') ? gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+      const text = path.endsWith('.gz')
+        ? gunzipSync(raw, { maxOutputLength: 256 * 1024 * 1024 }).toString('utf8')
+        : raw.toString('utf8');
       return AsnDatabase.fromTsv(text, path);
     } catch {
       return null;

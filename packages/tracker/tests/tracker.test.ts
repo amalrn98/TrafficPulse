@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { TrafficPulseTracker } from '../src/index';
 
 test('Tracker - Instantiates safely in non-browser / SSR environment', () => {
@@ -192,4 +195,14 @@ test('Tracker - teardown removes capture listeners, and the click check runs in 
     delete (global as any).window;
     delete (global as any).document;
   }
+});
+
+test('Tracker - built public/trafficpulse.js matches tracker bundle size budget', () => {
+  const pubPath = resolve(__dirname, '../../../../apps/dashboard/public/trafficpulse.js');
+  assert.ok(existsSync(pubPath), 'apps/dashboard/public/trafficpulse.js must exist');
+  const raw = readFileSync(pubPath);
+  const gz = gzipSync(raw);
+  assert.ok(raw.length > 1000, 'built sensor script must not be empty');
+  assert.ok(gz.length <= 5120, `gzipped sensor script (${gz.length} bytes) exceeds 5 KB ceiling`);
+  assert.ok(raw.toString('utf8').includes('TrafficPulse'), 'built sensor script should come from tracker source');
 });

@@ -1,6 +1,7 @@
 import type { RequestMetadata } from '../types';
 import type { KnownFacts } from '../facts/known-facts';
-import { readHeader } from '../headers';
+import { readHeader, FORWARDED_VISITOR_HEADERS } from '../headers';
+import { EDGE_HEADER_NAMES } from '../edge';
 import { describeClientEnvironment } from '../client-environment';
 import { collectEvidence, isBrowserUa } from '../scoring/evidence';
 
@@ -10,9 +11,9 @@ import { collectEvidence, isBrowserUa } from '../scoring/evidence';
  * a model reads in production exactly what it was trained on.
  *
  * Nothing that identifies a visitor or a test cell is a feature: not the IP, the AS number, the
- * reverse DNS name, the path, the Host header or any id. Network type, referral and behavior
+ * reverse DNS name, the path, the Host header or any id. Network type, referral and behaviour
  * signals are features, but they are tagged, because on harness data they give the label away
- * (DEC-017, DEC-018). A model file lists the features it uses; the rest are ignored.
+ * (DEC-017, DEC-018). A model file lists the features it uses. The rest are ignored.
  */
 
 /** Evidence ids that come from a vendor's published IP ranges or a verified identity. They are hard evidence, not model input. */
@@ -21,7 +22,7 @@ export const HARD_EVIDENCE_PREFIXES = ['ai_vendor_ip', 'search_vendor_ip', 'veri
 /** Evidence ids that depend on the network lookup. */
 export const NETWORK_EVIDENCE_PREFIXES = ['ip_datacenter_network', 'ip_vpn_or_proxy_network', 'ip_residential_or_mobile_network'];
 
-/** Evidence ids that come from opt-in behavior signals (DEC-005). */
+/** Evidence ids that come from opt-in behaviour signals (DEC-005). */
 export const BEHAVIOR_EVIDENCE_PREFIXES = [
   'human_interaction_biometrics_detected',
   'software_rasterizer_detected',
@@ -41,13 +42,13 @@ const NETWORK_VALUES = ['datacenter', 'vpn_proxy', 'residential_or_mobile', 'unk
 /** Headers left out of the text state: Host names the site, Referer is a referral, the rest are credentials. */
 const STATE_DROP_HEADERS = new Set(['host', 'referer', 'cookie', 'authorization']);
 
-/** What a decision model that reads text is shown. Only `base` inputs: no network, referral or behavior signal. */
+/** What a decision model that reads text is shown. Only `base` inputs: no network, referral or behaviour signal. */
 export interface DecisionState {
   user_agent: string;
   headers: Record<string, string>;
   /** Default sensor fields, or null when no JavaScript ran. */
   sensor: { webdriver: boolean; chrome_object: boolean; plugins: boolean; screen_consistent: boolean } | null;
-  /** Evidence ids from the classifier that are not network, behavior, referral or hard evidence. */
+  /** Evidence ids from the classifier that are not network, behaviour, referral or hard evidence. */
   signals: string[];
 }
 
@@ -63,7 +64,7 @@ export interface DecisionInput {
 }
 
 export interface DecisionInputOptions {
-  /** Network type from the lookup ('datacenter', 'vpn_proxy', 'residential_or_mobile', 'unknown'). */
+  /** Network type from the lookup ('data centre', 'vpn_proxy', 'residential_or_mobile', 'unknown'). */
   networkType?: string;
   /**
    * The plugin flag as the sensor sent it. The harness ablation can change the parsed value;
@@ -130,14 +131,14 @@ export function buildDecisionInput(meta: RequestMetadata, facts: KnownFacts, opt
     features.cs_navigator_consistent = cs.navigatorConsistency === undefined ? 1 : flag(cs.navigatorConsistency);
     features.cs_languages_present = cs.languagesPresent === undefined ? 1 : flag(cs.languagesPresent);
     features.cs_window_consistent = cs.windowConsistency === undefined ? 1 : flag(cs.windowConsistency);
-    features.cs_js_timing_ms = Math.min(cs.jsTimingMs || 0, 50);
-    features.cs_pointer_straightness = cs.pointerStraightness || 0;
-    features.cs_pointer_speed_cv = Math.min(cs.pointerSpeedCv || 0, 5);
+    features.cs_js_timing_ms = Math.min(Math.max(0, cs.jsTimingMs || 0), 50);
+    features.cs_pointer_straightness = Math.max(0, cs.pointerStraightness || 0);
+    features.cs_pointer_speed_cv = Math.min(Math.max(0, cs.pointerSpeedCv || 0), 5);
     features.cs_click_without_pointer = flag(cs.clickWithoutPointer);
-    features.cs_interaction_count = Math.min(cs.interactionCount || 0, 50);
-    features.cs_mouse_entropy = cs.mouseEntropy || 0;
-    features.cs_scroll_entropy = cs.scrollEntropy || 0;
-    features.cs_dwell_s = Math.min((cs.dwellTimeMs || 0) / 1000, 120);
+    features.cs_interaction_count = Math.min(Math.max(0, cs.interactionCount || 0), 50);
+    features.cs_mouse_entropy = Math.max(0, cs.mouseEntropy || 0);
+    features.cs_scroll_entropy = Math.max(0, cs.scrollEntropy || 0);
+    features.cs_dwell_s = Math.min(Math.max(0, cs.dwellTimeMs || 0) / 1000, 120);
     behaviorFeatures.push(
       'cs_software_renderer',
       'cs_pointer_straightness',
@@ -157,10 +158,15 @@ export function buildDecisionInput(meta: RequestMetadata, facts: KnownFacts, opt
     networkFeatures.push(name);
   }
 
+  const allowedHeaders = new Set<string>(
+    FORWARDED_VISITOR_HEADERS.filter((name) => !STATE_DROP_HEADERS.has(name) && !(EDGE_HEADER_NAMES as readonly string[]).includes(name))
+  );
   const headers: Record<string, string> = {};
   for (const k of Object.keys(meta.headers || {}).sort()) {
+    const lower = k.toLowerCase();
+    if (!allowedHeaders.has(lower)) continue;
     const v = readHeader(meta.headers, k);
-    if (v && !STATE_DROP_HEADERS.has(k.toLowerCase())) headers[k.toLowerCase()] = v;
+    if (v) headers[lower] = v;
   }
   const excluded = new Set([...networkFeatures, ...behaviorFeatures, ...referralFeatures]);
   const state: DecisionState = {

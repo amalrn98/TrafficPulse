@@ -91,8 +91,8 @@ test('apply: calibrated probabilities replace the confidence only when asked', (
 
   const on = applyModelDecision(labeled, meta('x'), facts, answer, 'unknown_only', false, { calibratedConfidence: true });
   assert.strictEqual(on.actorType, 'human_browser');
-  assert.strictEqual(on.confidence, 0.7);
-  assert.strictEqual(on.confidenceType, 'calibrated');
+  assert.strictEqual(on.confidence, 0.55);
+  assert.strictEqual(on.confidenceType, 'heuristic');
 
   // Shadow mode changes nothing, and an uncalibrated answer never sets a calibrated confidence.
   assert.strictEqual(applyModelDecision(labeled, meta('x'), facts, answer, 'shadow', false, { calibratedConfidence: true }).confidenceType, 'heuristic');
@@ -104,6 +104,10 @@ test('apply: calibrated probabilities replace the confidence only when asked', (
   // An applied, calibrated answer keeps its probability (no 0.9 cap) only with the option.
   const unknownBase = { ...base, actorType: 'unknown' as const };
   const sure = { model: 'm', probabilities: { human_browser: 0.04, ai_agent: 0.96 }, calibrated: true };
-  assert.strictEqual(applyModelDecision(unknownBase, meta('x'), facts, sure, 'open', false, { calibratedConfidence: true }).confidence, 0.96);
-  assert.ok(applyModelDecision(unknownBase, meta('x'), facts, sure, 'open', false).confidence <= 0.9);
+  const applied = applyModelDecision(unknownBase, meta('x'), facts, sure, 'open', false, { calibratedConfidence: true });
+  assert.strictEqual(applied.confidence, 0.96);
+  assert.strictEqual(applied.confidenceType, 'calibrated');
+  const uncapped = applyModelDecision(unknownBase, meta('x'), facts, sure, 'open', false);
+  assert.ok(uncapped.confidence <= 0.9);
+  assert.strictEqual(uncapped.confidenceType, 'heuristic');
 });

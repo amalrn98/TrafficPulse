@@ -1,8 +1,8 @@
 import { pickForwardedHeaders, EDGE_HEADER_NAMES } from '@trafficpulse/classifier';
 
 /**
- * Visitor headers worth forwarding for server-side evidence scoring.
- * The allowlist lives in @trafficpulse/classifier (FORWARDED_VISITOR_HEADERS).
+ * Pick visitor headers allowed for server-side evidence scoring.
+ * The allowlist is defined in @trafficpulse/classifier (FORWARDED_VISITOR_HEADERS).
  */
 export function pickVisitorHeaders(
   get: (name: string) => string | string[] | undefined | null,
@@ -16,8 +16,8 @@ export function pickVisitorHeaders(
 }
 
 /**
- * Reads utm_source from a request URL. Only this one query parameter is forwarded;
- * the rest of the query string may carry tokens or personal data and is never sent.
+ * Read utm_source from a request URL.
+ * Do not forward other query parameters because they can contain tokens or personal data.
  */
 export function pickUtmSource(url: string | undefined): string | undefined {
   if (!url) return undefined;
@@ -29,21 +29,39 @@ export function pickUtmSource(url: string | undefined): string | undefined {
   }
 }
 
-/** Longest wait honored from a 429 Retry-After header. */
+/** Longest wait used from a 429 Retry-After header. */
 const MAX_RETRY_AFTER_MS = 5000;
+
+export function parseRetryAfterMs(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) {
+      return Math.min(delta, MAX_RETRY_AFTER_MS);
+    }
+  }
+  return undefined;
+}
 
 export interface DispatchOptions {
   apiHost: string;
   siteId: string;
   apiKey?: string;
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   timeoutMs?: number;
   maxRetries?: number;
 }
 
 /**
- * Dispatches an event payload to TrafficPulse with bounded retries and timeout.
- * Strictly non-blocking and fail-open: never rejects or throws an unhandled error.
+ * Send an event payload to TrafficPulse with bounded retries and a timeout.
+ * This function is non-blocking and fails open without throwing.
  */
 export async function dispatchEventWithRetry(options: DispatchOptions): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 3000;
@@ -74,14 +92,14 @@ export async function dispatchEventWithRetry(options: DispatchOptions): Promise<
       });
       clearTimeout(timer);
 
-      // Return on success or a 4xx rejection (client errors are not retried), except 429:
-      // a rate limit is retried after Retry-After, capped so the event is not held for long.
+      if (res.status === 429) {
+        retryDelayMs = parseRetryAfterMs(res.headers.get('retry-after'));
+      }
+      await res.body?.cancel().catch(() => {});
+
+      // Stop on success or 4xx client errors, except 429 which retries after a capped wait.
       if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 429)) {
         return;
-      }
-      if (res.status === 429) {
-        const retryAfterSec = Number(res.headers.get('retry-after'));
-        retryDelayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? Math.min(retryAfterSec * 1000, MAX_RETRY_AFTER_MS) : undefined;
       }
     } catch {
       clearTimeout(timer);
@@ -94,4 +112,3 @@ export async function dispatchEventWithRetry(options: DispatchOptions): Promise<
     }
   }
 }
-

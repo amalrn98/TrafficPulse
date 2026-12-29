@@ -4,7 +4,7 @@ import { appPackageFrom } from './client-environment';
 
 export interface ReferralInfo {
   type: ReferralType;
-  /** Normalized source name, e.g. "chatgpt" or "google". Absent for direct traffic. */
+  /** Normalised source name, e.g. "chatgpt" or "google". Absent for direct traffic. */
   source?: string;
   /** What produced the result. */
   via: 'utm_source' | 'referrer' | 'app_package' | 'none';

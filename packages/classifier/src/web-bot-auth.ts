@@ -179,16 +179,18 @@ export function prepareWebBotAuth(req: SignedRequest): PrepareResult {
 /** Longest accepted signature lifetime. The drafts recommend at most 24 hours. */
 export const MAX_SIGNATURE_LIFETIME_SEC = 24 * 60 * 60;
 
-/** Checks created/expires against a time (seconds), allowing for clock skew. */
+/** Check created and expires against atSec, allowing for clock skew. */
 export function checkSignatureWindow(sig: Pick<PreparedSignature, 'created' | 'expires'>, atSec: number, skewSec = 60): 'ok' | 'expired' | 'not_yet_valid' | 'no_expiry' | 'too_long' {
   if (sig.expires === undefined) return 'no_expiry';
+  if (sig.created !== undefined && sig.created >= sig.expires) return 'too_long';
   if (sig.created !== undefined && sig.created > atSec + skewSec) return 'not_yet_valid';
   if (sig.expires < atSec - skewSec) return 'expired';
   if (sig.created !== undefined && sig.expires - sig.created > MAX_SIGNATURE_LIFETIME_SEC) return 'too_long';
+  if (sig.created === undefined && sig.expires - atSec > MAX_SIGNATURE_LIFETIME_SEC + skewSec) return 'too_long';
   return 'ok';
 }
 
-/** The origin of an https URL, or undefined. */
+/** Return the origin of an https URL, or undefined. */
 export function httpsOrigin(value: string): string | undefined {
   try {
     const u = new URL(value.trim());
@@ -199,7 +201,7 @@ export function httpsOrigin(value: string): string | undefined {
   }
 }
 
-/** Lowercase host, without the default port. */
+/** Return lowercase host without the default port 443. */
 export function normalizeAuthority(host: string | undefined): string | undefined {
   if (!host) return undefined;
   const h = host.trim().toLowerCase();
@@ -208,7 +210,7 @@ export function normalizeAuthority(host: string | undefined): string | undefined
 }
 
 // -------------------------------------------------------------------------
-// Structured Field Values (RFC 8941), the subset these headers use
+// Structured Field Values (RFC 8941), the subset used by these headers
 // -------------------------------------------------------------------------
 
 type BareItem =
@@ -221,7 +223,7 @@ type BareItem =
 interface Component {
   name: string;
   params: Map<string, BareItem>;
-  /** As written, e.g. "signature-agent";key="g" */
+  /** Raw component text, for example "signature-agent";key="g". */
   raw: string;
 }
 
@@ -229,9 +231,14 @@ interface DictMember {
   item?: BareItem;
   innerList?: Component[];
   params: Map<string, BareItem>;
-  /** The member value as written (inner list and parameters), for @signature-params. */
+  /** Raw member value (inner list and parameters), for @signature-params. */
   rawValue: string;
 }
+
+const KEY_RE = /[a-z*][a-z0-9_\-.*]*/y;
+const NUM_RE = /-?\d{1,15}(?![.\d])/y;
+const TOK_RE = /[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*/y;
+const MAX_HEADER_LENGTH = 8192;
 
 class Parser {
   i = 0;
@@ -246,9 +253,10 @@ class Parser {
     while (this.peek() === ' ') this.i++;
   }
   key(): string {
-    const m = /^[a-z*][a-z0-9_\-.*]*/.exec(this.s.slice(this.i));
+    KEY_RE.lastIndex = this.i;
+    const m = KEY_RE.exec(this.s);
     if (!m) throw new Error('key');
-    this.i += m[0].length;
+    this.i = KEY_RE.lastIndex;
     return m[0];
   }
   bareItem(): BareItem {
@@ -286,21 +294,25 @@ class Parser {
       this.i += 2;
       return { type: 'boolean', value: v === '1' };
     }
-    const num = /^-?\d{1,15}(?![.\d])/.exec(this.s.slice(this.i));
+    NUM_RE.lastIndex = this.i;
+    const num = NUM_RE.exec(this.s);
     if (num) {
-      this.i += num[0].length;
+      this.i = NUM_RE.lastIndex;
       return { type: 'integer', value: Number(num[0]) };
     }
-    const tok = /^[A-Za-z*][A-Za-z0-9!#$%&'*+\-.^_`|~:/]*/.exec(this.s.slice(this.i));
+    TOK_RE.lastIndex = this.i;
+    const tok = TOK_RE.exec(this.s);
     if (tok) {
-      this.i += tok[0].length;
+      this.i = TOK_RE.lastIndex;
       return { type: 'token', value: tok[0] };
     }
     throw new Error('item');
   }
   params(): Map<string, BareItem> {
     const out = new Map<string, BareItem>();
+    let count = 0;
     while (this.peek() === ';') {
+      if (++count > MAX_DICT_MEMBERS) throw new Error('params');
       this.i++;
       this.sp();
       const k = this.key();
@@ -337,11 +349,14 @@ class Parser {
 const MAX_DICT_MEMBERS = 16;
 
 function parseDictionary(value: string): Map<string, DictMember> | null {
+  if (value.length > MAX_HEADER_LENGTH) return null;
   const p = new Parser(value.trim());
   const out = new Map<string, DictMember>();
+  let members = 0;
   try {
     if (!p.s) return null;
     for (;;) {
+      if (++members > MAX_DICT_MEMBERS) return null;
       const k = p.key();
       let member: DictMember;
       if (p.peek() === '=') {
@@ -361,7 +376,6 @@ function parseDictionary(value: string): Map<string, DictMember> | null {
         member = { item: { type: 'boolean', value: true }, params, rawValue: '' };
       }
       out.set(k, member);
-      if (out.size > MAX_DICT_MEMBERS) return null;
       p.ows();
       if (p.i >= p.s.length) return out;
       if (p.peek() !== ',') return null;

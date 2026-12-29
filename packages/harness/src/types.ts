@@ -50,12 +50,12 @@ export type AgentHost = 'cloud' | 'local';
 /** Browser-sensor signals a profile produces (used by the simulated driver only). */
 export interface SensorProfile {
   webdriver: boolean;
-  /** Software WebGL renderer (SwiftShader), only reported when behavior signals are on. */
+  /** Software WebGL renderer (SwiftShader), only reported when behaviour signals are on. */
   softwareRenderer: boolean;
   /** Pointer movement with variety, as a person makes. */
   humanInteraction: boolean;
   /**
-   * False when the site has not turned behavior signals on (the default, DEC-005). The sensor
+   * False when the site has not turned behaviour signals on (the default, DEC-005). The sensor
    * then sends no WebGL renderer, mouse or scroll entropy, and no interaction count, whoever
    * the visitor is. Default true.
    */
@@ -77,7 +77,7 @@ export interface ModeProfile {
   ipSource: IpSource;
   /** With `vendor_published`: the named range list the address comes from (for example OAI-SearchBot). Defaults to the family's first list. */
   rangeList?: string;
-  /** AS number used for datacenter addresses (simulated network evidence). */
+  /** AS number used for data centre addresses (simulated network evidence). */
   asn?: number;
   /** The client sends HTTP Message Signatures (Web Bot Auth). */
   signs?: boolean;

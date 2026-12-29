@@ -74,7 +74,7 @@ export function rawPost(url: string, userAgent: string, headers: Record<string, 
 
 /**
  * The browser-sensor payload a cell would send, built from its sensor profile. Used by
- * the simulated driver; the browser driver runs the real sensor instead.
+ * the simulated driver. The browser driver runs the real sensor instead.
  */
 export function simulatedSensorPayload(cell: HarnessCell, path: string, userAgent: string, sequence: number): Record<string, any> {
   const s = cell.sensor!;
@@ -107,7 +107,7 @@ export function simulatedSensorPayload(cell: HarnessCell, path: string, userAgen
 /**
  * The environment checks and the timing number. A plain headless Chromium driven by Playwright
  * reports every environment check as consistent (measured with the browser driver), so every
- * profile does here. Stealth-patched or unusual headless builds are not in the matrix; the
+ * profile does here. Stealth-patched or unusual headless builds are not in the matrix. The
  * checks are covered by unit tests and need real-agent data. The timing is the range the
  * browser driver measured (0.5 to 1.4 ms) and is the same for every profile.
  */
@@ -121,7 +121,7 @@ function environmentFields(userAgent: string, sequence: number): Record<string, 
 }
 
 /**
- * The sensor fields that depend on the site's behavior setting. With behavior off the tracker
+ * The sensor fields that depend on the site's behaviour setting. With behaviour off the tracker
  * sends no renderer, mouse or scroll entropy and counts no interaction, and the dwell time
  * has no relation to who the visitor is, so it follows one shared pattern here.
  */

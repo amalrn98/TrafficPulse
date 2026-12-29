@@ -1,10 +1,11 @@
 /**
- * Pluggable rate limiter with in-memory and distributed Redis RESP backend implementations.
- * Provides abuse protection per site and per IP address without external npm dependencies.
+ * Pluggable rate limiter with in-memory and persistent Redis RESP2 backends.
+ * Protects ingestion endpoints per site and per IP address without external dependencies.
  */
 
-import net from 'net';
-import tls from 'tls';
+import { createHash } from 'crypto';
+import { RespClient, RespError } from './redis';
+import { logger } from './logger';
 
 export interface RateLimitCheckResult {
   allowed: boolean;
@@ -52,37 +53,12 @@ else
   retryAfterSec = math.ceil((1 - tokens) / refillRate)
 end
 local ttlSec = math.max(60, math.ceil((maxTokens / refillRate) * 2))
-redis.call('HMSET', key, 'tokens', tostring(tokens), 'lastRefill', tostring(lastRefill))
+redis.call('HSET', key, 'tokens', tostring(tokens), 'lastRefill', tostring(lastRefill))
 redis.call('EXPIRE', key, ttlSec)
 return { allowed, math.floor(tokens), retryAfterSec }
 `.trim();
 
-function encodeRespCommand(args: string[]): string {
-  let out = `*${args.length}\r\n`;
-  for (const arg of args) {
-    const byteLen = Buffer.byteLength(arg, 'utf8');
-    out += `$${byteLen}\r\n${arg}\r\n`;
-  }
-  return out;
-}
-
-function parseRespIntegerArray(buffer: string): [number, number, number] | null {
-  const lines = buffer.split('\r\n');
-  let idx = 0;
-  while (idx < lines.length) {
-    const line = lines[idx];
-    if (line === '*3' && idx + 3 < lines.length) {
-      const a = parseInt(lines[idx + 1].replace(/^:/, ''), 10);
-      const b = parseInt(lines[idx + 2].replace(/^:/, ''), 10);
-      const c = parseInt(lines[idx + 3].replace(/^:/, ''), 10);
-      if (!Number.isNaN(a) && !Number.isNaN(b) && !Number.isNaN(c)) {
-        return [a, b, c];
-      }
-    }
-    idx++;
-  }
-  return null;
-}
+const TOKEN_BUCKET_SHA = createHash('sha1').update(TOKEN_BUCKET_LUA).digest('hex');
 
 export class MemoryRateLimiter implements RateLimiterStore {
   private buckets = new Map<string, RateLimitEntry>();
@@ -95,12 +71,9 @@ export class MemoryRateLimiter implements RateLimiterStore {
     this.maxTokens = config.maxTokens;
     this.refillRatePerSec = config.refillRatePerSec;
 
-    // Periodic cleanup of stale entries every 5 minutes
     if (typeof setInterval !== 'undefined') {
       this.cleanupInterval = setInterval(() => this.cleanup(), 5 * 60 * 1000);
-      if (this.cleanupInterval.unref) {
-        this.cleanupInterval.unref();
-      }
+      this.cleanupInterval.unref?.();
     }
   }
 
@@ -119,6 +92,9 @@ export class MemoryRateLimiter implements RateLimiterStore {
       const refilled = elapsedSec * this.refillRatePerSec;
       entry.tokens = Math.min(this.maxTokens, entry.tokens + refilled);
       entry.lastRefill = now;
+      // Refresh Map insertion order so eviction drops least recently used buckets.
+      this.buckets.delete(key);
+      this.buckets.set(key, entry);
     }
 
     if (entry.tokens >= 1) {
@@ -139,7 +115,7 @@ export class MemoryRateLimiter implements RateLimiterStore {
     };
   }
 
-  /** Removes buckets that would be fully refilled by now (equivalent to a fresh bucket). */
+  /** Remove buckets that would already be full by now. */
   private cleanup(): void {
     const now = Date.now();
     for (const [key, entry] of this.buckets.entries()) {
@@ -150,7 +126,7 @@ export class MemoryRateLimiter implements RateLimiterStore {
     }
   }
 
-  /** Bounds memory under key-flooding by dropping the oldest 10% of buckets (Map keeps insertion order). */
+  /** Drop the least recently used 10% of buckets when capacity is reached. */
   private evictOldest(): void {
     const drop = Math.ceil(MemoryRateLimiter.MAX_BUCKETS * 0.1);
     let i = 0;
@@ -162,26 +138,31 @@ export class MemoryRateLimiter implements RateLimiterStore {
 }
 
 /**
- * Distributed Redis rate limiter using native Node net/tls RESP protocol and atomic Lua evaluation.
- * Falls back safely to in-memory limiting if Redis is unreachable or times out.
+ * Distributed Redis rate limiter using a persistent RESP2 client and EVALSHA.
+ * Falls back to local memory limiting with throttled warning logs when Redis fails.
  */
 export class RedisRateLimiter implements RateLimiterStore {
   private memoryFallback: MemoryRateLimiter;
-  private redisUrl?: string;
+  private client?: RespClient;
   private maxTokens: number;
   private refillRatePerSec: number;
-  private timeoutMs: number;
+  private lastWarnAt = 0;
+  private scriptLoaded = false;
 
   constructor(redisUrl?: string, config: RateLimitConfig = { maxTokens: 120, refillRatePerSec: 30, timeoutMs: 150 }) {
-    this.redisUrl = redisUrl;
     this.maxTokens = config.maxTokens;
     this.refillRatePerSec = config.refillRatePerSec;
-    this.timeoutMs = config.timeoutMs ?? 150;
     this.memoryFallback = new MemoryRateLimiter(config);
+    if (redisUrl) {
+      this.client = new RespClient(redisUrl, {
+        timeoutMs: config.timeoutMs ?? 150,
+        connectTimeoutMs: config.timeoutMs ?? 150,
+      });
+    }
   }
 
   public async check(key: string): Promise<RateLimitCheckResult> {
-    if (!this.redisUrl) {
+    if (!this.client) {
       return this.memoryFallback.check(key);
     }
 
@@ -192,98 +173,65 @@ export class RedisRateLimiter implements RateLimiterStore {
       }
       const [allowedFlag, remaining, retryAfterSec] = res;
       if (allowedFlag === 1) {
-        return {
-          allowed: true,
-          remaining,
-        };
+        return { allowed: true, remaining };
       }
       return {
         allowed: false,
         remaining: 0,
         retryAfterSec: Math.max(1, retryAfterSec),
       };
-    } catch {
-      // Fail-open to local memory limiter when Redis is unreachable
+    } catch (err) {
+      const now = Date.now();
+      if (now - this.lastWarnAt > 60_000) {
+        this.lastWarnAt = now;
+        logger.warn('Redis rate limiter unavailable. Falling back to in-memory limiting.', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
       return this.memoryFallback.check(key);
     }
   }
 
-  private evalTokenBucket(redisKey: string): Promise<[number, number, number] | null> {
-    return new Promise((resolve) => {
-      if (!this.redisUrl) {
-        resolve(null);
-        return;
-      }
-
-      let parsed: URL;
+  private async evalTokenBucket(redisKey: string): Promise<[number, number, number] | null> {
+    if (!this.client) return null;
+    const args = ['1', redisKey, String(this.maxTokens), String(this.refillRatePerSec), String(Date.now())];
+    let reply: unknown;
+    if (this.scriptLoaded) {
       try {
-        parsed = new URL(this.redisUrl);
-      } catch {
-        resolve(null);
-        return;
+        reply = await this.client.command(['EVALSHA', TOKEN_BUCKET_SHA, ...args]);
+      } catch (err) {
+        if (err instanceof RespError && err.message.startsWith('NOSCRIPT')) {
+          this.scriptLoaded = false;
+        } else {
+          throw err;
+        }
       }
-
-      const isTls = parsed.protocol === 'rediss:';
-      const host = parsed.hostname || '127.0.0.1';
-      const port = parsed.port ? parseInt(parsed.port, 10) : 6379;
-      const password = parsed.password ? decodeURIComponent(parsed.password) : '';
-      const username = parsed.username ? decodeURIComponent(parsed.username) : '';
-      const dbIndex = parsed.pathname && parsed.pathname.length > 1 ? parseInt(parsed.pathname.slice(1), 10) : 0;
-
-      let settled = false;
-      const finish = (val: [number, number, number] | null, sock?: net.Socket) => {
-        if (settled) return;
-        settled = true;
-        if (sock && !sock.destroyed) {
-          sock.destroy();
-        }
-        resolve(val);
-      };
-
-      const socket = isTls
-        ? tls.connect({ host, port, servername: host })
-        : net.createConnection({ host, port });
-
-      socket.setTimeout(this.timeoutMs);
-
-      let buffer = '';
-      socket.on('connect', () => {
-        let payload = '';
-        if (password) {
-          payload += username
-            ? encodeRespCommand(['AUTH', username, password])
-            : encodeRespCommand(['AUTH', password]);
-        }
-        if (dbIndex > 0 && !Number.isNaN(dbIndex)) {
-          payload += encodeRespCommand(['SELECT', String(dbIndex)]);
-        }
-        payload += encodeRespCommand([
-          'EVAL',
-          TOKEN_BUCKET_LUA,
-          '1',
-          redisKey,
-          String(this.maxTokens),
-          String(this.refillRatePerSec),
-          String(Date.now()),
-        ]);
-        socket.write(payload);
-      });
-
-      socket.on('data', (chunk: Buffer) => {
-        buffer += chunk.toString('utf8');
-        const parsedReply = parseRespIntegerArray(buffer);
-        if (parsedReply) {
-          finish(parsedReply, socket);
-        } else if (/(^|\r\n)-(ERR|NOAUTH|WRONGPASS)/.test(buffer)) {
-          finish(null, socket);
-        }
-      });
-
-      socket.on('timeout', () => finish(null, socket));
-      socket.on('error', () => finish(null, socket));
-      socket.on('close', () => finish(null, socket));
-    });
+    }
+    if (!this.scriptLoaded) {
+      reply = await this.client.command(['EVAL', TOKEN_BUCKET_LUA, ...args]);
+      this.scriptLoaded = true;
+    }
+    if (
+      Array.isArray(reply) &&
+      reply.length >= 3 &&
+      typeof reply[0] === 'number' &&
+      typeof reply[1] === 'number' &&
+      typeof reply[2] === 'number'
+    ) {
+      return [reply[0], reply[1], reply[2]];
+    }
+    return null;
   }
+
+  public close(): void {
+    this.client?.close();
+  }
+}
+
+function positiveIntEnv(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 export function createRateLimiter(config: RateLimitConfig = { maxTokens: 120, refillRatePerSec: 30 }): RateLimiterStore {
@@ -294,14 +242,20 @@ export function createRateLimiter(config: RateLimitConfig = { maxTokens: 120, re
   return new MemoryRateLimiter(config);
 }
 
-// Global rate limiter instance for ingestion endpoint
+// Per-IP ingestion rate limiter.
 export const ingestionRateLimiter = createRateLimiter({
-  maxTokens: 120, // 120 requests burst
-  refillRatePerSec: 30, // 30 req/sec sustained
+  maxTokens: 120,
+  refillRatePerSec: 30,
 });
 
-// Per-site ceiling, applied after the site is resolved so unknown siteIds never allocate buckets.
+// Separate limiter for invalid or unverified API key attempts before running scrypt.
+export const invalidKeyRateLimiter = createRateLimiter({
+  maxTokens: 20,
+  refillRatePerSec: 2,
+});
+
+// Per-site ceiling applied after resolving the site so unknown siteIds never allocate buckets.
 export const siteRateLimiter = createRateLimiter({
-  maxTokens: parseInt(process.env.INGEST_SITE_BURST || '1200', 10) || 1200,
-  refillRatePerSec: parseInt(process.env.INGEST_SITE_RPS || '300', 10) || 300,
+  maxTokens: positiveIntEnv(process.env.INGEST_SITE_BURST, 1200),
+  refillRatePerSec: positiveIntEnv(process.env.INGEST_SITE_RPS, 300),
 });

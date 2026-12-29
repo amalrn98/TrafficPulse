@@ -7,7 +7,7 @@
  * and status code distribution.
  *
  * Usage:
- *   node scripts/load-test.mjs [--url http://localhost:3000] [--concurrency 20] [--duration 10] [--siteId demo]
+ *   node scripts/load-test.mjs [--url http://127.0.0.1:3000/api/v1/events] [--concurrency 20] [--duration 5] [--siteId site_demo_sandbox] [--apiKey KEY] [--origin URL]
  */
 
 import { performance } from 'perf_hooks';
@@ -19,10 +19,24 @@ function getArg(name, defaultValue) {
   return defaultValue;
 }
 
+function getPositiveInt(name, defaultValue) {
+  const raw = getArg(name, String(defaultValue));
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`--${name} must be a positive integer (received "${raw}").`);
+  }
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new Error(`--${name} must be a positive integer (received "${raw}").`);
+  }
+  return n;
+}
+
 const TARGET_URL = getArg('url', 'http://127.0.0.1:3000/api/v1/events');
-const CONCURRENCY = parseInt(getArg('concurrency', '20'), 10);
-const DURATION_SEC = parseInt(getArg('duration', '5'), 10);
-const SITE_ID = getArg('siteId', 'site_demo');
+const CONCURRENCY = getPositiveInt('concurrency', 20);
+const DURATION_SEC = getPositiveInt('duration', 5);
+const SITE_ID = getArg('siteId', 'site_demo_sandbox');
+const API_KEY = getArg('apiKey', process.env.TRAFFICPULSE_API_KEY || '');
+const ORIGIN = getArg('origin', '');
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -60,19 +74,24 @@ async function runWorker(workerId, deadline, latencies, statusCodes) {
   while (performance.now() < deadline) {
     const payload = generatePayload(workerId, index++);
     const start = performance.now();
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': `192.168.1.${(workerId * 10 + index) % 250 + 1}`,
+    };
+    if (API_KEY) headers['X-API-Key'] = API_KEY;
+    if (ORIGIN) headers['Origin'] = ORIGIN;
+
     try {
       const res = await fetch(TARGET_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Forwarded-For': `192.168.1.${(workerId * 10 + index) % 250 + 1}`,
-        },
+        headers,
         body: JSON.stringify(payload),
       });
+      await res.body?.cancel();
       const duration = performance.now() - start;
       latencies.push(duration);
       statusCodes[res.status] = (statusCodes[res.status] || 0) + 1;
-    } catch (err) {
+    } catch {
       const duration = performance.now() - start;
       latencies.push(duration);
       statusCodes['ERROR'] = (statusCodes['ERROR'] || 0) + 1;

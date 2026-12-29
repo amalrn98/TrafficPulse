@@ -51,8 +51,8 @@ interface Identity {
  *   - known bot signatures, checked against vendor IP ranges and reverse DNS
  * Layer 2, evidence scoring (everything else):
  *   - User-Agent shape, header consistency, network type, vendor networks and
- *     browser-sensor results each add weight to the candidate classes; the result is
- *     only labeled when one class clearly leads, otherwise it is "unknown".
+ *     browser-sensor results each add weight to the candidate classes. The result is
+ *     only labelled when one class clearly leads, otherwise it is "unknown".
  *
  * classify() is synchronous and does no I/O, so it can run in Edge middleware. Lookups
  * that need the network (ASN, reverse DNS) run on the server beforehand and are passed
@@ -509,7 +509,7 @@ function build(args: {
 
 /** When the decision model may change a label. */
 export type DecisionApplyMode =
-  /** Record the model's answer next to the label; never change the label (default). */
+  /** Record the model's answer next to the label. Never change the label (default). */
   | 'shadow'
   /** Change only labels that evidence scoring left unknown. */
   | 'unknown_only'
@@ -522,7 +522,7 @@ const MODEL_CLASSES = new Set<string>(['human_browser', 'ai_agent', 'automation_
  * Applies a decision model's probabilities to a classification. The fast path and hard
  * evidence (verified identities, vendor IP ranges) are never overridden. A label is given only
  * when the model's top class reaches the same threshold and margin as evidence scoring
- * (LABEL_THRESHOLD, LABEL_MARGIN); those numbers are not changed here. The result is
+ * (LABEL_THRESHOLD, LABEL_MARGIN). Those numbers are not changed here. The result is
  * `inferred`, decided by `decision_model`, and its confidence is the model's probability,
  * capped like an evidence-scored label unless the model is calibrated.
  */
@@ -556,29 +556,26 @@ export function applyModelDecision(
   if (!open) return (decision.reason = 'not_open'), out;
   const keep = (reason: NonNullable<typeof decision.reason>): ClassificationResult => {
     decision.reason = reason;
-    const p = answer.probabilities[out.actorType];
-    if (useCalibrated && Number.isFinite(p)) {
-      out.confidence = Math.round(p * 1000) / 1000;
-      out.confidenceType = 'calibrated';
-    }
     return out;
   };
   if (mode === 'unknown_only' && result.actorType !== 'unknown') return keep('kept_label');
   if (!MODEL_CLASSES.has(top)) return keep('unknown_class');
-  if (!(topP >= LABEL_THRESHOLD && topP - second >= LABEL_MARGIN)) return keep('below_threshold');
+  const clampedTopP = Math.max(0, Math.min(1, topP));
+  const clampedSecond = Math.max(0, Math.min(1, second));
+  if (!(clampedTopP >= LABEL_THRESHOLD && clampedTopP - clampedSecond >= LABEL_MARGIN)) return keep('below_threshold');
 
-  const ua = meta.userAgent || '';
+  const ua = (meta.userAgent || '').trim();
   const env = result.clientEnvironment ?? describeClientEnvironment(ua, meta.headers, facts);
   const items = collectEvidence(meta, ua, facts, env);
   const actorType = top as ScoredClass;
   const identity = identityForScored(actorType, items);
-  const confidence = useCalibrated ? topP : Math.min(topP, CONFIDENCE.scoredInferred);
+  const confidence = useCalibrated ? clampedTopP : Math.min(clampedTopP, CONFIDENCE.scoredInferred);
   const built = build({
     identity,
     activityType: activityForActor(actorType, identity.intent),
     verificationStatus: 'inferred',
     confidence,
-    evidence: [...result.evidence, `decision_model:${answer.model}:${top}=${Math.round(topP * 1000) / 1000}`],
+    evidence: [...result.evidence, `decision_model:${answer.model}:${top}=${Math.round(clampedTopP * 1000) / 1000}`],
     reasonCodes: [...result.reasonCodes.filter((c) => c !== REASON_CODES.LOW_EVIDENCE), REASON_CODES.DECISION_MODEL],
     scores: result.scores as Record<ScoredClass, number> | undefined,
     decidedBy: 'decision_model',

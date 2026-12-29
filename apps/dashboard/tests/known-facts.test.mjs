@@ -2,17 +2,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
+  process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
 }
-const jiti = createJiti(__dirname);
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
-const { KnownFactsStore } = jiti(resolve(__dirname, '../src/lib/known-facts-store.ts'));
-const { enrichRequest } = jiti(resolve(__dirname, '../src/lib/enrichment.ts'));
-const { TrafficClassifier, detectReferral } = jiti(resolve(__dirname, '../../../packages/classifier/src/index.ts'));
+const jiti = createJiti(import.meta.url);
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
+const { KnownFactsStore } = await jiti.import(resolve(__dirname, '../src/lib/known-facts-store.ts'));
+const { enrichRequest } = await jiti.import(resolve(__dirname, '../src/lib/enrichment.ts'));
+const { TrafficClassifier, detectReferral } = await jiti.import(resolve(__dirname, '../../../packages/classifier/src/index.ts'));
 
 const TEST_SOURCE = 'test_suite';
 

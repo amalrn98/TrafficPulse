@@ -190,7 +190,7 @@ function outcome(r: SessionResult): SessionOutcome {
 
 /**
  * Builds the session's events for each site setup from the per-page records, and labels
- * the session. A middleware-only site stores the request events and has no sensor; a site
+ * the session. A middleware-only site stores the request events and has no sensor. A site
  * with both tiers also stores the sensor event of each page that ran JavaScript.
  */
 export function judgeSession(

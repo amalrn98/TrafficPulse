@@ -1,14 +1,15 @@
 import { performance } from 'perf_hooks';
 import { TrafficClassifier } from '../packages/classifier/dist/src/index.js';
 
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { validateIngestPayload } = jiti(resolve(__dirname, '../apps/dashboard/src/lib/validation.ts'));
-const { dbStore: directDbStore } = jiti(resolve(__dirname, '../apps/dashboard/src/lib/db.ts'));
+const jiti = createJiti(import.meta.url);
+const { validateIngestPayload } = await jiti.import(resolve(__dirname, '../apps/dashboard/src/lib/validation.ts'));
+const { dbStore: directDbStore } = await jiti.import(resolve(__dirname, '../apps/dashboard/src/lib/db.ts'));
+const { maskIpAddress } = await jiti.import(resolve(__dirname, '../apps/dashboard/src/lib/ip-utils.ts'));
 
 async function main() {
   console.log('--- Benchmarking Epistemic Classifier Raw Throughput ---');
@@ -78,7 +79,7 @@ async function main() {
       intent: classification.intent,
       verifiedOrigin: classification.verifiedOrigin,
       userAgent: rawPayload.userAgent,
-      ip: s.ip,
+      ip: maskIpAddress(s.ip),
       isDemo: true,
     });
     dbLatencies.push(performance.now() - opStart);

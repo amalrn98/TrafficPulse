@@ -2,38 +2,51 @@
   "name": "@trafficpulse/dashboard",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
-    "db:push": "prisma db push",
-    "db:generate": "prisma generate",
-    "db:push:postgres": "prisma db push --schema=prisma/schema.postgres.prisma",
-    "db:generate:postgres": "prisma generate --schema=prisma/schema.postgres.prisma",
+    "typecheck": "tsc --noEmit",
+    "db:push": "prisma db push --config prisma.config.ts",
+    "db:generate": "prisma generate --config prisma.config.ts",
+    "db:push:postgres": "PRISMA_SCHEMA=prisma/schema.postgres.prisma prisma db push --config prisma.config.ts",
+    "db:generate:postgres": "PRISMA_SCHEMA=prisma/schema.postgres.prisma prisma generate --config prisma.config.ts",
     "db:seed": "node scripts/seed-demo.mjs",
-    "test": "node --test tests/validation.test.mjs tests/rate-limit.test.mjs tests/db.test.mjs tests/observability.test.mjs tests/hardening.test.mjs tests/known-facts.test.mjs tests/redis.test.mjs tests/nonce-store.test.mjs tests/queue.test.mjs tests/clickhouse.test.mjs tests/queue-pipeline.test.mjs tests/live.test.mjs tests/decision.test.mjs tests/access.test.mjs tests/export.test.mjs tests/alerts.test.mjs"
+    "test": "ASN_DB_AUTO_DOWNLOAD=false node --test --test-concurrency=1 tests/validation.test.mjs tests/rate-limit.test.mjs tests/db.test.mjs tests/observability.test.mjs tests/hardening.test.mjs tests/known-facts.test.mjs tests/redis.test.mjs tests/nonce-store.test.mjs tests/queue.test.mjs tests/clickhouse.test.mjs tests/queue-pipeline.test.mjs tests/live.test.mjs tests/decision.test.mjs tests/access.test.mjs tests/export.test.mjs tests/alerts.test.mjs tests/audit-fixes.test.mjs"
   },
   "dependencies": {
-    "@prisma/client": "^5.22.0",
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@trafficpulse/classifier": "*",
-    "clsx": "^2.1.1",
-    "lucide-react": "^0.453.0",
-    "next": "^15.5.29",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tailwind-merge": "^2.6.2"
+    "better-sqlite3": "12.11.1",
+    "clsx": "2.1.1",
+    "dotenv": "18.0.10",
+    "lucide-react": "1.96.0",
+    "next": "16.5.3",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
-    "@types/node": "^20.18.0",
-    "@types/react": "^18.3.11",
-    "@types/react-dom": "^18.3.1",
-    "autoprefixer": "^10.7.1",
-    "eslint": "^8.57.0",
-    "eslint-config-next": "^15.5.29",
-    "postcss": "^8.5.34",
-    "prisma": "^5.21.1",
-    "tailwindcss": "^3.4.14",
-    "typescript": "^5.4.5"
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "jiti": "2.7.0",
+    "postcss": "8.5.35",
+    "prisma": "7.10.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3"
   }
 }
