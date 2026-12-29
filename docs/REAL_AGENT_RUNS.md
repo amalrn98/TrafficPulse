@@ -102,6 +102,42 @@ Changes made from this run (DEC-045): Huawei Cloud (AS136907, AS55990) and Datac
 
 Cost: about 2.30 USD of TinyFish credit and 313 Firecrawl credits, on free or trial plans.
 
+## Run 3 (29 December 2026)
+
+A temporary test site ran on free Google Cloud Run Starter Tier (`asia-southeast1`, `--max=1`, `--no-cpu-boost`, `726,367` ASN ranges loaded, `--forwarded-hops 1`). No domain mapping was created. The service was deleted after the records were pulled. All rows stay off the repository (DEC-022). Only these aggregates are recorded here.
+
+Owner-triggered visits (`11` visits on two cell links: `openai.browser_agent.linux` used for both ChatGPT and Claude, plus `human.human_visit.android.direct` for five Chrome Android taps):
+
+| Source (confirmed or inferred) | Network | Page script ran | Visits | Evidence scoring verdict | Key signals |
+| :--- | :--- | :--- | ---: | :--- | :--- |
+| Link preview or prefetch (inferred) | Mobile carrier (`AS55836`) | no | 1 | `automation_tool` (`0.782`, `Spoofed-Browser-Scraper`) | macOS `Chrome/137` UA with only `accept-encoding: gzip` and `host` |
+| ChatGPT (`ChatGPT-User/1.0`) | Microsoft Azure (`AS8075`) | no | 1 | `ai_agent` (`0.95`, `ChatGPT-User`, `verified`) | Matched published CIDR `9.129.0.0/16`, no `sec-ch-ua*` or signature headers |
+| Anonymous cloud browser (inferred browser fallback) | AWS (`AS16509`) | yes | 3 | `unknown` (`0.4`, top `automation_tool=0.416`) | Windows `Chrome/159`, `webdriver=false`, consumer laptop GPU string, `1280x720`, zero interaction, `dwell` about `2010 ms` |
+| Claude (`Claude-User/1.0`) | Redacted by Cloud Run (`0.0.0.0`) | no | 1 | `ai_agent` (`0.55`, `Claude-User`, `unverified`) | Only `accept: */*` and `accept-encoding: gzip, deflate`, no signature headers |
+| Owner Chrome Android taps | Mobile carrier (`AS55836`) | yes | 5 | `human_browser` (`0.75`) | `5/5` correct, `hasPlugins=false`, mobile GPU, `565x988`, zero false positives |
+
+Automated live tests against the same Cloud Run URL (`17` visits, kept separate from the owner-triggered visits above):
+
+- Built-in browser agent (`2` visits): Middleware alone answered `human_browser` (`0.746`). The browser sensor caught both as `automation_tool` (`0.9`, `inferred`) through `webdriver=true` and `SwiftShader`. It stayed `automation_tool` instead of `ai_agent` because it sent no vendor token or signature.
+- Driven headless Chrome (`5` visits): Default headless and `--disable-blink-features=AutomationControlled` both scored `automation_tool` (`0.75`, `HeadlessChrome`). Stealth patching (spoofed `Chrome/131` UA against Chromium `158` `Sec-CH-UA`, masked `webdriver`, spoofed Intel GPU) still scored `automation_tool` (`0.721`) via `browser_version_hint_mismatch` and `navigator_object_modified`. Adding synthetic pointer movement (`mouseEntropy=1.91`, `clicks=16`) dropped it to `unknown` (`0.4`, top `automation_tool=0.423`). Android mobile emulation scored `automation_tool` (`0.81`).
+- Synthetic HTTP, claim, rDNS, and signature controls (`10` visits): `curl/8.5.0`, `Python-urllib/3.12`, and Node `fetch` (`node`) each scored `automation_tool` (`0.75`). Full spoofed desktop Chrome headers without JavaScript scored `human_browser` (`0.746`). Claimed `ChatGPT-User/1.0`, `OAI-SearchBot/1.0`, `PerplexityBot/1.0`, `ClaudeBot/1.0`, and `GPTBot/1.2` all stayed `unverified` (`0.55`). Claimed `Googlebot/2.1` triggered live rDNS and failed with `no_ptr_record` (`unverified`, `0.55`). A forged `GPTBot/1.2` Web Bot Auth signature returned `signature.status: "error"`.
+- Full dashboard replay (`24` payloads from the `17` automated visits against temporary local SQLite on `main` `a3c8063`): `24/24` ingested via `POST /api/v1/events`, `/api/health` returned `200`, `/api/v1/analytics` and `/api/v1/export/events` rejected site keys (`401`) and succeeded with `ADMIN_API_KEY` (`200`, `24` exported lines), `/api/v1/admin/review` returned `200`, and `/api/metrics` exposed `trafficpulse_ingest` counters (`200`).
+- External tools that sent zero requests: The built-in URL fetcher refused the URL (`0` requests). The Gemini API key check returned `401 API_KEY_SERVICE_BLOCKED` on `Authorization: Bearer` and `400 API_KEY_INVALID` on `x-goog-api-key` (`0` requests).
+
+What the run showed:
+
+- This run recorded the first real range-verified AI agent visit (`ChatGPT-User/1.0`, `verified_cidr:9.129.0.0/16`, `0.95`).
+- No real agent sent `Signature`, `Signature-Input`, or `Signature-Agent` headers.
+- Cloud Run redacts GCP-to-GCP caller IPs to `0.0.0.0`. That prevented ASN lookup (`no_asn_data`) and CIDR verification for `Claude-User/1.0`, as well as ASN lookup for requests from the Google Cloud test VM.
+- The `2`-second sensor flush is too short to distinguish zero-interaction AWS cloud browsers (`AS16509`, consumer laptop GPU string, `1280x720`) from a person who has not moved yet, so those three visits stayed `unknown` (`0.416`, below the `0.60` threshold).
+
+Open follow-ups noted from this run (not changed yet):
+
+- Add a delayed follow-up beacon (for example at `10` seconds) to collect interaction signals after load.
+- Treat `0.0.0.0` as `not_routed` in `packages/classifier/src/server/asn.ts` and document Cloud Run GCP-to-GCP IP redaction in `docs/SELF_HOSTING.md`.
+- Record Web Bot Auth `error` and `invalid` results inside middleware `evidence`.
+- Return `204` or an empty icon for `/favicon.ico` in `packages/harness/src/site.ts`, and ignore `packages/harness/data/asn/` in `.gitignore`.
+
 ## Start the server
 
 ```bash
