@@ -4,16 +4,16 @@ import http from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
-const jiti = createJiti(__dirname, { alias: { '@': resolve(__dirname, '../src') } });
-const { signV4, sha256Hex } = jiti(resolve(__dirname, '../src/lib/sigv4.ts'));
-const exp = jiti(resolve(__dirname, '../src/lib/export.ts'));
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
-const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
-const route = jiti(resolve(__dirname, '../src/app/api/v1/export/events/route.ts'));
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
+const jiti = createJiti(import.meta.url, { alias: { '@': resolve(__dirname, '../src') } });
+const { signV4, sha256Hex } = await jiti.import(resolve(__dirname, '../src/lib/sigv4.ts'));
+const exp = await jiti.import(resolve(__dirname, '../src/lib/export.ts'));
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
+const { dbStore } = await jiti.import(resolve(__dirname, '../src/lib/db.ts'));
+const route = await jiti.import(resolve(__dirname, '../src/app/api/v1/export/events/route.ts'));
 
 const ADMIN = 'test-admin-key-for-export-tests-0123456789';
 const saved = process.env.ADMIN_API_KEY;

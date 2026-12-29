@@ -38,7 +38,8 @@ class PilotRunner(unittest.TestCase):
     def run_cli(self, rows, *extra):
         d = tempfile.mkdtemp()
         rp, op = os.path.join(d, "rows.jsonl"), os.path.join(d, "out.jsonl")
-        open(rp, "w").write("\n".join(json.dumps(r) for r in rows) + "\n")
+        with open(rp, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(r) for r in rows) + "\n")
         p = subprocess.run([sys.executable, os.path.join(HERE, "run_model.py"), "--rows", rp, "--out", op, *extra], capture_output=True, text=True)
         return p, op
 
@@ -49,16 +50,19 @@ class PilotRunner(unittest.TestCase):
             url = f"http://127.0.0.1:{srv.server_port}"
             p, op = self.run_cli([row(1), row(2), row(3, hard=True)], "--name", "mock", "--base-url", url, "--warmup", "1")
             self.assertEqual(p.returncode, 0, p.stderr)
-            lines = [json.loads(l) for l in open(op)]
+            with open(op, encoding="utf-8") as f:
+                lines = [json.loads(line) for line in f]
             self.assertEqual(lines[0]["type"], "meta")
             self.assertTrue(lines[0]["zero_shot"])
-            self.assertEqual([l["visitId"] for l in lines[1:]], ["v1", "v2"])
+            self.assertEqual([line["visitId"] for line in lines[1:]], ["v1", "v2"])
             self.assertAlmostEqual(sum(lines[1]["probs"].values()), 1.0)
-            # reversed options are sent in reverse order
+            # Send reversed options in reverse order.
             p, op = self.run_cli([row(1)], "--name", "mock", "--base-url", url, "--warmup", "0", "--reverse-order")
-            self.assertEqual(json.loads(open(op).readline())["order"][0], "automation_tool")
+            with open(op, encoding="utf-8") as f:
+                self.assertEqual(json.loads(f.readline())["order"][0], "automation_tool")
         finally:
             srv.shutdown()
+            srv.server_close()
 
     def test_skips_real_agent_rows_for_every_backend(self):
         srv = HTTPServer(("127.0.0.1", 0), Mock)
@@ -67,10 +71,13 @@ class PilotRunner(unittest.TestCase):
             url = f"http://127.0.0.1:{srv.server_port}"
             p, op = self.run_cli([row(1), row(2, provenance="real_agent"), row(3, provenance="real_agent")], "--name", "mock", "--base-url", url, "--warmup", "0")
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual([json.loads(l)["visitId"] for l in list(open(op))[1:]], ["v1"])
+            with open(op, encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f]
+            self.assertEqual([r["visitId"] for r in rows[1:]], ["v1"])
             self.assertIn("Skipped 2 real_agent rows", p.stderr)
         finally:
             srv.shutdown()
+            srv.server_close()
 
     def test_refuses_review_export_and_foreign_schemas(self):
         for schema in ("trafficpulse.review.label/1", "something/else"):
@@ -89,6 +96,13 @@ class GeminiRequest(unittest.TestCase):
         self.assertEqual(list(body["questions"]["actor"]["criteria"]), run_model.CLASSES)
         rev = run_model.build_gemini_request(row(1), reverse=True)
         self.assertEqual(list(rev["questions"]["actor"]["criteria"]), list(reversed(run_model.CLASSES)))
+
+
+class PilotScriptsSyntax(unittest.TestCase):
+    def test_evaluate_and_export_scripts_compile(self):
+        import py_compile
+        for name in ("evaluate.py", "export_model.py", "run_model.py", "hardware.py"):
+            py_compile.compile(os.path.join(HERE, name), doraise=True)
 
 
 class Hardware(unittest.TestCase):

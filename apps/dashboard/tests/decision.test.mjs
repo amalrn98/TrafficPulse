@@ -3,16 +3,16 @@ import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
-const jiti = createJiti(__dirname);
-const { decisionFromEnv, inDecisionScope, setDecisionConfig } = jiti(resolve(__dirname, '../src/lib/decision.ts'));
-const { processEvent } = jiti(resolve(__dirname, '../src/lib/pipeline.ts'));
-const { validateIngestPayload } = jiti(resolve(__dirname, '../src/lib/validation.ts'));
-const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
+const jiti = createJiti(import.meta.url);
+const { decisionFromEnv, inDecisionScope, setDecisionConfig } = await jiti.import(resolve(__dirname, '../src/lib/decision.ts'));
+const { processEvent } = await jiti.import(resolve(__dirname, '../src/lib/pipeline.ts'));
+const { validateIngestPayload } = await jiti.import(resolve(__dirname, '../src/lib/validation.ts'));
+const { dbStore } = await jiti.import(resolve(__dirname, '../src/lib/db.ts'));
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
 
 const MODEL_PATH = resolve(__dirname, '../../../packages/classifier/tests/fixtures/tree-model.synthetic.json');
 let site;

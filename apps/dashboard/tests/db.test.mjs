@@ -2,15 +2,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
+  process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
 }
-const jiti = createJiti(__dirname);
-const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
+const jiti = createJiti(import.meta.url);
+const { dbStore } = await jiti.import(resolve(__dirname, '../src/lib/db.ts'));
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
 
 let siteA;
 let siteB;
@@ -279,7 +279,7 @@ test('Database Persistence - Vendor and mode of declared agents are stored and g
 });
 
 test('Sessions - Requests from one visitor share a session whose label is revised over time', async () => {
-  const { attachToSession } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  const { attachToSession } = await jiti.import(resolve(__dirname, '../src/lib/sessions.ts'));
   const t0 = Date.now() - 10 * 60 * 1000;
   const humanScores = { human_browser: 0.72, ai_agent: 0.12, automation_tool: 0.08, ai_crawler: 0.04, search_crawler: 0.04 };
   const results = [];
@@ -334,8 +334,8 @@ test('Sessions - Requests from one visitor share a session whose label is revise
 });
 
 test('Sessions - A hosted page view with no sensor beacon is judged again once quiet (DEC-046)', async () => {
-  const { attachToSession, rejudgeQuietSessions } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
-  // siteB has sensor events with an IP from the test above. Synthetic fetch: Chrome User-Agent from a datacenter, no script.
+  const { attachToSession, rejudgeQuietSessions } = await jiti.import(resolve(__dirname, '../src/lib/sessions.ts'));
+  // siteB has sensor events with an IP from the test above. Synthetic fetch: Chrome User-Agent from a data centre, no script.
   const ts = new Date(Date.now() - 60 * 1000);
   const unsure = { human_browser: 0.19, ai_agent: 0.38, automation_tool: 0.42, ai_crawler: 0.01, search_crawler: 0.01 };
   const { event } = await dbStore.recordEvent({
@@ -355,8 +355,8 @@ test('Sessions - A hosted page view with no sensor beacon is judged again once q
   assert.strictEqual(await rejudgeQuietSessions(), 0);
 });
 
-test('Sessions - toSessionInput marks interaction observed only when behavior fields were stored (DEC-024)', () => {
-  const { toSessionInput } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+test('Sessions - toSessionInput marks interaction observed only when behavior fields were stored (DEC-024)', async () => {
+  const { toSessionInput } = await jiti.import(resolve(__dirname, '../src/lib/sessions.ts'));
   const row = (hints) => ({ timestamp: new Date(), path: '/', actorType: 'human_browser', verificationStatus: 'inferred', confidence: 0.7, scores: null, clientHints: hints ? JSON.stringify(hints) : null });
   const off = toSessionInput(row({ interactionCount: 0, dwellTimeMs: 3000 }));
   assert.strictEqual(off.ranJs, true);
@@ -370,7 +370,7 @@ test('Sessions - toSessionInput marks interaction observed only when behavior fi
 });
 
 test('Review queue - unsure identifiers enter after the volume threshold, and approval adds a known fact', async () => {
-  const { recordForReview, decideReviewItem, REVIEW_MIN_COUNT } = jiti(resolve(__dirname, '../src/lib/review.ts'));
+  const { recordForReview, decideReviewItem, REVIEW_MIN_COUNT } = await jiti.import(resolve(__dirname, '../src/lib/review.ts'));
   await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
   await prisma.knownFact.deleteMany({ where: { kind: 'user_agent_token', value: 'reviewtestbot' } });
   const ua = 'ReviewTestBot/2.1 (+https://bots.example.org)';
@@ -417,7 +417,7 @@ test('Review queue - unsure identifiers enter after the volume threshold, and ap
 });
 
 test('Edge fingerprints - stored on the event, queued only for unsure non-browser or datacenter requests, approval adds a known fact', async () => {
-  const { recordForReview, decideReviewItem, reviewCandidates, REVIEW_MIN_COUNT } = jiti(resolve(__dirname, '../src/lib/review.ts'));
+  const { recordForReview, decideReviewItem, reviewCandidates, REVIEW_MIN_COUNT } = await jiti.import(resolve(__dirname, '../src/lib/review.ts'));
   await prisma.reviewItem.deleteMany({ where: { siteId: siteA.id } });
   const ja4 = 't13d1516h2_8daaf6152771_b0da82dd1658';
   const base = { actorType: 'unknown', confidence: 0.4, verifiedOrigin: false, asn: null, networkType: 'residential_or_mobile', userAgent: 'Mozilla/5.0 Chrome/128', ja4, ja3: null };
@@ -427,7 +427,7 @@ test('Edge fingerprints - stored on the event, queued only for unsure non-browse
   // Verified origins and confident labels are not queued either.
   assert.strictEqual(reviewCandidates({ ...base, verifiedOrigin: true, networkType: 'datacenter', evidence: '[]' }).filter((c) => c.kind === 'tls_fingerprint').length, 0);
   assert.strictEqual(reviewCandidates({ ...base, actorType: 'human_browser', confidence: 0.9, networkType: 'datacenter', evidence: '[]' }).filter((c) => c.kind === 'tls_fingerprint').length, 0);
-  // Datacenter or non-browser: queued, keyed on JA4.
+  // Data centre or non-browser: queued, keyed on JA4.
   const dc = reviewCandidates({ ...base, networkType: 'datacenter', evidence: '[]' }).find((c) => c.kind === 'tls_fingerprint');
   assert.strictEqual(dc.key, ja4);
   assert.strictEqual(reviewCandidates({ ...base, ja4: null, ja3: 'a'.repeat(32), evidence: JSON.stringify(['non_browser_unrecognized_signature']) }).find((c) => c.kind === 'tls_fingerprint').key, 'a'.repeat(32));
@@ -462,7 +462,7 @@ test('Edge fingerprints - stored on the event, queued only for unsure non-browse
 });
 
 test('Sessions - concurrent first requests from one visitor open one session (DEC-034)', async () => {
-  const { attachToSession, KeyedMutex } = jiti(resolve(__dirname, '../src/lib/sessions.ts'));
+  const { attachToSession, KeyedMutex } = await jiti.import(resolve(__dirname, '../src/lib/sessions.ts'));
   const t0 = Date.now() - 3 * 60 * 1000;
   const ua = 'Mozilla/5.0 (X11; Linux x86_64) ConcurrencyTest/1.0';
   const events = [];

@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { createLiveStream, publishEventStored, sseFrame } = jiti(resolve(__dirname, '../src/lib/live.ts'));
-const { integrationTierFor, buildTierReport } = jiti(resolve(__dirname, '../src/lib/tiers.ts'));
+const jiti = createJiti(import.meta.url);
+const { createLiveStream, publishEventStored, sseFrame } = await jiti.import(resolve(__dirname, '../src/lib/live.ts'));
+const { integrationTierFor, buildTierReport } = await jiti.import(resolve(__dirname, '../src/lib/tiers.ts'));
 
 async function collect(stream, ms) {
   const reader = stream.getReader();

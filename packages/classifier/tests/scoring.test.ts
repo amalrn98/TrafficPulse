@@ -128,7 +128,7 @@ test('Fast path: reverse DNS verifies a crawler outside the bundled ranges, and 
 });
 
 test('Fast path: hard evidence wins over scoring', () => {
-  // Verified GPTBot stays verified even with datacenter network evidence
+  // Verified GPTBot stays verified even with data centre network evidence
   const r = classify({
     userAgent: 'GPTBot/1.2',
     ip: '74.7.227.10',

@@ -2,17 +2,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
 process.env.WEB_BOT_AUTH_NONCE_STORE = 'memory';
-const jiti = createJiti(__dirname);
-const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
-const { RedisStreamQueue } = jiti(resolve(__dirname, '../src/lib/queue.ts'));
-const { processEvent } = jiti(resolve(__dirname, '../src/lib/pipeline.ts'));
-const { validateIngestPayload } = jiti(resolve(__dirname, '../src/lib/validation.ts'));
+const jiti = createJiti(import.meta.url);
+const { dbStore } = await jiti.import(resolve(__dirname, '../src/lib/db.ts'));
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
+const { RedisStreamQueue } = await jiti.import(resolve(__dirname, '../src/lib/queue.ts'));
+const { processEvent } = await jiti.import(resolve(__dirname, '../src/lib/pipeline.ts'));
+const { validateIngestPayload } = await jiti.import(resolve(__dirname, '../src/lib/validation.ts'));
 
 const REDIS = process.env.REDIS_TEST_URL;
 const skip = REDIS ? false : 'set REDIS_TEST_URL to run against a real Redis';

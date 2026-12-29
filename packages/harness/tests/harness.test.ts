@@ -231,7 +231,7 @@ test('rawGet sends only the given headers', async () => {
     assert.strictEqual(status, 200);
     await site.waitFor('script.script.server.curl', 'v-1', ['middleware'], 2000);
     const mw = site.visits.get('script.script.server.curl/v-1')!.middleware!;
-    // Host is part of every HTTP request; it is forwarded for Web Bot Auth (@authority).
+    // Host is part of every HTTP request. It is forwarded for Web Bot Auth (@authority).
     assert.deepStrictEqual(mw.payload.visitorHeaders, { accept: '*/*', host: new URL(site.origin).host });
   } finally {
     await site.stop();
@@ -266,7 +266,7 @@ test('pilot: rows hold hard answers apart and carry no label proxies', async () 
     assert.ok(Object.values(r.features).every((v) => typeof v === 'number'), 'features are numbers only');
   }
 
-  // Behavior and network features are tagged so results can be reported without them
+  // Behaviour and network features are tagged so results can be reported without them
   const withBehavior = rows.find((r) => r.view === 'combined' && 'cs_interaction_count' in r.features)!;
   assert.ok(withBehavior.behaviorFeatures.includes('cs_interaction_count'));
   assert.ok(withBehavior.networkFeatures.includes('net_residential_or_mobile'));
@@ -294,7 +294,7 @@ test('matrix: shortcut controls give agents referrers and people no behavior sig
   const person = cells.find((c) => c.id === 'human.human_visit.linux.direct_default')!;
   assert.strictEqual(person.sensor?.behavior, false);
 
-  // With behavior off, a person and an agent send the same sensor fields
+  // With behaviour off, a person and an agent send the same sensor fields
   const result = await runHarness({ filter: { vendors: ['none'], modes: ['browser_agent', 'human_visit'], platforms: ['linux'] }, runId: 'sc' });
   const sensorOf = (cellId: string) => result.records.find((r) => r.cellId === cellId)!.tiers.browser_sensor!.payload.clientSignals;
   const human = sensorOf('human.human_visit.linux.direct_default');
@@ -423,7 +423,7 @@ test('sessions: one visitor identity per session, and the report reads the recor
     assert.strictEqual(r.schema, 'trafficpulse.harness.session/1');
     assert.strictEqual(r.provenance, 'simulated');
     assert.ok(r.pageViews >= 1);
-    // A middleware-only site stores no sensor event; both tiers store at least as many
+    // A middleware-only site stores no sensor event. Both tiers store at least as many
     assert.ok(r.events.both_tiers >= r.events.middleware_only);
   }
   const summary = summarizeSessions(result.records);
@@ -500,12 +500,12 @@ test('serve: the client address is the entry the trusted hops select, never a cl
   const dir = mkdtempSync(join(tmpdir(), 'tp-harness-'));
   const addresses: Record<number, string | undefined> = {};
   for (const hops of [1, 2, 4]) {
-    const server = await serveForAgents({ port: 0, runId: `xff${hops}`, outPath: join(dir, `x${hops}.jsonl`), rdns: false, webBotAuth: false, settleMs: 100, trustForwardedFor: true, forwardedHops: hops, filter: { vendors: ['openai'], modes: ['training_crawl'] } });
+    const server = await serveForAgents({ port: 0, runId: `xff${hops}`, outPath: join(dir, `x${hops}.jsonl`), rdns: false, webBotAuth: false, settleMs: 5000, trustForwardedFor: true, forwardedHops: hops, filter: { vendors: ['openai'], modes: ['training_crawl'] } });
     try {
       const target = server.urls[0];
       // forged.left is what a visitor can write; 198.51.100.7 is added by the proxy nearest the site
       await fetch(target.url, { headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9, 198.51.100.7', 'user-agent': 'GPTBot/1.2' } });
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 250));
       const visit = [...server.site.visits.values()][0];
       addresses[hops] = visit?.middleware?.payload.clientIp as string | undefined;
     } finally {

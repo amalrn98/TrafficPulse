@@ -107,7 +107,7 @@ test('verifier: valid signature from a listed agent is verified; tampering and w
   const host = 'shop.example.com';
 
   const ok = await v.verify({ headers: signedHeaders({ priv: k.priv, kid: k.kid, agent: 'https://chatgpt.com', host }), authority: host });
-  assert.deepStrictEqual(ok, { agent: 'https://chatgpt.com', keyid: k.kid, status: 'verified' });
+  assert.deepStrictEqual(ok, { agent: 'https://chatgpt.com', keyid: k.kid, status: 'verified', reason: 'no_nonce' });
 
   // Replayed on another site: @authority differs
   const replay = await v.verify({ headers: signedHeaders({ priv: k.priv, kid: k.kid, agent: 'https://chatgpt.com', host }), authority: 'other.example.com' });
@@ -255,7 +255,7 @@ test('classifier: a replayed signature counts as a failed signature, not a verif
   assert.notStrictEqual(r.verificationStatus, 'verified');
 });
 
-test('verifier: an injected nonce store decides replays, and a store that fails counts as no replay', async () => {
+test('verifier: an injected nonce store decides replays, and a store that fails fails closed', async () => {
   const k = keypair();
   const seen: string[] = [];
   const store = {
@@ -273,5 +273,7 @@ test('verifier: an injected nonce store decides replays, and a store that fails 
   assert.deepStrictEqual(seen, ['s1:e1', 's1:e2']);
 
   const broken = new WebBotAuthVerifier({ fetch: fakeFetch(dir), now: () => NOW * 1000, nonceStore: { claim: async () => { throw new Error('down'); } } });
-  assert.strictEqual((await broken.verify(req('s2', 'e3')))?.status, 'verified');
+  const errResult = await broken.verify(req('s2', 'e3'));
+  assert.strictEqual(errResult?.status, 'error');
+  assert.strictEqual(errResult?.reason, 'nonce_store_error');
 });

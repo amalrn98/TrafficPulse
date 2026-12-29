@@ -329,3 +329,32 @@ test('Next.js middleware drops tp-* edge headers unless trustEdgeHeaders is on',
     assert.strictEqual(body.visitorHeaders['tp-ja4'], trust ? EDGE_REQUEST_HEADERS['tp-ja4'] : undefined, `trust=${trust}`);
   }
 });
+
+test('Cloudflare worker returns 101 WebSocket responses unmodified', async () => {
+  const { trafficPulseWorker } = await import('../src/cloudflare');
+  const upgrade = { status: 101, headers: new Headers() } as Response;
+  const wrapped = trafficPulseWorker(
+    async () => upgrade,
+    { siteId: 'site_cf_ws', apiKey: 'k' }
+  );
+  const res = await wrapped(new Request('https://example.com/ws'), {}, {});
+  assert.strictEqual(res, upgrade);
+});
+
+test('Express middleware calls next() once even when onClassified throws', () => {
+  let calls = 0;
+  const mw = createTrafficPulseMiddleware({
+    siteId: 'site_exp_once',
+    onClassified: () => {
+      throw new Error('boom');
+    },
+  });
+  mw(
+    { method: 'GET', url: '/x', socket: { remoteAddress: '198.51.100.7' }, headers: { 'user-agent': 'curl/8.4.0' } },
+    { setHeader: () => {} },
+    () => {
+      calls++;
+    }
+  );
+  assert.strictEqual(calls, 1);
+});

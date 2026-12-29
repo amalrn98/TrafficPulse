@@ -3,11 +3,11 @@ import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import http from 'node:http';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { ClickHouseSink, createTableSql, rowFromEvent, sinkFromEnv, chTime } = jiti(resolve(__dirname, '../src/lib/clickhouse.ts'));
+const jiti = createJiti(import.meta.url);
+const { ClickHouseSink, createTableSql, rowFromEvent, sinkFromEnv, chTime } = await jiti.import(resolve(__dirname, '../src/lib/clickhouse.ts'));
 
 function row(i) {
   return rowFromEvent(

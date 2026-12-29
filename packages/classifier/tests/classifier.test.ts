@@ -152,7 +152,7 @@ test('TrafficClassifier - Empty and Unrecognized Traffic Handling', () => {
   assert.strictEqual(empty.verificationStatus, 'unknown');
   assert.ok(empty.reasonCodes.includes(REASON_CODES.EMPTY_USER_AGENT));
 
-  // Unrecognized arbitrary client
+  // Unrecognised arbitrary client
   const unknownClient = TrafficClassifier.classify({
     userAgent: 'CustomInternalProbe/4.1.0',
   });

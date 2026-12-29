@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const jiti = createJiti(__dirname);
-const { RedisNonceStore } = jiti(resolve(__dirname, '../src/lib/redis-nonce-store.ts'));
-const { RespClient } = jiti(resolve(__dirname, '../src/lib/redis.ts'));
-const { MemoryNonceStore } = jiti(resolve(__dirname, '../../../packages/classifier/src/server/web-bot-auth.ts'));
+const jiti = createJiti(import.meta.url);
+const { RedisNonceStore } = await jiti.import(resolve(__dirname, '../src/lib/redis-nonce-store.ts'));
+const { RespClient } = await jiti.import(resolve(__dirname, '../src/lib/redis.ts'));
+const { MemoryNonceStore } = await jiti.import(resolve(__dirname, '../../../packages/classifier/src/server/web-bot-auth.ts'));
 
 test('MemoryNonceStore: replay, retry of the same event, expiry and capacity', async () => {
   const s = new MemoryNonceStore(2);

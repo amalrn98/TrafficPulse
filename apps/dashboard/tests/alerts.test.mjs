@@ -4,16 +4,16 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import createJiti from 'jiti';
+import { createJiti } from 'jiti';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../prisma/dev.db')}`;
-const jiti = createJiti(__dirname, { alias: { '@': resolve(__dirname, '../src') } });
-const alerts = jiti(resolve(__dirname, '../src/lib/alerts.ts'));
-const { prisma } = jiti(resolve(__dirname, '../src/lib/prisma.ts'));
-const { dbStore } = jiti(resolve(__dirname, '../src/lib/db.ts'));
-const route = jiti(resolve(__dirname, '../src/app/api/v1/admin/alerts/route.ts'));
-const testRoute = jiti(resolve(__dirname, '../src/app/api/v1/admin/alerts/test/route.ts'));
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = `file:${resolve(__dirname, '../dev.db')}`;
+const jiti = createJiti(import.meta.url, { alias: { '@': resolve(__dirname, '../src') } });
+const alerts = await jiti.import(resolve(__dirname, '../src/lib/alerts.ts'));
+const { prisma } = await jiti.import(resolve(__dirname, '../src/lib/prisma.ts'));
+const { dbStore } = await jiti.import(resolve(__dirname, '../src/lib/db.ts'));
+const route = await jiti.import(resolve(__dirname, '../src/app/api/v1/admin/alerts/route.ts'));
+const testRoute = await jiti.import(resolve(__dirname, '../src/app/api/v1/admin/alerts/test/route.ts'));
 
 const ADMIN = 'test-admin-key-for-alert-tests-0123456789';
 const saved = { key: process.env.ADMIN_API_KEY, priv: process.env.ALERT_ALLOW_PRIVATE, secret: process.env.ALERT_WEBHOOK_SECRET };
