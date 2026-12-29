@@ -60,8 +60,8 @@ Latencies:
 TrafficPulse provides a load testing harness at `scripts/load-test.mjs` to benchmark running instances:
 
 ```bash
-# Run against a local development server
-node scripts/load-test.mjs --url http://127.0.0.1:3000/api/v1/events --concurrency 20 --duration 10 --siteId site_demo
+# Run against a local development server (default siteId: site_demo_sandbox)
+node scripts/load-test.mjs --url http://127.0.0.1:3000/api/v1/events --concurrency 20 --duration 10 --siteId site_demo_sandbox
 
 # Run against a production staging instance
 node scripts/load-test.mjs --url https://analytics.company.com/api/v1/events --concurrency 50 --duration 30 --siteId site_live

@@ -5,9 +5,12 @@
 /packages/classifier/   @amalrn98
 /packages/tracker/      @amalrn98
 /packages/middleware/   @amalrn98
+/packages/harness/      @amalrn98
 /apps/dashboard/        @amalrn98
+/scripts/               @amalrn98
+/.changeset/            @amalrn98
 
-# Security & Infrastructure
+# Security and Infrastructure
 /.github/workflows/     @amalrn98
 /deploy/                @amalrn98
 /docs/                  @amalrn98

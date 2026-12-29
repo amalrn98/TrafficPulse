@@ -4,15 +4,18 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.0.x   | :white_check_mark: |
+| 0.1.0   | :white_check_mark: |
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in TrafficPulse, please do not disclose it publicly in issues or discussions.
+WARNING: Do not disclose a security vulnerability in public issues or discussions.
 
-Instead, please report it via:
+Report vulnerabilities through GitHub Security Advisories. Open a private advisory report in the repository Security tab.
 
-1. **GitHub Security Advisories (Preferred)**: Open a private advisory report directly in the repository Security tab.
-2. **Discord**: Reach out directly to **@mythicavalon on Discord**.
+Include these details in your report:
 
-Please include a description of the issue, reproduction steps, and potential impact. We will review and respond as quickly as possible.
+- Description of the issue
+- Steps to reproduce the issue
+- Potential impact
+
+The maintainers will review and respond as soon as possible.

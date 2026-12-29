@@ -27,7 +27,7 @@ curl -X POST https://dash.example/api/v1/admin/alerts \
 
 ## When messages are sent
 
-The worker checks every enabled rule every `ALERT_INTERVAL_SEC` seconds (default 60). A rule sends `firing` when it starts firing (if the cooldown has passed) and `resolved` when it stops. It does not repeat while it keeps firing. A failed delivery is recorded in `lastError` and retried on the next check. Run the worker in one process only; each process with `ALERT_WORKER=true` sends its own messages.
+The worker checks every enabled rule every `ALERT_INTERVAL_SEC` seconds (default 60). A rule sends `firing` when it starts firing (if the cooldown has passed) and `resolved` when it stops. It does not repeat while it keeps firing. A failed delivery is recorded in `lastError` and retried on the next check. Run the worker in one process only. Each process with `ALERT_WORKER=true` sends its own messages.
 
 ## JSON body
 
@@ -50,4 +50,4 @@ With `ALERT_WEBHOOK_SECRET` set, JSON messages carry `X-TrafficPulse-Signature: 
 
 ## Destination checks
 
-A webhook URL must use https in production (`ALERT_ALLOW_HTTP=true` to allow http) and must not contain credentials. Loopback, private, link-local and carrier-grade NAT addresses, `localhost`, `.local` and `.internal` hosts are refused unless `ALERT_ALLOW_PRIVATE=true`. The check runs when the rule is saved and again before every send, and redirects are not followed. A host name that resolves to a private address is not caught (see the ROADMAP follow-up); only admins can create rules.
+A webhook URL must use https in production (`ALERT_ALLOW_HTTP=true` to allow http) and must not contain credentials. Loopback, private, link-local and carrier-grade NAT addresses, `localhost`, `.local` and `.internal` hosts are refused unless `ALERT_ALLOW_PRIVATE=true`. The check runs when the rule is saved and again before every send, and redirects are not followed. A host name that resolves to a private address is not caught (see the ROADMAP follow-up). Only admins can create rules.

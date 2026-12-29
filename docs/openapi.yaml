@@ -45,7 +45,7 @@ paths:
               $ref: '#/components/schemas/IngestEventPayload'
       responses:
         '201':
-          description: Event successfully ingested and classified.
+          description: Event ingested and classified. Unkeyed browser beacons receive only `{ success, eventId }`. Keyed server callers receive full classification fields.
           headers:
             X-Request-Id:
               schema:
@@ -53,12 +53,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IngestEventSuccessResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/IngestEventBeaconResponse'
+                  - $ref: '#/components/schemas/IngestEventSuccessResponse'
         '202':
           description: >-
-            Accepted for processing. Only when the server runs with INGEST_MODE=queue: the event
-            was validated and authenticated and is waiting for a worker, so no label is returned yet.
-            Resend the same idempotencyKey to be safe; a duplicate is dropped.
+            Accepted for queue processing when `INGEST_MODE=queue`. The server validated and
+            authenticated the event and queued it for a worker. Resend the same `idempotencyKey`
+            on retry so duplicates are dropped.
           content:
             application/json:
               schema:
@@ -68,11 +70,13 @@ paths:
                   queued: { type: boolean }
                   idempotencyKey: { type: string }
         '200':
-          description: Duplicate event detected via idempotency key; returned without metric inflation.
+          description: Duplicate event detected via idempotency key. No duplicate row is stored.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IngestEventSuccessResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/IngestEventBeaconResponse'
+                  - $ref: '#/components/schemas/IngestEventSuccessResponse'
         '400':
           description: Validation error or malformed payload.
           content:
@@ -81,28 +85,29 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: >-
-            Unauthorized. Codes: `INVALID_API_KEY` (key invalid or revoked; there is no fallback to a site lookup),
-            `API_KEY_REQUIRED` (no key and no `Origin`, or `REQUIRE_API_KEY=true`), `SITE_NOT_FOUND` (keyless request for an unknown site).
+            Unauthorised. Codes: `INVALID_API_KEY` (invalid or revoked key),
+            `API_KEY_REQUIRED` (no key and no `Origin`, or `REQUIRE_API_KEY=true`),
+            `SITE_NOT_FOUND` (keyless request for an unknown site).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: >-
-            Forbidden. Codes: `SITE_MISMATCH` (payload `siteId` does not match the API key's site),
-            `ORIGIN_MISMATCH` (keyless request whose `Origin` does not match the registered domain).
+            Forbidden. Codes: `SITE_MISMATCH` (payload `siteId` does not match the API key site),
+            `ORIGIN_MISMATCH` (keyless request `Origin` does not match the registered domain).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '413':
-          description: Payload exceeds 64KB maximum size limit.
+          description: Payload exceeds 64 KB maximum size limit.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: Ingestion rate limit exceeded for client IP or site.
+          description: Ingestion rate limit exceeded for client IP, uncached invalid key attempts, or site.
           content:
             application/json:
               schema:
@@ -117,8 +122,8 @@ paths:
     options:
       summary: CORS preflight for browser beacons
       description: >-
-        Answers the preflight for the JavaScript tracker. Pass `siteId` so the server can allow the site's registered
-        domain; without it no `Access-Control-Allow-Origin` header is returned.
+        Answers the preflight for the JavaScript tracker. Pass `siteId` so the server can allow
+        the registered domain. Without it no `Access-Control-Allow-Origin` header is returned.
       operationId: ingestEventPreflight
       parameters:
         - name: siteId
@@ -129,15 +134,84 @@ paths:
             pattern: '^[a-zA-Z0-9_.-]{1,64}$'
       responses:
         '204':
-          description: Preflight response. `Access-Control-Allow-Origin` is present only for an allowed origin.
+          description: Preflight response. `Access-Control-Allow-Origin` is set only for allowed origins.
+        '429':
+          description: Rate limit exceeded for preflight requests.
+
+  /api/v1/analytics:
+    get:
+      summary: Get dashboard analytics for a site
+      description: Viewer role or higher. Returns overview metrics, timeseries, top actors, top endpoints, live events, and tier report. Returns 404 if a global caller requests an unknown `siteId`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: siteId, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Analytics payload for the selected site. }
+        '401': { description: Unauthorised. }
+        '403': { description: Site is outside the token scope. }
+        '404': { description: Unknown site. }
+    post:
+      summary: Register or retrieve a site
+      description: Admin role. Returns 201 with a one-time API key when newly created (with `Cache-Control: no-store`), or 200 when the domain already exists.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string }
+                name: { type: string }
+      responses:
+        '200': { description: Existing site returned without rotating its API key. }
+        '201': { description: New site created with one-time API key. }
+        '400': { description: Invalid domain or request body. }
+        '401': { description: Unauthorised. }
+        '403': { description: Admin role required. }
+    delete:
+      summary: Delete all events and review items for a site
+      description: Admin role. Deletes events, sessions, review items, and export cursors for the given `siteId`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { in: query, name: siteId, required: true, schema: { type: string, pattern: '^[a-zA-Z0-9_.-]{1,64}$' } }
+      responses:
+        '200': { description: Site data deleted. }
+        '400': { description: Missing or invalid `siteId`. }
+        '401': { description: Unauthorised. }
+        '403': { description: Admin role required. }
+
+  /api/v1/admin/retention/prune:
+    post:
+      summary: Prune expired events and sessions
+      description: Admin role. Deletes events, sessions, and non-decided review items older than `retentionDays`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                retentionDays: { type: integer, minimum: 1, maximum: 3650 }
+      responses:
+        '200': { description: Pruning summary. }
+        '400': { description: Invalid `retentionDays` or malformed JSON body. }
+        '401': { description: Unauthorised. }
+        '403': { description: Admin role required. }
 
   /api/v1/analytics/stream:
     get:
       summary: Live-update notices for one site (Server-Sent Events)
       description: >-
-        Admin only (send the admin key in a header, so read it with fetch rather than EventSource).
-        Emits `ready`, then `changed` when the site has new data, a keepalive comment every 15 s,
-        and `reconnect` before it closes after 10 minutes. Notices carry no event content.
+        Viewer role or higher (scoped to the requested site). Send the credential in a header with
+        fetch rather than EventSource. Emits `ready`, `changed` when new data arrives, a keepalive
+        comment every 15 s, and `reconnect` before closing after 10 minutes.
       parameters:
         - in: query
           name: siteId
@@ -145,17 +219,18 @@ paths:
           schema: { type: string }
       responses:
         '200':
-          description: An event stream.
+          description: Event stream.
           content:
             text/event-stream:
               schema: { type: string }
-        '401': { description: Admin authentication required. }
-        '404': { description: Unknown site, or live updates are turned off. }
-        '429': { description: Too many open streams; poll instead. }
+        '401': { description: Authentication required. }
+        '403': { description: Site is outside the token scope. }
+        '404': { description: Unknown site or live updates turned off. }
+        '429': { description: Too many open streams. Poll instead. }
   /api/v1/me:
     get:
       summary: Who is calling
-      description: Returns the caller's kind (admin_key, token, sso, dev), id, role and sites (null for every site). DEC-042.
+      description: Returns caller kind (`admin_key`, `token`, `sso`, or `dev`), id, role, and sites (`null` for all sites). DEC-042.
       security:
         - BearerAuth: []
       responses:
@@ -215,7 +290,7 @@ paths:
   /api/v1/admin/audit:
     get:
       summary: Audit log of admin-API changes
-      description: Admin role. Filters action, actor, before (ISO time); limit up to 500.
+      description: Admin role. Filters action, actor and before (ISO time). Limit is up to 500.
       security:
         - BearerAuth: []
       responses:
@@ -321,7 +396,7 @@ paths:
   /api/v1/admin/known-facts:
     get:
       summary: List known facts
-      description: Lists stored known facts (newest first, up to 1000) and the cache status.
+      description: Analyst role or higher. Lists stored known facts (newest first, up to 1000) and cache status.
       operationId: listKnownFacts
       security:
         - BearerAuth: []
@@ -337,9 +412,16 @@ paths:
           schema:
             type: string
             enum: ['true', 'false']
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
-          description: Stored facts, cache status and the accepted kinds.
+          description: Stored facts, cache status, and accepted kinds.
           content:
             application/json:
               schema:
@@ -360,15 +442,16 @@ paths:
                     items:
                       $ref: '#/components/schemas/KnownFactKind'
         '400':
-          description: Unknown kind.
+          description: Unknown kind or invalid limit.
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Analyst role required.
     post:
       summary: Create or update a known fact
       description: >-
-        Validates the fact and stores it (an existing fact with the same kind and value is replaced and re-enabled).
-        It applies on this instance at once and on other instances within KNOWN_FACTS_REFRESH_SEC.
-        See docs/CONFIGURATION.md for the data each kind takes.
+        Admin role. Validates and stores only the sanitised fact fields. Applies on this instance
+        at once and on other instances within `KNOWN_FACTS_REFRESH_SEC`. See `docs/CONFIGURATION.md`.
       operationId: saveKnownFact
       security:
         - BearerAuth: []
@@ -405,15 +488,18 @@ paths:
                   fact:
                     $ref: '#/components/schemas/KnownFact'
         '400':
-          description: Invalid JSON or a fact that fails validation (for example a range wider than IPv4 /8).
+          description: Invalid JSON or fact validation failure.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Admin role required.
     patch:
       summary: Enable or disable a known fact
+      description: Admin role.
       operationId: setKnownFactEnabled
       security:
         - BearerAuth: []
@@ -433,11 +519,14 @@ paths:
         '400':
           description: Body is not `{ id, enabled }`.
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Admin role required.
         '404':
           description: No fact with this id.
     delete:
       summary: Delete a known fact
+      description: Admin role.
       operationId: deleteKnownFact
       security:
         - BearerAuth: []
@@ -453,31 +542,37 @@ paths:
         '400':
           description: Missing id.
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Admin role required.
         '404':
           description: No fact with this id.
 
   /api/v1/admin/review:
     get:
       summary: List review items
-      description: Lists review queue items (newest first) and status counts. Text in items comes from visitors and is untrusted.
+      description: Analyst role or higher. Lists review queue items ordered by count descending then lastSeen descending, with status counts. Text in items comes from visitors and is untrusted.
       operationId: listReviewItems
       security:
         - BearerAuth: []
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [collecting, pending, approved, rejected] } }
-        - { name: kind, in: query, schema: { type: string, enum: [user_agent, asn, session] } }
+        - { name: kind, in: query, schema: { type: string, enum: [user_agent, asn, tls_fingerprint, session] } }
         - { name: siteId, in: query, schema: { type: string } }
         - { name: demo, in: query, schema: { type: boolean } }
-        - { name: limit, in: query, schema: { type: integer, maximum: 200 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
       responses:
         '200':
           description: Items and summary (`pending`, `approved`, `rejected`, `collecting`).
+        '400':
+          description: Invalid filter or limit.
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Analyst role required or site outside token scope.
     post:
       summary: Approve or reject a review item
-      description: Approving a `user_agent` item adds a `user_agent_token` known fact (`factValue` must appear in the User-Agent); approving an `asn` item adds an `asn` fact. Session items store the label only.
+      description: Approving a `user_agent`, `asn`, or `tls_fingerprint` item requires the admin role (`facts:write`) and writes a known fact. Session items store the label only (analyst role).
       operationId: decideReviewItem
       security:
         - BearerAuth: []
@@ -495,21 +590,25 @@ paths:
                 actorName: { type: string, description: Required to approve. }
                 actorFamily: { type: string }
                 intent: { type: string }
-                factValue: { type: string, description: Token to match, for user_agent items. }
+                factValue: { type: string, description: Token to match, for `user_agent` items. }
                 note: { type: string }
       responses:
         '200':
-          description: The updated item.
+          description: Updated item.
         '400':
           description: Invalid request or token not found in the User-Agent.
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Insufficient role or site outside token scope.
         '404':
           description: No item with this id.
+        '409':
+          description: Item was already approved or rejected.
   /api/v1/admin/review/export:
     get:
       summary: Export approved labels
-      description: Approved, non-demo review items as NDJSON, one `trafficpulse.review.label/1` record per line, for decision-model training. No IP addresses.
+      description: Analyst role or higher. Approved, non-demo review items as NDJSON (`trafficpulse.review.label/1`) with no IP addresses.
       operationId: exportReviewLabels
       security:
         - BearerAuth: []
@@ -520,12 +619,16 @@ paths:
             application/x-ndjson:
               schema: { type: string }
         '401':
-          description: Missing or invalid admin key.
+          description: Missing or invalid credential.
+        '403':
+          description: Analyst role required.
+        '429':
+          description: Export rate limit exceeded.
 
   /api/metrics:
     get:
       summary: Prometheus Metrics Exposition
-      description: Returns real-time ingestion counters, rejection reasons, classification latencies, and database latencies in Prometheus text format.
+      description: Returns ingestion counters, rejection reasons, classification latencies, and database latencies in Prometheus text format.
       operationId: getMetrics
       security:
         - BearerAuth: []
@@ -537,12 +640,12 @@ paths:
               schema:
                 type: string
         '401':
-          description: Unauthorized access.
+          description: Unauthorised access.
 
   /api/health:
     get:
       summary: Readiness Probe
-      description: Returns overall system readiness status including database connection health.
+      description: Returns system readiness status including database connection health.
       responses:
         '200':
           description: System ready.
@@ -552,7 +655,7 @@ paths:
   /api/health/liveness:
     get:
       summary: Liveness Probe
-      description: Ultra-fast container liveness probe with zero database dependency.
+      description: Fast container liveness probe with no database dependency.
       responses:
         '200':
           description: Container alive.
@@ -563,7 +666,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: Token
-      description: The ADMIN_API_KEY, or a dashboard token (tp_tok_...) whose role allows the call (DEC-042). Also accepted as X-Admin-Key. With SSO on, a signed JWT from the identity-aware proxy works instead. 401 means no valid credentials, 403 a role or site that does not allow the call.
+      description: The `ADMIN_API_KEY`, or a dashboard token (`tp_tok_...`) whose role allows the call (DEC-042). Also accepted as `X-Admin-Key`. With SSO on, send a signed JWT from the identity-aware proxy.
     ApiKeyAuth:
       type: apiKey
       in: header
@@ -597,52 +700,72 @@ components:
           example: Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)
         referer:
           type: string
-          description: >-
-            The visitor's previous page (document.referrer or the visitor's Referer header). Query strings and
-            fragments are removed. The ingestion request's own Referer header is ignored.
+          description: Visitor previous page (`document.referrer` or visitor `Referer`). Query strings and fragments are removed.
           example: https://chatgpt.com/
         utmSource:
           type: string
           maxLength: 128
           pattern: '^[a-z0-9._-]+$'
-          description: The `utm_source` value of the visited URL, lowercased. Takes priority over the referrer for referral detection.
+          description: Lowercased `utm_source` parameter from the visited URL.
           example: chatgpt.com
         statusCode:
           type: integer
           example: 200
         durationMs:
-          type: number
-          example: 45.2
+          type: integer
+          example: 45
         timestamp:
           type: string
           format: date-time
           example: 2026-10-13T20:00:00.000Z
         clientIp:
           type: string
-          description: Visitor IP reported by a server-side integration. Used only when a valid API key is presented; ignored otherwise.
+          description: Visitor IP reported by a server-side integration. Used only with a valid API key.
           example: 203.0.113.9
         visitorHeaders:
           type: object
           description: >-
-            Visitor request headers forwarded by a server-side integration. Used only with a valid API key. Accepted
-            names: accept, accept-language, accept-encoding, sec-ch-ua, sec-ch-ua-mobile, sec-ch-ua-platform,
-            sec-fetch-site, sec-fetch-mode, sec-fetch-dest, sec-fetch-user, upgrade-insecure-requests, from, via,
-            signature, signature-input, signature-agent, tp-edge, tp-ja4, tp-ja3, tp-h2, tp-tls-version, tp-alpn (edge fingerprints from a CDN connector, see docs/EDGE.md). Values are cut to 512 characters (2048 for signature headers).
+            Allowlisted visitor headers forwarded by a server-side integration (used only with a valid API key):
+            `accept`, `accept-language`, `accept-encoding`, `sec-ch-ua`, `sec-ch-ua-mobile`, `sec-ch-ua-platform`,
+            `sec-fetch-site`, `sec-fetch-mode`, `sec-fetch-dest`, `sec-fetch-user`, `upgrade-insecure-requests`,
+            `from`, `via`, `x-requested-with`, `host`, `signature`, `signature-input`, `signature-agent`,
+            `tp-edge`, `tp-ja4`, `tp-ja3`, `tp-h2`, `tp-tls-version`, `tp-alpn`.
           additionalProperties:
             type: string
         clientSignals:
           type: object
           properties:
-            mouseEntropy:
-              type: number
-            scrollEntropy:
-              type: number
-            webglRenderer:
-              type: string
-            webdriver:
-              type: boolean
-            interactionCount:
-              type: integer
+            webdriver: { type: boolean }
+            hasChromeObject: { type: boolean }
+            hasPlugins: { type: boolean }
+            screenConsistency: { type: boolean }
+            navigatorConsistency: { type: boolean }
+            languagesPresent: { type: boolean }
+            windowConsistency: { type: boolean }
+            engine: { type: string, enum: [gecko, blink, webkit] }
+            jsTimingMs: { type: number }
+            webglRenderer: { type: string }
+            mouseEntropy: { type: number }
+            scrollEntropy: { type: number }
+            pointerStraightness: { type: number }
+            pointerSpeedCv: { type: number }
+            clickWithoutPointer: { type: boolean }
+            dwellTimeMs: { type: number }
+            interactionCount: { type: integer }
+            viewportWidth: { type: integer }
+            viewportHeight: { type: integer }
+
+    IngestEventBeaconResponse:
+      type: object
+      description: Minimal response returned to unkeyed browser beacons so classification internals are not exposed.
+      required: [success, eventId]
+      properties:
+        success:
+          type: boolean
+          example: true
+        eventId:
+          type: string
+          example: evt_clz4x890001
 
     IngestEventSuccessResponse:
       type: object
@@ -670,72 +793,61 @@ components:
         confidenceType:
           type: string
           enum: [heuristic, calibrated]
-          description: "`heuristic` is a set strength of evidence. `calibrated` is a decision-model probability fitted on held-out data; it appears only with DECISION_MODEL_CONFIDENCE=model (DEC-040)."
+          description: "`heuristic` is a set strength of evidence. `calibrated` appears only when a calibrated decision model sets the label (DEC-040)."
         decidedBy:
           type: string
           enum: [fast_path, evidence_scoring, decision_model]
-          description: Which layer decided. `fast_path` is a known fact or verified identity; `evidence_scoring` is the weighted evidence; `decision_model` is the optional decision model when it is on and not in shadow mode (DEC-039).
           example: fast_path
         referralType:
           type: string
           enum: [ai_answer, search, social, other, direct]
-          description: Where the visit came from, from `utmSource`, `referer` and, for Android in-app browsers, the app package in `X-Requested-With`.
           example: direct
         clientOs:
           type: string
           enum: [android, ios, windows, macos, linux, chromeos, unknown]
-          description: Client environment, kept separate from the actor label. OS from the User-Agent.
           example: windows
         inAppBrowser:
           type: boolean
-          description: The page was opened in an app's in-app browser (WebView).
           example: false
         inAppName:
           type: string
           nullable: true
-          description: Name of the app, when known (for example ChatGPT or Facebook).
           example: null
         vendorId:
           type: string
           nullable: true
-          description: Vendor of a declared AI agent, from the vendor registry (docs/VENDORS.md).
           example: openai
         agentMode:
           type: string
           nullable: true
           enum: [training_crawl, search_index, user_fetch, browser_agent]
-          description: How that vendor reaches the site with this agent.
           example: training_crawl
         sessionId:
           type: string
           nullable: true
-          description: Session this event was grouped into (same site, masked IP and User-Agent, with no gap over 30 minutes). Absent for duplicates.
+          description: Session id grouped by site, masked IP, and User-Agent (30 minute gap).
         sessionActorType:
           type: string
           nullable: true
-          description: The session's current label, judged from all of its events. The event's own actorType is never changed.
           example: human_browser
         sessionRevised:
           type: boolean
           nullable: true
-          description: True when this event changed the session's label.
           example: false
         signatureStatus:
           type: string
           nullable: true
-          enum: [verified, invalid, expired, unknown_key, unlisted_agent, malformed, unsupported, error]
-          description: Web Bot Auth result, when a server-side integration forwarded a signed request. `verified` means the signature matched a current key from a known agent's key directory. `unlisted_agent` means the Signature-Agent is not in the known facts, so its directory was not fetched. `error` means the directory could not be fetched.
+          enum: [verified, invalid, expired, unknown_key, unlisted_agent, malformed, unsupported, replayed, error]
+          description: Web Bot Auth result. Returns `error` on directory failure or nonce-store error (fail closed).
           example: verified
         signatureAgent:
           type: string
           nullable: true
-          description: Signature-Agent origin of a signed request.
           example: https://chatgpt.com
         edgeSource:
           type: string
           nullable: true
           enum: [cloudflare, fastly, akamai, other]
-          description: CDN that supplied TLS and HTTP/2 fingerprints for this event, when a connector forwarded them.
           example: fastly
         isDuplicate:
           type: boolean
@@ -743,7 +855,7 @@ components:
 
     KnownFactKind:
       type: string
-      enum: [referrer, utm_source, hosting_asn, rdns, vendor_cidr, user_agent_token, ip_cidr, asn, in_app, signature_agent]
+      enum: [referrer, utm_source, hosting_asn, rdns, vendor_cidr, user_agent_token, ip_cidr, asn, tls_fingerprint, in_app, signature_agent]
 
     KnownFact:
       type: object

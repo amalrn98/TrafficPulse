@@ -26,7 +26,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 | Zhipu AI | CN | no | - | - | - | - | ChatGLM |
 | Cohere | CA | no | cohere-training-data-crawler | - | - | - | - |
 | Common Crawl | US | no | CCBot | - | - | - | - |
-| DuckDuckGo | US | yes | - | - | DuckAssistBot | - | Duck.ai |
+| DuckDuckGo | US | no | - | - | DuckAssistBot | - | Duck.ai |
 
 ## OpenAI
 
@@ -52,7 +52,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 
 | Mode | Agent or app | Identified by | Verification | Basis | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Training crawl | Google-Extended | browser User-Agent, robots.txt `Google-Extended` | none | documented | A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be told apart from search crawling by request. Source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers |
+| Training crawl | Google-Extended | User-Agent `Google-Extended`, robots.txt `Google-Extended` | none | documented | A robots.txt control token, not a crawler. Googlebot fetches the content, so training use cannot be separated from search crawling by request. Source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers |
 | Search index | - | - | - | - | Googlebot (a search crawler) builds the index used by AI Overviews, AI Mode and Gemini. There is no separate AI index crawler. |
 | Fetch for a user | Google-CloudVertexBot | User-Agent `Google-CloudVertexBot` | rdns | documented | Crawls on request of the site owner for Vertex AI Agents, not for Gemini answers. Source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers |
 | Browser agent | Google-Agent | User-Agent `Google-Agent`, Signature-Agent `https://agent.bot.goog` | web_bot_auth | documented | Runs on a cloud host. Used by AI agents hosted on Google infrastructure. Google signs only a subset of its requests (Signature-Agent g="https://agent.bot.goog"), so unsigned requests must still be checked by IP and reverse DNS. The User-Agent contains `compatible; Google-Agent;` (mobile and desktop strings are documented) and is a rule. Google lists its ranges in user-triggered-agents.json, which is not bundled yet (the host is not reachable from the build sandbox), so an unsigned request is `unverified`, except from an address inside a bundled Google range (Googlebot), because range verification is family wide (DEC-028). Source: https://developers.google.com/crawling/docs/crawlers-fetchers/web-bot-auth |
@@ -92,7 +92,7 @@ Each vendor is listed with all five modes (see the README section "How AI traffi
 
 | Mode | Agent or app | Identified by | Verification | Basis | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Training crawl | Applebot-Extended | browser User-Agent, robots.txt `Applebot-Extended` | none | documented | A robots.txt control token. Applebot fetches the content. Source: https://support.apple.com/en-us/119829 |
+| Training crawl | Applebot-Extended | User-Agent `Applebot-Extended`, robots.txt `Applebot-Extended` | none | documented | A robots.txt control token. Applebot fetches the content. Source: https://support.apple.com/en-us/119829 |
 | Search index | - | - | - | - | Applebot (a search crawler) builds the index for Siri and Spotlight. |
 | Fetch for a user | - | - | - | - | No documented user-triggered fetcher. |
 | Browser agent | - | - | - | - | No public browser agent. |
