@@ -63,29 +63,33 @@ export function parseIpv4(ip: string): number | null {
   const match = trimmed.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!match) return null;
 
-  const octets = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
-  for (const octet of octets) {
+  const octets = [match[1], match[2], match[3], match[4]];
+  for (const part of octets) {
+    if (part.length > 1 && part.startsWith('0')) return null;
+  }
+  const nums = octets.map(Number);
+  for (const octet of nums) {
     if (octet < 0 || octet > 255) return null;
   }
 
-  return (((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0);
+  return (((nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3]) >>> 0);
 }
 
 /**
- * Normalizes and converts an IPv6 string into a 128-bit BigInt.
+ * Normalise and convert an IPv6 string into a 128-bit BigInt.
  * Supports IPv4-mapped addresses (::ffff:192.0.2.1) and standard shorthand.
  * Returns null if invalid.
  */
 export function parseIpv6(ip: string): bigint | null {
   let cleaned = ip.trim().toLowerCase();
 
-  // Strip zone index if present, e.g. fe80::1%eth0
+  // Remove zone index if present, for example fe80::1%eth0.
   const zoneIndex = cleaned.indexOf('%');
   if (zoneIndex !== -1) {
     cleaned = cleaned.substring(0, zoneIndex);
   }
 
-  // Handle IPv4-mapped IPv6: ::ffff:192.0.2.1
+  // Handle IPv4-mapped IPv6 addresses such as ::ffff:192.0.2.1.
   const v4Match = cleaned.match(/^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
   if (v4Match) {
     const v4Int = parseIpv4(v4Match[2]);
@@ -95,7 +99,6 @@ export function parseIpv6(ip: string): bigint | null {
     cleaned = `${v4Match[1]}${hi16}:${lo16}`;
   }
 
-  // Only allow hex characters and colons
   if (!/^[0-9a-f:]+$/.test(cleaned)) return null;
 
   const doubleColonCount = (cleaned.match(/::/g) || []).length;
@@ -127,56 +130,66 @@ export function parseIpv6(ip: string): bigint | null {
   return result;
 }
 
+function unwrapMappedIpv4(ip: string): string {
+  const mapped = ip.trim().match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  return mapped ? mapped[1] : ip.trim();
+}
+
 /**
- * Checks whether an IP address falls within a given CIDR network.
+ * Check whether an IP address falls within a CIDR network.
  */
 export function isIpInCidr(ip: string, cidr: string): boolean {
   if (!ip || !cidr) return false;
 
-  const [baseIp, prefixStr] = cidr.trim().split('/');
-  if (!baseIp) return false;
+  const parts = cidr.trim().split('/');
+  if (parts.length > 2) return false;
+  const [rawBaseIp, prefixStr] = parts;
+  if (!rawBaseIp) return false;
+  if (prefixStr !== undefined && !/^\d+$/.test(prefixStr)) return false;
 
-  const isV4 = ip.includes('.');
-  const baseIsV4 = baseIp.includes('.');
+  const ipTrimmed = ip.trim();
+  const baseIsV4 = !rawBaseIp.includes(':');
+  const ipIsV4 = !ipTrimmed.includes(':');
 
-  // Check IPv4 CIDR matching
-  if (isV4 && baseIsV4) {
-    const ipNum = parseIpv4(ip);
-    const baseNum = parseIpv4(baseIp);
+  // Match IPv4 and IPv4-mapped IPv6 addresses against IPv4 CIDRs.
+  if (baseIsV4) {
+    const effectiveIp = ipIsV4 ? ipTrimmed : unwrapMappedIpv4(ipTrimmed);
+    if (effectiveIp.includes(':')) return false;
+    const ipNum = parseIpv4(effectiveIp);
+    const baseNum = parseIpv4(rawBaseIp);
     if (ipNum === null || baseNum === null) return false;
 
-    const prefix = prefixStr !== undefined ? parseInt(prefixStr, 10) : 32;
-    if (isNaN(prefix) || prefix < 0 || prefix > 32) return false;
+    const prefix = prefixStr !== undefined ? Number(prefixStr) : 32;
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
 
     if (prefix === 0) return true;
     const mask = (~0 << (32 - prefix)) >>> 0;
     return (ipNum & mask) === (baseNum & mask);
   }
 
-  // Check IPv6 CIDR matching
-  if (!isV4 && !baseIsV4) {
-    const ipBig = parseIpv6(ip);
-    const baseBig = parseIpv6(baseIp);
-    if (ipBig === null || baseBig === null) return false;
-
-    const prefix = prefixStr !== undefined ? parseInt(prefixStr, 10) : 128;
-    if (isNaN(prefix) || prefix < 0 || prefix > 128) return false;
-
-    if (prefix === 0) return true;
-    const shift = BigInt(128 - prefix);
-    return (ipBig >> shift) === (baseBig >> shift);
+  // Match IPv6 addresses against IPv6 CIDRs. Convert bare IPv4 only when CIDR is IPv4-mapped.
+  let ipBig = ipIsV4 ? null : parseIpv6(ipTrimmed);
+  const baseBig = parseIpv6(rawBaseIp);
+  if (baseBig === null) return false;
+  if (ipBig === null && ipIsV4) {
+    const v4 = parseIpv4(ipTrimmed);
+    if (v4 === null) return false;
+    ipBig = (0xffffn << 32n) | BigInt(v4);
   }
+  if (ipBig === null) return false;
 
-  return false;
+  const prefix = prefixStr !== undefined ? Number(prefixStr) : 128;
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return false;
+
+  if (prefix === 0) return true;
+  const shift = BigInt(128 - prefix);
+  return (ipBig >> shift) === (baseBig >> shift);
 }
 
 /**
- * Checks whether an IP address matches any of the given CIDRs.
+ * Check whether an IP address matches any CIDR in the list.
  */
 export function matchIpToCidrs(ip: string, cidrs: string[]): { matches: boolean; matchedCidr?: string } {
-  // Treat IPv4-mapped IPv6 (::ffff:1.2.3.4) as the IPv4 address it wraps
-  const mapped = ip.trim().match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
-  if (mapped) ip = mapped[1];
   for (const cidr of cidrs) {
     if (isIpInCidr(ip, cidr)) {
       return { matches: true, matchedCidr: cidr };

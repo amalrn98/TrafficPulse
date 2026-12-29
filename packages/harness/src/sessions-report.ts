@@ -5,16 +5,16 @@ export interface SessionStats {
   sessions: number;
   /** Sessions whose label equals the true actor label. */
   correct: number;
-  /** Sessions labeled unknown (the share that cannot be classified, README question 4). */
+  /** Sessions labelled unknown (the share that cannot be classified, README question 4). */
   unknown: number;
   /** The same counts for the first request alone, as the single-request baseline. */
   firstCorrect: number;
   firstUnknown: number;
   /** Sessions where the session label differs from the first request's label. */
   changed: number;
-  /** Sessions the first request labeled correctly that the session labeled unknown (accuracy lost). */
+  /** Sessions the first request labelled correctly that the session labelled unknown (accuracy lost). */
   correctToUnknown: number;
-  /** Sessions the first request labeled wrongly that the session labeled unknown (a wrong label withdrawn). */
+  /** Sessions the first request labelled wrongly that the session labelled unknown (a wrong label withdrawn). */
   wrongToUnknown: number;
   /** Times each session evidence code fired. */
   codes: Record<string, number>;

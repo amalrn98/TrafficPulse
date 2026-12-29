@@ -123,9 +123,24 @@ export function buildRecord(args: {
   const mw = visit.middleware;
   const sensor = visit.browser_sensor;
 
+  const sanitize = (payload: Record<string, any>) => {
+    const clean = stripRawIp(payload);
+    if (provenance === 'real_agent' && typeof clean.referer === 'string') {
+      try {
+        const u = new URL(clean.referer);
+        u.search = '';
+        u.hash = '';
+        clean.referer = u.toString();
+      } catch {
+        clean.referer = clean.referer.split(/[?#]/)[0];
+      }
+    }
+    return clean;
+  };
+
   const tiers: Record<Tier, TierView | null> = {
-    middleware: mw ? { payload: stripRawIp(mw.payload) } : null,
-    browser_sensor: sensor ? { payload: sensor.payload, transportHeaders: sensor.transportHeaders } : null,
+    middleware: mw ? { payload: sanitize(mw.payload) } : null,
+    browser_sensor: sensor ? { payload: sanitize(sensor.payload), transportHeaders: sensor.transportHeaders } : null,
   };
 
   const predictions: HarnessRecord['predictions'] = {};
@@ -232,7 +247,7 @@ function summarize(c: ClassificationResult, referralType: string, referralSource
   };
 }
 
-/** The middleware forwards the visitor IP; the dataset keeps network facts instead. */
+/** The middleware forwards the visitor IP. The dataset keeps network facts instead. */
 function stripRawIp(payload: Record<string, any>): Record<string, any> {
   const { clientIp: _drop, ...rest } = payload;
   return rest;

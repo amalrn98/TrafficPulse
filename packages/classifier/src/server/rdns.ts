@@ -46,7 +46,7 @@ export interface RdnsVerifierOptions {
   /** How long a failed result is cached. Errors and timeouts are not cached. */
   negativeTtlMs?: number;
   maxCacheEntries?: number;
-  /** Maximum lookups in flight at once; extra requests return status "error" / "busy". */
+  /** Maximum lookups in flight at once. Extra requests return status "error" / "busy". */
   maxConcurrent?: number;
   now?: () => number;
 }
@@ -76,6 +76,7 @@ export class RdnsVerifier {
   private readonly now: () => number;
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inflight = new Map<string, Promise<Omit<RdnsResult, 'cached'>>>();
+  private activeLookups = 0;
 
   constructor(options: RdnsVerifierOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? 300;
@@ -88,32 +89,41 @@ export class RdnsVerifier {
   }
 
   /**
-   * Verifies that `ip` belongs to the crawler named by `identifier` (a bot identifier
-   * from the signature list, e.g. "Googlebot"). Never throws.
+   * Verify that ip belongs to the crawler named by identifier (for example Googlebot).
+   * Never throws.
    */
   async verify(ip: string | undefined, identifier: string | undefined, facts: KnownFacts = getDefaultKnownFacts()): Promise<RdnsResult> {
     const rule = facts.rdnsRuleFor(identifier);
     if (!rule) return { status: 'not_applicable', reason: 'no_rule_for_identifier', cached: false };
-    if (!ip || !isIP(ip)) return { status: 'not_applicable', reason: 'invalid_ip', cached: false };
+    const cleanIp = ip ? unwrapMappedIpv4(ip.trim()) : '';
+    if (!cleanIp || !isIP(cleanIp)) return { status: 'not_applicable', reason: 'invalid_ip', cached: false };
 
-    const key = `${rule.actorFamily}|${rule.suffixes.join(',')}|${ip}`;
+    const key = `${rule.actorFamily}|${rule.suffixes.join(',')}|${normalizeIp(cleanIp)}`;
     const hit = this.cache.get(key);
-    if (hit && hit.expiresAt > this.now()) return { ...hit.result, cached: true };
+    if (hit && hit.expiresAt > this.now()) {
+      this.cache.delete(key);
+      this.cache.set(key, hit);
+      return { ...hit.result, cached: true };
+    }
     if (hit) this.cache.delete(key);
 
     let pending = this.inflight.get(key);
     if (!pending) {
-      if (this.inflight.size >= this.maxConcurrent) {
+      if (this.activeLookups >= this.maxConcurrent) {
         return { status: 'error', reason: 'busy', cached: false };
       }
-      pending = this.withTimeout(this.lookup(ip, rule.suffixes)).finally(() => this.inflight.delete(key));
+      this.activeLookups++;
+      const raw = this.lookup(cleanIp, rule.suffixes).finally(() => {
+        this.activeLookups--;
+      });
+      pending = this.withTimeout(raw).finally(() => this.inflight.delete(key));
       this.inflight.set(key, pending);
     }
 
     const result = await pending;
     if (result.status === 'verified' || result.status === 'failed') {
       const ttl = result.status === 'verified' ? this.positiveTtlMs : this.negativeTtlMs;
-      if (this.cache.size >= this.maxCacheEntries) {
+      if (!this.cache.has(key) && this.cache.size >= this.maxCacheEntries) {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) this.cache.delete(oldest);
       }
@@ -135,7 +145,8 @@ export class RdnsVerifier {
 
     const candidates = names
       .map((n) => n.toLowerCase().replace(/\.$/, ''))
-      .filter((n) => suffixes.some((s) => n.endsWith(s.toLowerCase())));
+      .filter((n) => suffixes.some((s) => n.endsWith(s.toLowerCase())))
+      .slice(0, 16);
     if (candidates.length === 0) return { status: 'failed', reason: 'suffix_mismatch', hostname: names[0] };
 
     const wantV6 = isIP(ip) === 6;
@@ -149,7 +160,7 @@ export class RdnsVerifier {
         if (code === 'ENOTFOUND' || code === 'ENODATA') continue;
         return { status: 'error', reason: 'lookup_error', hostname: host };
       }
-      if (addrs.some((a) => normalizeIp(a) === target)) {
+      if (addrs.some((a) => normalizeIp(unwrapMappedIpv4(a)) === target)) {
         return { status: 'verified', reason: 'forward_confirmed', hostname: host };
       }
     }
@@ -173,10 +184,16 @@ export class RdnsVerifier {
   }
 }
 
+function unwrapMappedIpv4(ip: string): string {
+  const mapped = ip.trim().match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  return mapped ? mapped[1] : ip.trim();
+}
+
 function normalizeIp(ip: string): string {
-  if (isIP(ip) === 6) {
-    const v = parseIpv6(ip);
-    return v === null ? ip.toLowerCase() : `v6:${v.toString(16)}`;
+  const clean = unwrapMappedIpv4(ip);
+  if (isIP(clean) === 6) {
+    const v = parseIpv6(clean);
+    return v === null ? clean.toLowerCase() : `v6:${v.toString(16)}`;
   }
-  return ip.trim();
+  return clean;
 }

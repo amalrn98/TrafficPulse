@@ -245,7 +245,7 @@ function controlCells(): HarnessCell[] {
 
 /**
  * Cells that remove label shortcuts the pilot found in the first matrix (DEC-017): every
- * agent came direct, every cloud agent ran on Linux, every human sent behavior signals, and
+ * agent came direct, every cloud agent ran on Linux, every human sent behaviour signals, and
  * no agent moved the pointer. These are controls, not claims about a vendor: the agents
  * belong to no vendor and their profiles are assumed.
  */
@@ -279,7 +279,7 @@ function shortcutControlCells(): HarnessCell[] {
     cells.push(agent(`agent.browser_agent.${platform}.cloud`, platform, { ipSource: 'datacenter', asn: 14061, sensor: SENSOR.cloud_agent_default, label: { agentHost: 'cloud' } }));
   }
 
-  // People on a default install: no behavior signals.
+  // People on a default install: no behaviour signals.
   for (const platform of CLIENT_PLATFORMS) {
     const direct = browserTemplate(platform, { version: BASE_BROWSER_VERSION });
     cells.push({
@@ -308,11 +308,11 @@ function shortcutControlCells(): HarnessCell[] {
 
 /**
  * Cells for traffic that claims to be something it is not, and for crawlers nobody declared (DEC-027).
- * - A script that sends an AI agent's or an AI search indexer's User-Agent from an ordinary datacenter
+ * - A script that sends an AI agent's or an AI search indexer's User-Agent from an ordinary data centre
  *   address. True label: automation_tool. The classifier can only call it an agent at the fast path's low
  *   confidence, so these cells measure the cost of trusting a declared User-Agent. They use the session
  *   pattern of the agent they imitate, so timing does not give them away.
- * - A crawler with its own User-Agent that no registry lists, from a datacenter and from a residential
+ * - A crawler with its own User-Agent that no registry lists, from a data centre and from a residential
  *   address. True label: automation_tool, because nothing about it is a known AI or search crawler;
  *   `unknown` is a fair answer for these and the report shows it separately.
  * All profiles are assumed. The agents belong to no vendor.

@@ -7,16 +7,14 @@ export interface NextMiddlewareOptions {
   apiHost?: string;
   ignoredPaths?: string[];
   /**
-   * Trust X-Forwarded-For / X-Real-IP for the visitor IP (default true because Next middleware has no
-   * socket address; platforms such as Vercel overwrite these headers). Set false on self-hosted
-   * deployments where clients can reach the server directly.
+   * Trust X-Forwarded-For and X-Real-IP for the visitor IP address.
+   * Default is true because Next.js middleware has no socket address.
+   * Set to false on self-hosted servers that clients can reach directly.
    */
   trustForwardedFor?: boolean;
   /**
-   * Forward the tp-* edge fingerprint headers (JA4, JA3, HTTP/2, TLS version, ALPN) that a CDN
-   * rule sets (docs/EDGE.md). Default false: the headers are dropped, because a visitor who
-   * can reach the origin could send them. Turn it on only when the CDN overwrites them and
-   * the origin is not reachable without passing the CDN.
+   * Forward tp-* edge fingerprint headers set by a CDN rule (docs/EDGE.md).
+   * Default is false so untrusted clients cannot spoof edge fingerprints.
    */
   trustEdgeHeaders?: boolean;
   timeoutMs?: number;
@@ -29,12 +27,12 @@ export interface NextFetchEventLike {
 }
 
 /**
- * High-performance Next.js Edge Middleware for TrafficPulse.
- * Classifies traffic with zero added origin latency and async telemetry ingestion.
- * Strictly fail-open: any classifier error or network failure will never break the host site.
+ * Next.js middleware for TrafficPulse.
+ * Classifies requests with zero added origin delay and sends telemetry asynchronously.
+ * Fails open so classifier or network errors never break the host site.
  */
 export function withTrafficPulse(options: NextMiddlewareOptions) {
-  // /robots.txt is reported: a fetch of it is session evidence for a crawler.
+  // Report /robots.txt because fetching it is session evidence for crawlers.
   const ignored = options.ignoredPaths || [
     '/_next',
     '/favicon.ico',
@@ -46,8 +44,7 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
     try {
       const url = new URL(req.url);
 
-      // Bypass static asset requests
-      if (ignored.some((path) => url.pathname.startsWith(path))) {
+      if (ignored.some((prefix) => url.pathname === prefix || url.pathname.startsWith(prefix.endsWith('/') ? prefix : prefix + '/'))) {
         return;
       }
 
@@ -56,13 +53,13 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
       const xffParts = trustXff
         ? (req.headers.get('x-forwarded-for') || '').split(',').map((p) => p.trim()).filter(Boolean)
         : [];
-      // Rightmost entry is the one appended by the trusted platform proxy
+      // The rightmost entry is appended by the trusted platform proxy.
       const ip = (xffParts.length ? xffParts[xffParts.length - 1] : '') || (trustXff ? req.headers.get('x-real-ip') : '') || '';
 
-      const headerRecord: Record<string, string> = {};
-      req.headers.forEach((val, key) => {
-        headerRecord[key] = val;
-      });
+      const visitorHeaders = pickVisitorHeaders(
+        (n) => req.headers.get(n) || undefined,
+        { trustEdgeHeaders: options.trustEdgeHeaders }
+      );
 
       let classification: ClassificationResult;
       try {
@@ -71,10 +68,9 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
           ip,
           method: req.method,
           path: url.pathname,
-          headers: headerRecord,
+          headers: visitorHeaders,
         });
       } catch {
-        // Fail-open fallback if classifier throws unexpected error
         classification = {
           actorType: 'unknown',
           actorName: 'Unknown',
@@ -94,17 +90,15 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
         };
       }
 
-      // Optional user hook for bot gating / rate limiting
       if (options.onClassified) {
         try {
           const customResponse = options.onClassified(req, classification);
           if (customResponse) return customResponse;
         } catch {
-          // Fail-open: hook errors do not terminate the request
+          // Fail open so hook errors do not stop the request.
         }
       }
 
-      // Non-blocking asynchronous dispatch to TrafficPulse Ingestion API
       if (options.siteId && options.apiHost) {
         const idempotencyKey = `mw_next_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
         const payload = {
@@ -115,12 +109,11 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
           userAgent: ua,
           referer: req.headers.get('referer') || undefined,
           clientIp: ip || undefined,
-          visitorHeaders: pickVisitorHeaders((n) => req.headers.get(n) || undefined, { trustEdgeHeaders: options.trustEdgeHeaders }),
+          visitorHeaders,
           utmSource: pickUtmSource(req.url),
           timestamp: new Date().toISOString(),
         };
 
-        // Register background promise with NextFetchEvent.waitUntil when running on Edge runtimes
         const dispatchPromise = dispatchEventWithRetry({
           apiHost: options.apiHost,
           siteId: options.siteId,
@@ -135,7 +128,7 @@ export function withTrafficPulse(options: NextMiddlewareOptions) {
         }
       }
     } catch {
-      // Ultimate fail-open guard
+      // Fail open on unexpected errors.
       return;
     }
   };

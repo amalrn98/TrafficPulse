@@ -9,7 +9,7 @@ import type { EdgeEvidence } from './edge';
  */
 
 /**
- * High-level behavioral actor types.
+ * High-level behavioural actor types.
  */
 export type ActorType =
   | 'human_browser'     // Interactive browser driven by human signals
@@ -17,7 +17,7 @@ export type ActorType =
   | 'ai_agent'         // Real-time inference, RAG retrieval, or tool-calling automation
   | 'search_crawler'   // Traditional search engine indexer (SEO)
   | 'automation_tool'  // Developer tool, HTTP client library, headless automation
-  | 'unknown';         // Ambiguous, conflicting, or unrecognized metadata
+  | 'unknown';         // Ambiguous, conflicting, or unrecognised metadata
 
 /**
  * Legacy category mappings for backward compatibility.
@@ -153,7 +153,7 @@ export interface ClientTelemetrySignals {
   webglRenderer?: string;
   mouseEntropy?: number;
   scrollEntropy?: number;
-  /** Behavior checks, sent only when behavior is enabled (DEC-005). */
+  /** Behaviour checks, sent only when behaviour is enabled (DEC-005). */
   pointerStraightness?: number;
   pointerSpeedCv?: number;
   clickWithoutPointer?: boolean;
@@ -175,7 +175,7 @@ export interface RequestMetadata {
   clientSignals?: ClientTelemetrySignals;
   /**
    * Results of server-side lookups done before classification (ASN, reverse DNS,
-   * referral). The middleware leaves this empty; the ingestion server fills it in.
+   * referral). The middleware leaves this empty. The ingestion server fills it in.
    */
   enrichment?: RequestEnrichment;
 }

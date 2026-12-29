@@ -49,7 +49,7 @@ const JA3_RE = /^[0-9a-f]{32}$/;
 // SETTINGS|WINDOW_UPDATE|PRIORITY|pseudo-header order
 const H2_RE = /^[0-9:;]{1,120}\|[0-9]{1,10}\|[0-9a-z:,;-]{1,40}\|[masp,]{1,10}$/;
 
-/** Longest value of any edge header that is read; longer input is dropped. */
+/** Longest value of any edge header that is read. Longer input is dropped. */
 export const MAX_EDGE_VALUE_LENGTH = 160;
 
 export function isJa4(value: string): boolean {

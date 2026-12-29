@@ -5,7 +5,7 @@ import { HarnessCell } from './types';
  * what really visits, so a record's label is true. Cells with a referrer in their label
  * (`ref_*`, search, social) are left out: an agent opened straight on a URL sends no
  * referrer. Cells ending in `_default` are left out too: the test site always turns
- * behavior on, so a real visit is never "behavior off".
+ * behaviour on, so a real visit is never "behaviour off".
  */
 export interface RunGroup {
   id: string;

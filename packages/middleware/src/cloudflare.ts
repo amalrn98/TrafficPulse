@@ -2,11 +2,14 @@ import {
   TrafficClassifier,
   ClassificationResult,
   CLASSIFIER_VERSION,
-  EDGE_HEADER_NAMES,
   edgeFromCloudflareCf,
   edgeToHeaders,
 } from '@trafficpulse/classifier';
 import { dispatchEventWithRetry, pickVisitorHeaders, pickUtmSource } from './dispatch';
+
+export interface CloudflareExecutionContextLike {
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
 
 export interface CloudflareWorkerOptions {
   siteId: string;
@@ -18,25 +21,28 @@ export interface CloudflareWorkerOptions {
 }
 
 /**
- * Drop-in wrapper for Cloudflare Worker fetch handlers.
- * Strictly non-blocking and fail-open.
+ * Wrap a Cloudflare Worker fetch handler for TrafficPulse.
+ * Runs non-blocking and fails open on errors.
  */
-export function trafficPulseWorker(
-  handler: (request: Request, env: any, ctx: any) => Promise<Response>,
+export function trafficPulseWorker<TEnv = unknown>(
+  handler: (request: Request, env: TEnv, ctx: CloudflareExecutionContextLike) => Promise<Response>,
   options: CloudflareWorkerOptions
 ) {
-  return async function (request: Request, env: any, ctx: any): Promise<Response> {
+  return async function (request: Request, env: TEnv, ctx: CloudflareExecutionContextLike): Promise<Response> {
     let classification: ClassificationResult;
-    const url = new URL(request.url);
+    let url: URL | undefined;
     const ua = request.headers.get('user-agent') || '';
     const ip = request.headers.get('cf-connecting-ip') || '';
+    const visitorHeaders = pickVisitorHeaders((n) => request.headers.get(n) || undefined);
 
     try {
+      url = new URL(request.url);
       classification = TrafficClassifier.classify({
         userAgent: ua,
         ip,
         method: request.method,
         path: url.pathname,
+        headers: visitorHeaders,
       });
     } catch {
       classification = {
@@ -63,21 +69,18 @@ export function trafficPulseWorker(
         const intercepted = await options.onClassified(request, classification);
         if (intercepted) return intercepted;
       } catch {
-        // Fail-open: onClassified failure allows request through
+        // Fail open so hook failures allow the request through.
       }
     }
 
-    // Use ctx.waitUntil to dispatch analytics without adding latency to the response
-    if (options.siteId && options.apiHost && ctx && typeof ctx.waitUntil === 'function') {
-      // Edge fingerprints: a visitor can send tp-* headers too, so drop every incoming
-      // copy and set them only from what Cloudflare reports in request.cf.
-      const visitorHeaders = pickVisitorHeaders((n) => request.headers.get(n) || undefined);
-      for (const name of EDGE_HEADER_NAMES) delete visitorHeaders[name];
+    if (url && options.siteId && options.apiHost && ctx && typeof ctx.waitUntil === 'function') {
+      // Only attach edge headers read from request.cf because visitors can spoof incoming tp-* headers.
+      const eventHeaders = { ...visitorHeaders };
       try {
         const edge = edgeFromCloudflareCf((request as { cf?: unknown }).cf as Parameters<typeof edgeFromCloudflareCf>[0]);
-        if (edge) Object.assign(visitorHeaders, edgeToHeaders(edge));
+        if (edge) Object.assign(eventHeaders, edgeToHeaders(edge));
       } catch {
-        // Fail-open: no edge evidence is sent
+        // Fail open and send no edge evidence.
       }
       const idempotencyKey = `mw_cf_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
       const payload = {
@@ -88,7 +91,7 @@ export function trafficPulseWorker(
         userAgent: ua,
         referer: request.headers.get('referer') || undefined,
         clientIp: ip || undefined,
-        visitorHeaders,
+        visitorHeaders: eventHeaders,
         utmSource: pickUtmSource(request.url),
         timestamp: new Date().toISOString(),
       };
@@ -106,6 +109,10 @@ export function trafficPulseWorker(
     }
 
     const response = await handler(request, env, ctx);
+    // Do not wrap WebSocket upgrades (101) or bodyless status codes (204, 304).
+    if (response.status === 101 || response.status === 204 || response.status === 304) {
+      return response;
+    }
     try {
       const modifiedResponse = new Response(response.body, response);
       modifiedResponse.headers.set('X-TrafficPulse-Category', classification.category);
@@ -116,7 +123,6 @@ export function trafficPulseWorker(
       }
       return modifiedResponse;
     } catch {
-      // Return original response if modifying fails
       return response;
     }
   };

@@ -1,11 +1,11 @@
 import http from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
 import { AddressInfo } from 'node:net';
 import { createTrafficPulseMiddleware } from '@trafficpulse/middleware/express';
 import { pickForwardedHeaders } from '@trafficpulse/classifier';
 
-/** Integration tiers the test site runs. Tier 3 (CDN connectors) does not exist yet. */
+/** Integration tiers that the test site runs. */
 export type Tier = 'middleware' | 'browser_sensor';
 
 /** One payload a tier sent to the site's collector, as the ingestion API would receive it. */
@@ -98,7 +98,7 @@ export function newVisitId(): string {
  *
  * Both tiers post to the site's own /api/v1/events, which records the payloads instead
  * of classifying them. The label of each visit comes from the URL: the page path names
- * the matrix cell, so a real agent that is given a cell URL produces a labeled visit
+ * the matrix cell, so a real agent that is given a cell URL produces a labelled visit
  * without any other setup.
  */
 export class TestSite {
@@ -129,7 +129,7 @@ export class TestSite {
       siteId: SITE_ID,
       apiHost: this.origin,
       trustForwardedFor: this.opts.trustForwardedFor,
-      // Only harness pages are recorded; the sensor script and collector are not.
+      // Only harness pages are recorded. The sensor script and collector are not.
       ignoredPaths: ['/favicon.ico', '/robots.txt', '/trafficpulse.js', '/api'],
       maxRetries: 0,
     });
@@ -196,9 +196,10 @@ export class TestSite {
 
     {
       const raw = req.headers['x-forwarded-for'];
+      const joined = Array.isArray(raw) ? raw.join(',') : typeof raw === 'string' ? raw : '';
       const h = req.headers;
       this.forwarding.set(`${parsed.cellId}/${parsed.visitId}`, {
-        forwardedForEntries: typeof raw === 'string' ? raw.split(',').map((p) => p.trim()).filter(Boolean).length : 0,
+        forwardedForEntries: joined ? joined.split(',').map((p) => p.trim()).filter(Boolean).length : 0,
         signatureHeaders: !!(h['signature'] && h['signature-input'] && h['signature-agent']),
       });
     }
@@ -208,18 +209,19 @@ export class TestSite {
     res.end(page(parsed));
   }
 
-  /** Keeps only the client address from X-Forwarded-For, chosen by the number of trusted proxies. */
+  /** Keep only the client address from X-Forwarded-For, selected by trusted proxy hop count. */
   private pinForwardedFor(req: http.IncomingMessage): void {
     if (!this.opts.trustForwardedFor) return;
     const raw = req.headers['x-forwarded-for'];
-    if (typeof raw !== 'string') return;
-    const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+    const joined = Array.isArray(raw) ? raw.join(',') : typeof raw === 'string' ? raw : '';
+    if (!joined) return;
+    const parts = joined.split(',').map((p) => p.trim()).filter(Boolean);
     const hops = Math.max(1, Math.floor(this.opts.forwardedHops ?? 1));
-    // Too few entries: blank the header, so the middleware uses the connection's own address.
+    // If there are too few entries, clear the header so middleware uses the socket address.
     req.headers['x-forwarded-for'] = parts.length >= hops ? parts[parts.length - hops] : '';
   }
 
-  private serveRecords(req: http.IncomingMessage, res: http.ServerResponse): void {
+  private async serveRecords(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const cfg = this.opts.records!;
     const header = String(req.headers.authorization || '');
     const given = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -231,7 +233,7 @@ export class TestSite {
     }
     let body = '';
     try {
-      body = readFileSync(cfg.file, 'utf8');
+      body = await fsPromises.readFile(cfg.file, 'utf8');
     } catch {
       body = '';
     }
@@ -239,7 +241,7 @@ export class TestSite {
   }
 
   private record(body: string, transportHeaders: Record<string, string>): void {
-    let payload: Record<string, any>;
+    let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(body);
     } catch {
@@ -253,7 +255,7 @@ export class TestSite {
     const key = `${parsed.cellId}/${parsed.visitId}`;
     const visit = this.visits.get(key) || { runId: parsed.runId, cellId: parsed.cellId, visitId: parsed.visitId, firstSeen: Date.now() };
     if (!visit.forwarding && this.forwarding.has(key)) visit.forwarding = this.forwarding.get(key);
-    // Keep the first payload per tier; a reload of the same visit URL adds nothing new.
+    // Keep the first payload for each tier.
     if (!visit[tier]) {
       visit[tier] = { tier, runId: parsed.runId, cellId: parsed.cellId, visitId: parsed.visitId, payload, transportHeaders, receivedAt: new Date().toISOString() };
     }
@@ -264,35 +266,45 @@ export class TestSite {
     this.waiters = this.waiters.filter((w) => !ready.includes(w));
     for (const w of ready) w.resolve();
   }
+
+  public clearVisit(key: string): void {
+    this.visits.delete(key);
+    this.forwarding.delete(key);
+  }
 }
 
-function readBody(req: http.IncomingMessage): Promise<string | null> {
+function readBody(req: http.IncomingMessage, timeoutMs = 5000): Promise<string | null> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let total = 0;
     let done = false;
+    const finish = (value: string | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      finish(null);
+      req.destroy();
+    }, timeoutMs);
     req.on('data', (c: Buffer) => {
       if (done) return;
       total += c.length;
       if (total > MAX_BODY) {
-        done = true;
-        resolve(null);
+        finish(null);
         req.destroy();
         return;
       }
       chunks.push(c);
     });
-    req.on('end', () => {
-      if (!done) resolve(Buffer.concat(chunks).toString('utf8'));
-    });
-    req.on('error', () => {
-      if (!done) resolve(null);
-    });
+    req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => finish(null));
   });
 }
 
 function page(p: ParsedPath): string {
-  // The sensor posts to the same origin; behavior signals are on so the dataset holds
+  // The sensor posts to the same origin. Behaviour signals are on so the dataset holds
   // everything tier 1 can report.
   return `<!doctype html>
 <html lang="en">

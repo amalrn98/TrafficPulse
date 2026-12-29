@@ -23,7 +23,7 @@ export interface RunOptions {
   runId?: string;
   /**
    * With the browser driver, also drive cells whose true label is a person. Off by
-   * default: a scripted browser is not a person, and labeling it human would teach the
+   * default: a scripted browser is not a person, and labelling it human would teach the
    * decision model the wrong thing. Those cells use the simulated driver instead.
    */
   browserForHumanCells?: boolean;
@@ -77,7 +77,7 @@ export function newRunId(): string {
 
 /**
  * Runs every selected cell of the matrix against a local test site and returns one
- * labeled record per event.
+ * labelled record per event.
  */
 export async function runHarness(opts: RunOptions = {}): Promise<RunResult> {
   const log = opts.log || (() => {});

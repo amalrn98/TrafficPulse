@@ -95,8 +95,8 @@ function actorFields(d: Record<string, unknown>): { error?: string; actorType?: 
 }
 
 /**
- * Validates one fact. `key` is the normalized value used for uniqueness.
- * Limits are deliberately strict: a stored fact can change how traffic is labeled, so
+ * Validates one fact. `key` is the normalised value used for uniqueness.
+ * Limits are deliberately strict: a stored fact can change how traffic is labelled, so
  * overly broad facts (a /0 range, a two-letter User-Agent token) are refused.
  */
 export function parseKnownFact(row: KnownFactRow): ParseResult {
@@ -134,10 +134,12 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
     case 'rdns': {
       if (!FAMILIES.includes(d.actorFamily as ActorFamily)) return fail('actorFamily is required');
       const suffixes = Array.isArray(d.suffixes) ? d.suffixes.map((s) => String(s).trim().toLowerCase()) : [];
-      if (suffixes.length === 0 || suffixes.some((s) => !s.startsWith('.') || !HOST_RE.test(s.slice(1)) || s.split('.').length < 3)) {
-        return fail('suffixes must be domain suffixes starting with a dot, e.g. .crawler.example.com');
+      if (suffixes.length === 0 || suffixes.length > 50 || suffixes.some((s) => !s.startsWith('.') || !HOST_RE.test(s.slice(1)) || s.split('.').length < 3)) {
+        return fail('suffixes must contain 1 to 50 domain suffixes starting with a dot, for example .crawler.example.com');
       }
-      if (!NAME_RE.test(value)) return fail('value must be the bot identifier the rule applies to');
+      if (!NAME_RE.test(value)) return fail('value must be the bot identifier that the rule applies to');
+      const rawSourceUrl = typeof d.sourceUrl === 'string' ? d.sourceUrl.trim().slice(0, 300) : '';
+      const sourceUrl = /^https?:\/\//i.test(rawSourceUrl) ? rawSourceUrl : '';
       return {
         ok: true,
         key: value.toLowerCase(),
@@ -146,7 +148,7 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
             actorFamily: d.actorFamily as ActorFamily,
             identifiers: [value],
             suffixes,
-            sourceUrl: typeof d.sourceUrl === 'string' ? d.sourceUrl.slice(0, 300) : '',
+            sourceUrl,
           }],
         },
       };
@@ -160,10 +162,10 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
       const match = d.match;
       if (match !== 'package' && match !== 'ua_token') return fail('match must be package or ua_token');
       const app = typeof d.app === 'string' ? d.app.trim() : '';
-      if (!NAME_RE.test(app)) return fail('app is required (1-80 letters, digits, spaces or ._()-+/)');
+      if (!NAME_RE.test(app)) return fail('app is required (1 to 80 letters, digits, spaces, or ._()-+/)');
       if (match === 'package') {
         const v = value.toLowerCase();
-        if (!ANDROID_PACKAGE_RE.test(v)) return fail('value must be an Android package name, e.g. com.example.app');
+        if (!ANDROID_PACKAGE_RE.test(v)) return fail('value must be an Android package name, for example com.example.app');
         return { ok: true, key: `package:${v}`, input: { inApps: [{ match, value: v, app }] } };
       }
       if (value.length < 3 || value.length > 60) return fail('ua_token must be 3 to 60 characters');
@@ -171,7 +173,18 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
     }
     case 'signature_agent': {
       const origin = httpsOrigin(value);
-      if (!origin || origin !== value.replace(/\/+$/, '').toLowerCase()) return fail('value must be an https origin, e.g. https://agent.example.com');
+      if (!origin || origin !== value.replace(/\/+$/, '').toLowerCase()) return fail('value must be an https origin, for example https://agent.example.com');
+      const host = new URL(origin).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+      if (
+        host === 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        parseIpv4(host) !== null ||
+        parseIpv6(host) !== null
+      ) {
+        return fail('signature_agent origin must use a public hostname');
+      }
       const a = actorFields(d);
       if (a.error) return fail(a.error);
       if (!a.actorFamily) return fail('actorFamily is required');
@@ -221,9 +234,12 @@ export function parseKnownFact(row: KnownFactRow): ParseResult {
   }
 }
 
-/** Merges many parsed inputs into one. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Merge multiple parsed inputs into one input object. */
 export function combineFactInputs(inputs: KnownFactsInput[]): KnownFactsInput {
-  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs: {}, inApps: [], signatureAgents: [] };
+  const vendorCidrs: Partial<Record<ActorFamily, string[]>> = {};
+  const out: Required<KnownFactsInput> = { referrers: [], utmSources: [], rdns: [], hostingAsns: [], identifiers: [], vendorCidrs, inApps: [], signatureAgents: [] };
   for (const i of inputs) {
     out.referrers.push(...(i.referrers || []));
     out.utmSources.push(...(i.utmSources || []));
@@ -233,6 +249,7 @@ export function combineFactInputs(inputs: KnownFactsInput[]): KnownFactsInput {
     out.inApps.push(...(i.inApps || []));
     out.signatureAgents.push(...(i.signatureAgents || []));
     for (const [fam, cidrs] of Object.entries(i.vendorCidrs || {})) {
+      if (UNSAFE_KEYS.has(fam)) continue;
       const k = fam as ActorFamily;
       out.vendorCidrs[k] = [...(out.vendorCidrs[k] || []), ...(cidrs || [])];
     }

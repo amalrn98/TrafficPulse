@@ -74,7 +74,7 @@ export function browserTemplate(
         ...chromiumHints('Android WebView', v, 'Android', true),
         ...navigation(site),
       };
-      // Older WebView versions send the app package in X-Requested-With; newer ones can
+      // Older WebView versions send the app package in X-Requested-With. Newer ones can
       // be configured not to. The harness sends it when a package is known.
       if (opts.androidPackage) headers['x-requested-with'] = opts.androidPackage;
       return {

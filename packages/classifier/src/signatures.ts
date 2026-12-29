@@ -178,9 +178,9 @@ export const BOT_RULES: BotRule[] = [
   {
     pattern: /applebot-extended/i,
     identifier: 'Applebot-Extended',
-    category: 'ai_agent',
+    category: 'llm_training',
     actorFamily: 'Apple',
-    intent: 'rag_inference',
+    intent: 'pre_training',
     confidence: 0.98,
   },
   {
@@ -393,7 +393,7 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.98,
   },
   {
-    pattern: /python-requests|requests\/|urllib|aiohttp|httpx/i,
+    pattern: /python-requests|\brequests\/|urllib|aiohttp|httpx/i,
     identifier: 'Python-HTTP-Client',
     category: 'generic_bot',
     actorFamily: 'DeveloperTool',
@@ -409,7 +409,7 @@ export const BOT_RULES: BotRule[] = [
     confidence: 0.95,
   },
   {
-    pattern: /go-http-client|axios|node-fetch|got\/|undici|^node(\/[\d.]+)?$/i,
+    pattern: /go-http-client|axios|node-fetch|\bgot\/|undici|^node(\/[\d.]+)?$/i,
     identifier: 'Script-HTTP-Client',
     category: 'generic_bot',
     actorFamily: 'DeveloperTool',

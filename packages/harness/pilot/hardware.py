@@ -30,7 +30,7 @@ def detect():
         try:
             out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, check=True).stdout.strip().splitlines()
             if out:
-                name, mem = [x.strip() for x in out[0].split(",")]
+                name, mem = [x.strip() for x in out[0].rsplit(",", 1)]
                 info.update(kind="cuda", gpu_name=name, vram_gb=round(int(mem) / 1024, 1), gpu_count=len(out))
                 return info
         except (subprocess.SubprocessError, ValueError, OSError):

@@ -4,14 +4,14 @@ import { ModeProfile, SensorProfile, VendorProfile } from './types';
  * The vendor side of the coverage matrix: how each AI vendor reaches a site, per mode.
  *
  * This list describes how to PRODUCE traffic and what its true label is. It is kept
- * apart from the classifier's known facts (which describe how to RECOGNIZE traffic) on
+ * apart from the classifier's known facts (which describe how to RECOGNISE traffic) on
  * purpose: if the harness generated requests from the classifier's own facts, every
  * test would pass by construction. User-Agent tokens appear in both places, because
  * they are what the vendors send.
  *
  * Every profile says how sure we are (`basis`). Only `documented` profiles come from the
  * vendor. `assumed` profiles are our best description until a real-agent run
- * (provenance `real_agent`) confirms or corrects them; update them to `observed` then.
+ * (provenance `real_agent`) confirms or corrects them. Update them to `observed` then.
  * A mode with no profile is listed in `gaps` with the reason.
  */
 
@@ -23,7 +23,7 @@ export const SENSOR: Record<'person' | 'local_agent' | 'cloud_agent' | 'automati
   // A cloud browser with automation flags hidden, rendering without a GPU.
   cloud_agent: { webdriver: false, softwareRenderer: true, humanInteraction: false },
   automation: { webdriver: true, softwareRenderer: true, humanInteraction: false },
-  // Behavior signals off, as on a default install: a person and a local agent send the same fields.
+  // Behaviour signals off, as on a default install: a person and a local agent send the same fields.
   person_default: { webdriver: false, softwareRenderer: false, humanInteraction: false, behavior: false },
   local_agent_default: { webdriver: false, softwareRenderer: false, humanInteraction: false, behavior: false },
   cloud_agent_default: { webdriver: false, softwareRenderer: true, humanInteraction: false, behavior: false },

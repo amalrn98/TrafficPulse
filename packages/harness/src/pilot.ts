@@ -27,7 +27,7 @@ import type { HarnessRecord, Prediction } from './dataset';
  * the IP, the AS number, the reverse DNS name, the path, run, cell or visit ids, the Host
  * header, the profile basis or the provenance, and not the User-Agent length, header count or
  * viewport size, which only mirror how the harness builds each profile. Network type,
- * referral and behavior signals are features, but they are tagged so results can be reported
+ * referral and behaviour signals are features, but they are tagged so results can be reported
  * without them.
  */
 
@@ -64,13 +64,13 @@ export interface PilotRow {
   features: Record<string, number>;
   /** Names of the features that depend on the network lookup. */
   networkFeatures: string[];
-  /** Names of the features that need opt-in behavior signals. */
+  /** Names of the features that need opt-in behaviour signals. */
   behaviorFeatures: string[];
   /** Names of the referral features (see REFERRAL_EVIDENCE_PREFIXES). */
   referralFeatures: string[];
   /**
    * What a decision model that reads text is shown: only the inputs of the `base` feature set.
-   * No path, id, address, Host header, referrer, network type or behavior signal.
+   * No path, id, address, Host header, referrer, network type or behaviour signal.
    */
   state: PilotState;
 }

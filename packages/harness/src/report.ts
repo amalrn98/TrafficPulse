@@ -9,7 +9,7 @@ export interface ViewStats {
   seen: number;
   /** Seen events with the correct actor label. */
   correct: number;
-  /** Seen events labeled unknown. */
+  /** Seen events labelled unknown. */
   unknown: number;
 }
 

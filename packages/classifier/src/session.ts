@@ -26,7 +26,7 @@ export interface SessionEventInput {
   interacted?: boolean;
   /**
    * Interaction could be measured on this page. The sensor counts it only when the site turned
-   * behavior signals on (DEC-005); with behavior off it cannot tell a person who did nothing from
+   * behaviour signals on (DEC-005). With behaviour off it cannot tell a person who did nothing from
    * a person who was never measured. Missing means observed.
    */
   interactionObserved?: boolean;
@@ -38,7 +38,7 @@ export interface SessionEventInput {
 
 /**
  * Reads what the session layer needs from a sensor event's signals. One rule for the dashboard and the
- * harness. Interaction is measurable when a behavior-only field (mouse or scroll entropy) was sent. A
+ * harness. Interaction is measurable when a behaviour-only field (mouse or scroll entropy) was sent. A
  * scripted pointer path is not counted as interaction, as in request scoring.
  */
 export function sessionInteraction(signals: ClientTelemetrySignals | undefined): { interacted: boolean; interactionObserved: boolean } {
@@ -56,7 +56,7 @@ export interface SessionOptions {
   /**
    * Time of judgment, in milliseconds since the epoch. A page view with no sensor beacon counts only
    * once NO_BEACON_DELAY_MS has passed since it. Defaults to the time of the latest event, so a session
-   * judged when its last request arrives only sees the delay on its earlier page views; the dashboard
+   * judged when its last request arrives only sees the delay on its earlier page views. The dashboard
    * judges quiet sessions again later (DEC-046).
    */
   now?: number;
@@ -89,7 +89,7 @@ export interface SessionFeatures {
   durationSec: number;
   /** Start of the first page view, in milliseconds since the epoch. */
   firstViewAt?: number;
-  /** Every page-view request came from a datacenter or VPN/proxy network. */
+  /** Every page-view request came from a data centre or VPN/proxy network. */
   hostedNetwork: boolean;
   /** Every page-view request has a browser label or none (not a declared crawler, agent or script client). */
   undeclared: boolean;
@@ -210,7 +210,7 @@ function sessionEvidence(f: SessionFeatures, opts: SessionOptions, now: number):
   )
     out.push('no_beacon_hosted');
   if (f.interactedPageViews >= 2) out.push('interaction_across_pages');
-  // Needs interaction to be measurable: with behavior signals off every visitor looks idle
+  // Needs interaction to be measurable: with behaviour signals off every visitor looks idle
   if (f.observedJsPageViews >= 3 && f.interactedPageViews === 0) out.push('js_without_interaction');
   if (f.pageViews >= 10 && f.jsPageViews === 0 && f.distinctPaths / f.pageViews >= 0.9) out.push('wide_crawl');
   return out;
@@ -267,7 +267,7 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
   }
   const latest = recent.reduce((m, e) => Math.max(m, e.timestamp), 0);
   const codes = sessionEvidence(features, opts, opts.now ?? latest);
-  // Search indexers are labeled ai_agent (DEC-013), but they fetch robots.txt and crawl wide like any crawler,
+  // Search indexers are labelled ai_agent (DEC-013), but they fetch robots.txt and crawl wide like any crawler,
   // so for a session made only of declared indexer requests that evidence supports ai_agent too (DEC-026)
   const indexer = contributing.length > 0 && contributing.every((e) => e.agentMode === 'search_index');
   for (const code of codes) {
@@ -288,7 +288,7 @@ export function classifySession(events: readonly SessionEventInput[], opts: Sess
   const decisive = scores[top] >= LABEL_THRESHOLD && scores[top] - scores[second] >= LABEL_MARGIN;
   // A request label below the 0.60 minimum (a declared agent that is not verified, 0.55) was already
   // accepted by the fast path. The session keeps it when every page view carries that same label and it
-  // still leads the session scores by the margin. Session evidence may have fired; it just did not move
+  // still leads the session scores by the margin. Session evidence may have fired. It just did not move
   // the top class off the label. The confidence is the lower of the requests' and the session's own score.
   const kept = decisive ? undefined : keptRequestLabel(contributing, top, scores[top], scores[top] - scores[second]);
 
