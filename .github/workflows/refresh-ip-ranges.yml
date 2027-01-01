@@ -10,11 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -33,14 +32,18 @@ jobs:
             echo "changed=true" >> $GITHUB_OUTPUT
           fi
 
-      - name: Open pull request if CIDRs changed
+      - name: Push branch if CIDRs changed
         if: steps.changes.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
-        with:
-          commit-message: 'chore(data): refresh vendor IP/CIDR ranges'
-          title: 'chore: refresh vendor IP/CIDR ranges'
-          body: |
-            Automated monthly CIDR refresh.
-            Note: PRs opened with GITHUB_TOKEN do not trigger CI. Run the CI workflow manually (or use a PAT/GitHub App token) before merging.
-            Review changes in `packages/classifier/data/ip-ranges.json` before merging.
-          branch: 'chore/refresh-ip-ranges'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin +refs/heads/chore/refresh-ip-ranges:refs/remotes/origin/chore/refresh-ip-ranges || true
+          git checkout -B chore/refresh-ip-ranges
+          git add packages/classifier/data/ip-ranges.json
+          git commit -m "chore(data): refresh vendor IP/CIDR ranges"
+          git push --force-with-lease origin chore/refresh-ip-ranges
+          {
+            echo "### Vendor IP/CIDR ranges updated"
+            echo "Actions PR creation is disabled by repository policy. Open a pull request from \`chore/refresh-ip-ranges\`:"
+            echo "https://github.com/${{ github.repository }}/compare/main...chore/refresh-ip-ranges?expand=1"
+          } >> "$GITHUB_STEP_SUMMARY"
