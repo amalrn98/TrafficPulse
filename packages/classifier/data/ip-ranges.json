@@ -177,7 +177,6 @@
         "20.192.5.176/28",
         "20.194.1.0/28",
         "20.195.206.224/28",
-        "20.195.206.240/28",
         "20.196.213.160/28",
         "20.196.92.176/28",
         "20.197.251.144/28",
@@ -270,7 +269,6 @@
         "4.201.232.64/28",
         "4.201.52.48/28",
         "4.201.58.144/28",
-        "4.201.67.144/28",
         "4.201.67.32/28",
         "4.205.128.176/28",
         "4.205.27.128/28",
@@ -425,12 +423,12 @@
         "9.234.97.96/28"
       ],
       "sourceUrl": "https://openai.com/gptbot.json",
-      "fetchedAt": "2026-12-06",
+      "fetchedAt": "2027-01-01",
       "notes": "Official lists: GPTBot (https://openai.com/gptbot.json), OAI-SearchBot (https://openai.com/searchbot.json) and ChatGPT-User (https://openai.com/chatgpt-user.json). `cidrs` is the union of the three lists in `lists` (DEC-028). The Microsoft/Azure ranges that an earlier hand-written list included are not in these files.",
       "lists": {
         "GPTBot": {
           "sourceUrl": "https://openai.com/gptbot.json",
-          "fetchedAt": "2026-12-06",
+          "fetchedAt": "2027-01-01",
           "cidrs": [
             "132.196.86.0/24",
             "172.182.202.0/25",
@@ -454,7 +452,7 @@
         },
         "OAI-SearchBot": {
           "sourceUrl": "https://openai.com/searchbot.json",
-          "fetchedAt": "2026-12-06",
+          "fetchedAt": "2027-01-01",
           "cidrs": [
             "104.210.140.128/28",
             "13.66.216.176/28",
@@ -499,7 +497,7 @@
         },
         "ChatGPT-User": {
           "sourceUrl": "https://openai.com/chatgpt-user.json",
-          "fetchedAt": "2026-12-06",
+          "fetchedAt": "2027-01-01",
           "cidrs": [
             "104.208.184.192/28",
             "104.210.139.192/28",
@@ -621,7 +619,6 @@
             "20.192.5.176/28",
             "20.194.1.0/28",
             "20.195.206.224/28",
-            "20.195.206.240/28",
             "20.196.213.160/28",
             "20.196.92.176/28",
             "20.197.251.144/28",
@@ -714,7 +711,6 @@
             "4.201.232.64/28",
             "4.201.52.48/28",
             "4.201.58.144/28",
-            "4.201.67.144/28",
             "4.201.67.32/28",
             "4.205.128.176/28",
             "4.205.27.128/28",
@@ -888,10 +884,11 @@
         "34.152.124.140/32",
         "34.153.21.190/32",
         "34.186.252.4/32",
-        "34.162.153.71/32"
+        "34.162.153.71/32",
+        "153.61.208.192/27"
       ],
       "sourceUrl": "https://claude.com/crawling/bots.json",
-      "fetchedAt": "2026-12-06",
+      "fetchedAt": "2027-01-01",
       "notes": "Official list from https://claude.com/crawling/bots.json (creationTime 2026-10-20), per the Claude Help Center crawler article. The previous CIDRs were not in this list."
     },
     "Google": {
@@ -1217,7 +1214,7 @@
         "66.249.79.64/27"
       ],
       "sourceUrl": "https://developers.google.com/search/apis/ipranges/googlebot.json",
-      "fetchedAt": "2026-12-01",
+      "fetchedAt": "2027-01-01",
       "notes": "Googlebot ranges transcribed from the published list (creationTime 2026-11-19). Replaces broad Google infrastructure ranges (e.g. 209.85.128.0/17) that were not Googlebot-specific. The monthly refresh job overwrites this from the source."
     },
     "Microsoft": {
@@ -1255,7 +1252,7 @@
         "40.77.178.0/23"
       ],
       "sourceUrl": "https://www.bing.com/toolbox/bingbot.json",
-      "fetchedAt": "2026-12-01",
+      "fetchedAt": "2027-01-01",
       "notes": "Bingbot and BingChat official published ranges NOTE: not re-verified against the published list in the 2026-11 audit."
     },
     "Perplexity": {
@@ -1295,12 +1292,12 @@
         "44.208.221.197/32"
       ],
       "sourceUrl": "https://www.perplexity.ai/perplexitybot.json",
-      "fetchedAt": "2026-12-06",
+      "fetchedAt": "2027-01-01",
       "notes": "Official lists: PerplexityBot (https://www.perplexity.ai/perplexitybot.json) and Perplexity-User (https://www.perplexity.ai/perplexity-user.json). `cidrs` is the union of the two lists in `lists` (DEC-028). The two best-effort ranges that were here before were not in these files and were removed.",
       "lists": {
         "PerplexityBot": {
           "sourceUrl": "https://www.perplexity.ai/perplexitybot.json",
-          "fetchedAt": "2026-12-06",
+          "fetchedAt": "2027-01-01",
           "cidrs": [
             "107.20.236.150/32",
             "18.210.92.235/32",
@@ -1327,7 +1324,7 @@
         },
         "Perplexity-User": {
           "sourceUrl": "https://www.perplexity.ai/perplexity-user.json",
-          "fetchedAt": "2026-12-06",
+          "fetchedAt": "2027-01-01",
           "cidrs": [
             "18.97.43.80/32",
             "18.97.43.81/32",
