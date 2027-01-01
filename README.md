@@ -5,9 +5,37 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/amalrn98/TrafficPulse/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Licence: Apache 2.0"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D20.9.0-green.svg" alt="Node Version"></a>
-  <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status"></a>
+  <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/amalrn98/TrafficPulse/ci.yml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=CI" alt="CI Status"></a>
+  <a href="https://github.com/amalrn98/TrafficPulse/actions/workflows/security.yml"><img src="https://img.shields.io/github/actions/workflow/status/amalrn98/TrafficPulse/security.yml?branch=main&amp;style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=Security" alt="Security Analysis Status"></a>
+  <a href="https://github.com/amalrn98/TrafficPulse/blob/main/CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.0-0f172a?style=for-the-badge" alt="Version 0.1.0"></a>
+  <a href="https://github.com/amalrn98/TrafficPulse/blob/main/LICENSE"><img src="https://img.shields.io/badge/Licence-Apache--2.0-2563eb?style=for-the-badge&amp;logo=apache&amp;logoColor=white" alt="Licence: Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22_LTS-339933?style=for-the-badge&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 22 LTS (engines >=20.9.0)"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-6.0.3-3178C6?style=for-the-badge&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 6.0.3"></a>
+  <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16.5.3-000000?style=for-the-badge&amp;logo=nextdotjs&amp;logoColor=white" alt="Next.js 16.5.3"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19.3.1-149ECA?style=for-the-badge&amp;logo=react&amp;logoColor=white" alt="React 19.3.1"></a>
+  <a href="https://tailwindcss.com/"><img src="https://img.shields.io/badge/Tailwind_CSS-4.3.5-06B6D4?style=for-the-badge&amp;logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS 4.3.5"></a>
+  <a href="https://www.prisma.io/"><img src="https://img.shields.io/badge/Prisma-7.10.1-2D3748?style=for-the-badge&amp;logo=prisma&amp;logoColor=white" alt="Prisma 7.10.1"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&amp;logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16"></a>
+  <a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-better--sqlite3_12.11.1-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite via better-sqlite3 12.11.1"></a>
+  <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7-DC382D?style=for-the-badge&amp;logo=redis&amp;logoColor=white" alt="Redis 7"></a>
+  <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Alpine-2496ED?style=for-the-badge&amp;logo=docker&amp;logoColor=white" alt="Docker Alpine"></a>
+  <a href="https://eslint.org/"><img src="https://img.shields.io/badge/ESLint-9.39.5-4B32C3?style=for-the-badge&amp;logo=eslint&amp;logoColor=white" alt="ESLint 9.39.5"></a>
+  <a href="https://esbuild.github.io/"><img src="https://img.shields.io/badge/esbuild-0.28.2-FFCF00?style=for-the-badge&amp;logo=esbuild&amp;logoColor=black" alt="esbuild 0.28.2"></a>
+</p>
+
+<p align="center">
+  <a href="https://clickhouse.com/"><img src="https://img.shields.io/badge/ClickHouse-optional-FFCC01?style=for-the-badge&amp;logo=clickhouse&amp;logoColor=black" alt="ClickHouse optional"></a>
+  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloudflare_Workers-edge-F38020?style=for-the-badge&amp;logo=cloudflareworkers&amp;logoColor=white" alt="Cloudflare Workers"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3 (harness pilot)"></a>
+  <a href="https://scikit-learn.org/"><img src="https://img.shields.io/badge/scikit--learn-pilot-F7931E?style=for-the-badge&amp;logo=scikitlearn&amp;logoColor=white" alt="scikit-learn (harness pilot)"></a>
+  <a href="https://lightgbm.readthedocs.io/"><img src="https://img.shields.io/badge/LightGBM-pilot-02569B?style=for-the-badge" alt="LightGBM (harness pilot)"></a>
+  <a href="https://onnxruntime.ai/"><img src="https://img.shields.io/badge/ONNX_Runtime-pilot-005CED?style=for-the-badge&amp;logo=onnx&amp;logoColor=white" alt="ONNX Runtime (harness pilot)"></a>
 </p>
 
 TrafficPulse is a self-hosted analytics service. You add a script tag, a middleware package or a CDN worker to your site. The server classifies every request. A dashboard shows the traffic mix, including AI crawlers, agents acting for users, visitors from AI answers, and uncertain traffic.
